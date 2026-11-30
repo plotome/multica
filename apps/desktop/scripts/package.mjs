@@ -356,10 +356,34 @@ export function builderArgsForTarget(
   return builderArgs;
 }
 
+export function forkDesktopReleaseArgs(parsed, version) {
+  if (version == null) return [];
+  if (!/^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/.test(version)) {
+    throw new Error("A Fork desktop release version must have the form major.minor.patch");
+  }
+  if (parsed.sharedArgs.join(" ") !== "--publish never" ||
+      parsed.platformTargets.mac.join(" ") !== "zip") {
+    throw new Error("A Fork desktop release must build only ZIP with --publish never");
+  }
+  return [
+    "-c.extraMetadata.forkNativeUpdate=github",
+    "-c.forceCodeSigning=true",
+    "-c.publish.owner=plotome",
+    "-c.publish.repo=multica",
+  ];
+}
+
 function main() {
   const passthrough = stripLeadingSeparator(process.argv.slice(2));
   const parsed = parsePackageArgs(passthrough);
   const buildMatrix = resolveBuildMatrix(parsed);
+  const forkVersion = process.env.MULTICA_FORK_DESKTOP_VERSION;
+  const releaseArgs = forkDesktopReleaseArgs(parsed, forkVersion);
+  if (forkVersion && (buildMatrix.length !== 1 || buildMatrix[0].platform !== "mac" ||
+      buildMatrix[0].arch !== "arm64" || !process.env.APPLE_TEAM_ID)) {
+    throw new Error("A Fork desktop release requires an arm64 Mac build and notarization identity");
+  }
+
   console.log(
     `[package] build matrix → ${buildMatrix.map(formatTarget).join(", ")}`,
   );
@@ -407,9 +431,9 @@ function main() {
   }
 
   // Step 2: derive the version that should be written into the app.
-  const version = deriveVersion();
+  const version = forkVersion ?? deriveVersion();
   if (version) {
-    console.log(`[package] Desktop version → ${version} (from git describe)`);
+    console.log(`[package] Desktop version → ${version} (from ${forkVersion ? "Fork desktop release input" : "git describe"})`);
   } else {
     console.warn(
       "[package] could not derive version from git; falling back to package.json",
@@ -479,14 +503,14 @@ function main() {
       useScopedOutputDir,
     });
 
-    // Step 4: invoke electron-builder for the current target only.
-    // `shell: true` for the same Windows `.cmd` shim reason as the
-    // electron-vite invocation above.
+    builderArgs.push(...releaseArgs);
+
+    // Windows needs a shell for the local .cmd shim.
     const result = spawnSync("electron-builder", builderArgs, {
       stdio: "inherit",
       cwd: desktopRoot,
       env: envWithLocalBins(),
-      shell: true,
+      shell: !forkVersion,
     });
 
     if (result.error) {

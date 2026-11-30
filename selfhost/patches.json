@@ -149,6 +149,8 @@
         "TestCodexConversationHomeContinuityAndReset",
         "TestCodexConversationHomeIsolationAndLegacy",
         "TestCodexConversationHomeUncleanAndMissingFailClosed",
+        "TestCodexConversationHomeRecoversAfterMacReboot",
+        "TestCodexConversationHomeAmbiguousMarkerStaysQuarantined",
         "TestPruneCodexConversationHomes",
         "TestCodexConversationHomeRejectsLinkedState",
         "TestPersistentCodexSkillsReconcileAndPreserveNative",

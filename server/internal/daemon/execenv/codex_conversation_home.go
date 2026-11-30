@@ -160,8 +160,9 @@ func ClaimCodexConversationHome(p CodexConversationHomeParams) (*CodexConversati
 			releaseLockFile(lock)
 		}
 	}()
-	if _, err := os.Lstat(filepath.Join(root, "active.json")); !os.IsNotExist(err) {
-		return nil, fmt.Errorf("Codex conversation has an unclean execution; verify provider processes have exited before recovery: %s", root)
+	boot := localCodexBoot()
+	if err := recoverCodexActiveMarker(root, boot); err != nil {
+		return nil, err
 	}
 	bindings, err := privateCodexChild(root, "bindings")
 	if err != nil {
@@ -207,10 +208,11 @@ func ClaimCodexConversationHome(p CodexConversationHomeParams) (*CodexConversati
 	if err != nil {
 		return nil, err
 	}
-	active, _ := json.Marshal(struct {
-		TaskID string `json:"task_id"`
-		PID    int    `json:"daemon_pid"`
-	}{p.TaskID, os.Getpid()})
+	marker := codexActiveMarker{TaskID: p.TaskID, PID: os.Getpid()}
+	if boot.valid() {
+		marker.Boot = &boot
+	}
+	active, _ := json.Marshal(marker)
 	if err := writeFileAtomic(filepath.Join(root, "active.json"), active, 0o600); err != nil {
 		return nil, err
 	}

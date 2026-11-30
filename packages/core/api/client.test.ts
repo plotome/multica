@@ -25,6 +25,17 @@ describe("ApiClient request deadline", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("times out a stalled Desktop token preview without ending the active session", async () => {
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    })));
+    const onUnauthorized = vi.fn();
+    const client = new ApiClient("https://api.example.test", { requestTimeoutMs: 10, onUnauthorized });
+
+    await expect(client.getMeWithToken("candidate-token")).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
   it("rejects an invalid deadline instead of silently leaving requests unbounded", () => {
     expect(() => new ApiClient("https://api.example.test", { requestTimeoutMs: 0 })).toThrow("requestTimeoutMs");
   });

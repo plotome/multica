@@ -2,11 +2,16 @@ package execenv
 
 import (
 	"context"
+	"encoding/json"
+	"runtime"
+
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func TestCodexConversationHomeFreshGenerationKeepsLeaseAndBindings(t *testing.T) {
@@ -493,6 +498,105 @@ func TestCodexConversationHomeDocContinuityAndIsolation(t *testing.T) {
 			defer lease.Release()
 			if lease.Home() == home {
 				t.Fatal("doc home leaked across conversation identity")
+			}
+		})
+	}
+}
+
+func TestCodexConversationHomeRecoversAfterMacReboot(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("automatic boot recovery is supported on macOS")
+	}
+	boot := localCodexBoot()
+	if boot.Host == "" || boot.Session == "" {
+		t.Fatal("could not read the host's boot identity")
+	}
+	t.Setenv("CODEX_HOME", t.TempDir())
+	p := conversationHomeParams()
+	old, err := ClaimCodexConversationHome(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Release()
+	if err := old.BindSession("interrupted-thread"); err != nil {
+		t.Fatal(err)
+	}
+	// Model a reboot by dropping the old daemon's lock with its marker
+	// still present and recording a different boot UUID for the same host.
+	releaseLockFile(old.lock)
+	old.lock = nil
+	priorBoot := codexRecoveryBoot{Host: boot.Host, Session: uuid.NewString()}
+	prior, err := json.Marshal(map[string]any{
+		"task_id": p.TaskID, "daemon_pid": os.Getpid(), "boot": priorBoot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := filepath.Join(old.root, "active.json")
+	if err := os.WriteFile(active, prior, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.TaskID, p.ResumeSessionID = "restarted-task", "interrupted-thread"
+	next, err := ClaimCodexConversationHome(p)
+	if err != nil || next == nil {
+		t.Fatalf("post-reboot claim: lease=%v err=%v", next, err)
+	}
+	defer next.Release()
+	if next.Home() != old.Home() {
+		t.Fatal("reboot changed the bound generation")
+	}
+	archives, err := filepath.Glob(filepath.Join(old.root, "recovered-active-*", "active.json"))
+	if err != nil || len(archives) != 1 {
+		t.Fatalf("expected one archived marker, got %v (%v)", archives, err)
+	}
+	if got, err := os.ReadFile(archives[0]); err != nil || string(got) != string(prior) {
+		t.Fatalf("archive lost original marker: %s (%v)", got, err)
+	}
+	var current struct {
+		TaskID string            `json:"task_id"`
+		Boot   codexRecoveryBoot `json:"boot"`
+	}
+	data, err := os.ReadFile(active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &current); err != nil || current.TaskID != p.TaskID || current.Boot != boot {
+		t.Fatalf("new lease did not record current task and boot: %+v (%v)", current, err)
+	}
+}
+
+func TestCodexConversationHomeAmbiguousMarkerStaysQuarantined(t *testing.T) {
+	boot := codexRecoveryBoot{Host: codexStateDigest("machine"), Session: uuid.NewString()}
+	for _, tc := range []struct {
+		name string
+		boot *codexRecoveryBoot
+	}{
+		{name: "legacy"},
+		{name: "same boot", boot: &boot},
+		{name: "other host", boot: &codexRecoveryBoot{Host: codexStateDigest("other machine"), Session: uuid.NewString()}},
+		{name: "invalid boot", boot: &codexRecoveryBoot{Host: boot.Host, Session: "bad"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			lock, err := lockCodexConversation(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer releaseLockFile(lock)
+			marker := filepath.Join(root, "active.json")
+			before, err := json.Marshal(codexActiveMarker{TaskID: "interrupted", PID: 42, Boot: tc.boot})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(marker, before, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err = recoverCodexActiveMarker(root, boot)
+			if err == nil || !strings.Contains(err.Error(), marker) || !strings.Contains(err.Error(), "move active.json aside") {
+				t.Fatalf("expected actionable recovery error for %q, got %v", marker, err)
+			}
+			if after, err := os.ReadFile(marker); err != nil || string(after) != string(before) {
+				t.Fatalf("quarantined marker was changed: %s (%v)", after, err)
 			}
 		})
 	}

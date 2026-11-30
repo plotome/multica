@@ -83,16 +83,59 @@ until the old path is actually retired. No running Home is migrated during
 deployment, and this change does not restart the daemon or publish a release.
 
 `active.json` outside the provider home marks an execution until orderly
-cleanup. If the daemon crashes or provider cleanup cannot be confirmed, it
-remains and both execution and GC refuse to take over. An OS lock disappearing
-alone is not proof that orphaned children stopped writing. Recovery requires an
-operator to identify the exact conversation directory from the diagnostic,
-verify that the old daemon and provider process tree no longer write it, acquire
-the conversation lock, and retain a cold backup before clearing that one
-marker. Do not delete `lease.lock`: deleting its inode can create two owners.
-There is deliberately no automatic stale-PID recovery based only on age or PID
-reuse. Restoring after a Codex downgrade likewise requires a matching cold
-snapshot; never combine database main files with unrelated WAL files.
+cleanup. On macOS, the daemon records a hardware identity digest and the
+kernel boot-session UUID. On the next claim, the conversation lock protects
+recovery. If the marker identifies this machine and an earlier boot, the daemon
+moves it to `recovered-active-*/active.json` and proceeds with the existing
+binding. The old boot's processes, including detached children, ended at
+reboot. GC alone never clears a marker.
+
+An older marker, a marker from the current boot or another machine, or a
+missing or invalid boot identity requires operator recovery. A daemon-only
+restart can leave a provider or detached tools alive. To recover:
+
+1. Identify the exact conversation directory from the error. Confirm the
+   recorded daemon, provider and tools from the interrupted task have exited.
+   An open-file check such as `lsof +D "$conversation"` can identify current
+   users of the directory. If you cannot account for the old process tree,
+   drain active tasks and reboot the machine that ran it before proceeding.
+2. Hold the existing `lease.lock` exclusively and take a cold backup of the
+   conversation. With the lock still held, rename `active.json` into a unique
+   recovery directory inside the conversation, keeping the original marker.
+   The lock file must retain its inode. Set `conversation` to the directory
+   from the error and `backup` to a new path outside it on a volume with room
+   for the complete conversation. The command below performs both operations
+   under the same lock.
+3. Retry the original task so it can resolve the existing thread binding.
+
+```sh
+python3 - "$conversation" "$backup" <<'PYTHON'
+import fcntl
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+root = Path(sys.argv[1]).resolve(strict=True)
+backup = Path(sys.argv[2]).resolve()
+if backup.is_relative_to(root):
+    raise SystemExit("Backup must be outside the conversation")
+fd = os.open(root / "lease.lock", os.O_RDWR | os.O_NOFOLLOW)
+with os.fdopen(fd, "rb+") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    marker = root / "active.json"
+    if not marker.is_file() or marker.is_symlink():
+        raise SystemExit("Expected a regular active.json marker")
+    shutil.copytree(root, backup, symlinks=True)
+    archive = Path(tempfile.mkdtemp(prefix="recovered-active-", dir=root))
+    marker.rename(archive / marker.name)
+    print(archive / marker.name)
+PYTHON
+```
+
+Restoring after a Codex downgrade requires a matching cold snapshot. Keep
+database main files with their corresponding WAL files.
 
 The existing Codex-session TTL prunes only inactive, **unbound** new Home
 generations. A durable thread binding protects its generation regardless of

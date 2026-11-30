@@ -5,6 +5,7 @@ import { delimiter, join, resolve } from "node:path";
 import { afterEach, describe, it, expect } from "vitest";
 import {
   builderArgsForTarget,
+  forkDesktopReleaseArgs,
   deriveVersion,
   DESCRIBE_ARGS,
   envWithLocalBins,
@@ -471,5 +472,25 @@ describe("electron-builder.yml packaging config", () => {
     const entries = readFilesBlock(readFileSync(configPath, "utf-8"));
     expect(entries.length).toBeGreaterThan(0);
     expect(entries).toContain("!dist/**");
+  });
+});
+
+describe("Fork desktop release package", () => {
+  const args = parsePackageArgs(["--mac", "zip", "--arm64", "--publish", "never"]);
+  it("embeds Fork update opt-in and stages the signed package", () => {
+    expect(forkDesktopReleaseArgs(args, "0.13.1")).toEqual([
+      "-c.extraMetadata.forkNativeUpdate=github",
+      "-c.forceCodeSigning=true",
+      "-c.publish.owner=plotome",
+      "-c.publish.repo=multica",
+    ]);
+    expect(forkDesktopReleaseArgs(args, undefined)).toEqual([]);
+  });
+  it("rejects invalid versions and release upload options", () => {
+    expect(() => forkDesktopReleaseArgs(args, "0.13.1-test")).toThrow();
+    const published = parsePackageArgs(["--mac", "zip", "--arm64", "--publish", "always"]);
+    expect(() => forkDesktopReleaseArgs(published, "0.13.1")).toThrow();
+    const overridden = parsePackageArgs(["--mac", "zip", "--arm64", "--publish", "never", "-c.mac.identity=-"]);
+    expect(() => forkDesktopReleaseArgs(overridden, "0.13.1")).toThrow();
   });
 });

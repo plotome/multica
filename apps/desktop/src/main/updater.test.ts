@@ -72,6 +72,7 @@ import {
   configureMacX64UpdateChannel,
   createElectronBusyInstallPrompt,
   setupAutoUpdater,
+  resolveForkNativeUpdateURL,
   type UpdaterDaemonGate,
 } from "./updater";
 import { updaterPreferencesPath } from "./updater-preferences";
@@ -541,4 +542,14 @@ describe("createElectronBusyInstallPrompt", () => {
       message: "此设备上有 2 次运行尚未结束。",
     }));
   });
+});
+
+it("keeps arbitrary feeds confined to the isolated app", () => {
+  expect(resolveForkNativeUpdateURL("https://updates.example.invalid/air/", "Multica"))
+    .toBeNull();
+  expect(resolveForkNativeUpdateURL("http://127.0.0.1:19495/", "Multica")).toBeNull();
+  expect(resolveForkNativeUpdateURL("http://127.0.0.1:19495/", "MulticaIsolatedNative1901"))
+    .toBe("http://127.0.0.1:19495/");
+  expect(resolveForkNativeUpdateURL("http://localhost:19495/", "MulticaIsolatedNative1901")).toBeNull();
+  expect(resolveForkNativeUpdateURL("https://u:p@updates.example.invalid/", "Multica")).toBeNull();
 });

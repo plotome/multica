@@ -46,7 +46,7 @@ export function UpdatesSettingsTab() {
       setState((previous) => {
         // Automatic failures stay quiet unless this page is following a check
         // or download. A ready download still uses the existing install banner.
-        if (download.status === "error" && previous.status !== "checking" && previous.status !== "available") return previous;
+        if (download.status === "error" && previous.status !== "checking" && previous.status !== "available" && previous.status !== "downloaded") return previous;
         return downloadCheckState(download);
       });
     });
@@ -187,22 +187,32 @@ export function UpdatesSettingsTab() {
             </>
           }
         >
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleCheck}
-            disabled={state.status === "checking" || state.status === "available"}
-            aria-busy={state.status === "checking"}
-          >
-            {state.status === "checking" ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" />
-                {t(($) => $.desktop.updates.checking)}
-              </>
-            ) : (
-              state.status === "error" ? t(($) => $.desktop.updates.retry) : t(($) => $.desktop.updates.check_now)
-            )}
-          </Button>
+          {state.status === "downloaded" ? (
+            <Button size="sm" onClick={() => {
+              void window.updater.installUpdate().catch(() => {
+                setState({ status: "error", reason: "unknown" });
+              });
+            }}>
+              {t(($) => $.desktop.updates.banner_restart)}
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleCheck}
+              disabled={state.status === "checking" || state.status === "available"}
+              aria-busy={state.status === "checking"}
+            >
+              {state.status === "checking" ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" />
+                  {t(($) => $.desktop.updates.checking)}
+                </>
+              ) : (
+                state.status === "error" ? t(($) => $.desktop.updates.retry) : t(($) => $.desktop.updates.check_now)
+              )}
+            </Button>
+          )}
         </SettingsRow>
         </>)}
       </SettingsCard>

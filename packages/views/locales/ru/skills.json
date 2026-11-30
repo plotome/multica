@@ -44,7 +44,6 @@
     "created": "Создан",
     "lock_tooltip": "Только для чтения — редактировать может только создатель или администратор",
     "unused": "— не используется",
-    "by_creator": "автор: {{name}}",
     "source_manual": "Создан вручную",
     "source_runtime_named": "Из {{name}}",
     "source_runtime_provider": "Из среды выполнения {{provider}}",

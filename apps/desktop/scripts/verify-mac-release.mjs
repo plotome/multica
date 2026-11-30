@@ -4,7 +4,10 @@ import { join } from "node:path";
 export function verifyMacRelease(context, execute = execFileSync) {
   if (context.electronPlatformName !== "darwin") return;
   const policy = context.packager.info.options.publish;
-  if (!policy || policy === "never") return;
+  // The Fork release must pass the same checks, even when
+  // artifacts are staged without electron-builder publishing them.
+  const forkRelease = context.packager.config?.extraMetadata?.forkNativeUpdate === "github";
+  if (!forkRelease && (!policy || policy === "never")) return;
   // afterSign runs after built-in notarization, before ZIP/DMG creation and
   // publication. Checking in the skill after upload would race CI promotion.
   const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);

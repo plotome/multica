@@ -1,6 +1,7 @@
+import { findForkDesktopFeed } from "./fork-desktop-release";
 import {setupCoordinatedUpdater} from "./coordinated-updater";
 import { autoUpdater, type UpdateDownloadedEvent } from "electron-updater";
-import { app, type BrowserWindow, type MessageBoxOptions, ipcMain } from "electron";
+import { app, type BrowserWindow, type MessageBoxOptions, ipcMain, net } from "electron";
 import type {
   ManualUpdateCheckResult,
   UpdaterDownloadState,
@@ -12,6 +13,8 @@ import {
   saveUpdaterPreferences,
   updaterPreferencesPath,
 } from "./updater-preferences";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DaemonInstallPrep } from "./update-install-gate";
 import { classifyUpdaterError } from "./updater-errors";
 import { type DialogLocale, resolveDialogLocale } from "./dialog-locale";
@@ -202,14 +205,49 @@ function sendToLiveRenderer(
   }
 }
 
+// The release build embeds this key in the signed app.asar package metadata.
+export function resolveForkNativeUpdateURL(
+  value: unknown,
+  appName: string,
+): string | null {
+  if (typeof value !== "string" || value !== value.trim()) return null;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.search || url.hash ||
+        !url.pathname.endsWith("/")) return null;
+      // Existing packaged test isolation has its own app identity and profile.
+    if (/^MulticaIsolated[A-Za-z0-9]+$/.test(appName) &&
+        url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port) {
+      return url.href;
+    }
+  } catch {
+    // Missing or malformed configuration leaves the ordinary manual path.
+  }
+  return null;
+}
+
+function packagedForkFeed(platform: NodeJS.Platform): "github" | URL | null {
+  if (!app.isPackaged || platform !== "darwin" || process.arch !== "arm64") return null;
+  try {
+    const metadata = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8"));
+    if (metadata.forkNativeUpdate === "github") return "github";
+    const isolatedFeed = resolveForkNativeUpdateURL(metadata.forkNativeUpdateUrl, app.getName());
+    return isolatedFeed ? new URL(isolatedFeed) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function setupAutoUpdater(
   getMainWindows: () => readonly BrowserWindow[],
   options: SetupAutoUpdaterOptions = {},
 ): void {
-  if(app.isPackaged && setupCoordinatedUpdater(getMainWindows,options.coordinatedQuit??(async()=>{throw new Error("Coordinated quit gate is unavailable")})))return;
+  const platform = options.platform ?? process.platform;
+  const forkFeed = packagedForkFeed(platform);
+  if(!forkFeed && app.isPackaged && setupCoordinatedUpdater(getMainWindows,options.coordinatedQuit??(async()=>{throw new Error("Coordinated quit gate is unavailable")})))return;
   // Packaged Fork builds are maintained with verified offline bundles. Never
   // consume an upstream feed or a cached pending installer, even on app quit.
-  if (app.isPackaged) {
+  if (app.isPackaged && !forkFeed) {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false;
     const preferences: UpdaterPreferences = { automaticUpdates: false, mode: "manual" };
@@ -224,6 +262,15 @@ export function setupAutoUpdater(
       ipcMain.handle(channel, () => { throw new Error(message); });
     }
     return;
+  }
+  if (forkFeed) {
+    if (forkFeed !== "github") {
+      autoUpdater.setFeedURL({ provider: "generic", url: forkFeed.href, channel: "latest" });
+    }
+    autoUpdater.allowDowngrade = false;
+    autoUpdater.autoDownload = true;
+    // macOS stages the Squirrel update only on the explicit install action.
+    autoUpdater.autoInstallOnAppQuit = false;
   }
   // Every main window mounts the update banner, so each one hears progress.
   const broadcast = (channel: RendererChannel, payload: unknown) => {
@@ -243,7 +290,14 @@ export function setupAutoUpdater(
   let inFlightCheck: ReturnType<typeof autoUpdater.checkForUpdates> | null = null;
   function checkForUpdatesOnce(): ReturnType<typeof autoUpdater.checkForUpdates> {
     if (inFlightCheck) return inFlightCheck;
-    const pending = autoUpdater.checkForUpdates().then((result) => {
+    const pending = (async () => {
+      if (forkFeed === "github") {
+        const url = await findForkDesktopFeed((input, init) => net.fetch(input, init));
+        if (!url) return null;
+        autoUpdater.setFeedURL({ provider: "generic", url, channel: "latest" });
+      }
+      return autoUpdater.checkForUpdates();
+    })().then((result) => {
       // Metadata resolves before the automatic download. Handle rejection even
       // when a provider does not emit an error event for that failure.
       void result?.downloadPromise?.catch((err) => {
@@ -257,10 +311,7 @@ export function setupAutoUpdater(
     inFlightCheck = pending;
     return pending;
   }
-  const platform = options.platform ?? process.platform;
-  // Only Windows locks a running executable against replacement; macOS and
-  // Linux keep their existing update path untouched.
-  const daemonGate = platform === "win32" ? (options.daemonGate ?? null) : null;
+  const daemonGate = platform === "win32" || forkFeed ? (options.daemonGate ?? null) : null;
   const preferencesFilePath = updaterPreferencesPath(app.getPath("userData"));
   let automaticUpdatesEnabled =
     DEFAULT_UPDATER_PREFERENCES.automaticUpdates;
@@ -351,10 +402,16 @@ export function setupAutoUpdater(
       try {
         const prep = await daemonGate.prepare({ interruptActiveTasks: false });
         if (prep.kind === "busy") {
+          if (forkFeed) throw new Error("The local daemon is busy");
           install = manual && await daemonGate.confirmInstallWhileBusy(prep.activeTasks);
           if (install) await daemonGate.prepare({ interruptActiveTasks: true });
         }
+        if (forkFeed && prep.kind !== "ready") throw new Error("The local daemon did not stop");
       } catch (err) {
+        if (forkFeed) {
+          daemonGate.resumeAfterAbortedInstall();
+          throw err;
+        }
         // Preserve the existing installer fallback if preparation fails.
         console.error("[updater] daemon preparation failed; installing anyway:", err);
       }
@@ -407,6 +464,12 @@ export function setupAutoUpdater(
   autoUpdater.on("error", (err) => {
     console.error("Auto-updater error:", err);
     reportDownloadFailure(err);
+    if (forkFeed && finishing && !appQuitting) {
+      finishing = false;
+      updateReadyToInstall = false;
+      setDownloadState({ status: "error", reason: classifyUpdaterError(err) });
+      daemonGate?.resumeAfterAbortedInstall();
+    }
   });
 
   ipcMain.handle("updater:get-download-state", (): UpdaterDownloadState => downloadState);
@@ -418,6 +481,9 @@ export function setupAutoUpdater(
   });
 
   ipcMain.handle("updater:install", async () => {
+    if (forkFeed && (!updateReadyToInstall || !daemonGate)) {
+      throw new Error("A downloaded update and local daemon gate are required");
+    }
     if (!daemonGate) {
       autoUpdater.quitAndInstall(false, true);
       return;

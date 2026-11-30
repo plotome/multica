@@ -34,6 +34,16 @@ describe("macOS release validation before upload", () => {
     if (failing === "spctl") expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it("validates a Fork desktop release even when publishing is disabled", () => {
+    const execute = vi.fn();
+    const forkBuild = context("never");
+    forkBuild.packager.config = {
+      extraMetadata: { forkNativeUpdate: "github" },
+    };
+    verifyMacRelease(forkBuild, execute);
+    expect(execute.mock.calls.map(([command]) => command)).toEqual(["spctl", "xcrun"]);
+  });
+
   it("keeps unsigned local builds and other platforms unchanged", () => {
     const execute = vi.fn();
     for (const policy of ["never", ""]) verifyMacRelease(context(policy), execute);

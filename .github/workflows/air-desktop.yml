@@ -3,6 +3,12 @@ name: Air Desktop package
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      desktop_version:
+        description: Desktop release version (major.minor.patch)
+        required: true
+        type: string
 
 permissions: {}
 
@@ -11,7 +17,8 @@ jobs:
     if: >-
       github.repository == 'plotome/multica' &&
       github.repository_id == '1337459851' &&
-      github.event_name == 'push' && !github.event.deleted && !github.event.forced &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && !github.event.deleted && !github.event.forced)) &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -58,6 +65,7 @@ jobs:
           done
 
   package:
+    if: github.event_name == 'push'
     needs: checked-commit
     runs-on: macos-15
     timeout-minutes: 35
@@ -178,3 +186,76 @@ jobs:
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
             echo "Superseded mainline artifact $id" >> "$GITHUB_STEP_SUMMARY"
           done < "$RUNNER_TEMP/air-expire"
+
+  signed-release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: checked-commit
+    environment: air-desktop-release
+    runs-on: macos-15
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch upstream version tags for the bundled CLI
+        run: |
+          git fetch --no-tags --no-write-fetch-head https://github.com/multica-ai/multica.git \
+            'refs/tags/v*:refs/tags/v*'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Verify release inputs
+        env:
+          DESKTOP_VERSION: ${{ inputs.desktop_version }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          [[ "$DESKTOP_VERSION" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
+          if [[ -z "$CSC_LINK" || -z "$CSC_KEY_PASSWORD" || -z "$APPLE_ID" ||
+              -z "$APPLE_APP_SPECIFIC_PASSWORD" || ! "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo "::error::Configure the Developer ID and Apple notarization secrets in air-desktop-release."
+            exit 1
+          fi
+      - run: pnpm install --frozen-lockfile
+      - name: Sign and notarize the standalone arm64 ZIP
+        env:
+          MULTICA_FORK_DESKTOP_VERSION: ${{ inputs.desktop_version }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm --filter @multica/desktop package -- --mac zip --arm64 --publish never
+      - name: Verify the packaged ZIP and its update metadata
+        env:
+          DESKTOP_VERSION: ${{ inputs.desktop_version }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          node apps/desktop/scripts/verify-fork-desktop-assets.mjs \
+            apps/desktop/dist "$DESKTOP_VERSION" "$GITHUB_SHA" "$APPLE_TEAM_ID"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fork-desktop-${{ inputs.desktop_version }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            apps/desktop/dist/multica-desktop-${{ inputs.desktop_version }}-mac-arm64.zip
+            apps/desktop/dist/latest-mac.yml
+            apps/desktop/dist/desktop-release-receipt.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

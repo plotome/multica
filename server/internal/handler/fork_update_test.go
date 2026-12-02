@@ -121,12 +121,12 @@ func runForkNativeAuth(t *testing.T, recoveryCase bool) {
 	})
 	router := apiRouter
 	router.Group(func(r chi.Router) {
-		r.Use(middleware.Auth(restarted.Queries, nil, nil, nil))
+		r.Use(middleware.Auth(restarted.Queries, nil, nil))
 		r.Get("/api/fork-updates", restarted.GetForkUpdate)
 		r.With(RequireHumanActor).Post("/api/fork-updates/action", restarted.ActOnForkUpdate)
 	})
 	router.Group(func(r chi.Router) {
-		r.Use(middleware.DaemonAuth(restarted.Queries, nil, nil, nil))
+		r.Use(middleware.DaemonAuth(restarted.Queries, nil, nil))
 		r.Get("/api/daemon/runtimes/{runtimeId}/fork-update", restarted.GetForkUpdateForConsumer)
 		r.Post("/api/daemon/runtimes/{runtimeId}/fork-update/report", restarted.ReportForkUpdate)
 		r.Get("/api/daemon/runtimes/{runtimeId}/fork-update/assets/{digest}", restarted.GetForkUpdateArtifact)

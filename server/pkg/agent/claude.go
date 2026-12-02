@@ -52,6 +52,19 @@ func claudeErrorResultGrace() time.Duration {
 	return 10 * time.Second
 }
 
+// claudeCommandLifecycleMinVersion is the oldest Claude Code verified to report
+// queued and started command_lifecycle events for a stream-json prompt that
+// carries a uuid, before that prompt's result. 2.1.205 reports none.
+const claudeCommandLifecycleMinVersion = "2.1.206"
+
+// claudeReportsCommandLifecycle reports whether the detected CLI tags each
+// prompt's progress with its uuid. Unknown versions must not be assumed to.
+func claudeReportsCommandLifecycle(version string) bool {
+	detected, err := parseSemver(version)
+	floor, _ := parseSemver(claudeCommandLifecycleMinVersion)
+	return err == nil && !detected.lessThan(floor)
+}
+
 // claudeBackend implements Backend by spawning the Claude Code CLI
 // with --output-format stream-json.
 type claudeBackend struct {
@@ -132,6 +145,9 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 		usage:         make(map[string]TokenUsage),
 		seenUsage:     make(map[string]struct{}),
 	}
+	// The daemon detects the CLI version, so the turn knows before any event
+	// arrives whether its prompt will report starting.
+	turn.ownLifecycleReported = claudeReportsCommandLifecycle(b.cfg.CLIVersion)
 	if warmHit {
 		turn.sessionID = proc.sessionID
 	}
@@ -427,14 +443,17 @@ type claudeTurn struct {
 	closeRequested  bool
 
 	mu sync.Mutex
-	// Resuming a session whose last turn was cut off can make Claude Code
-	// re-run that turn as its own command before the queued prompt
-	// (GH #11506). A result that arrives after another command started but
-	// before this turn's own command started is not this turn's answer.
-	// Once the own command starts, every result counts, whatever other
-	// commands do meanwhile (folded in, cancelled).
-	otherCommandStarted bool
-	ownCommandStarted   bool
+	// Resuming a session can make Claude Code finish other work before the
+	// queued prompt: a re-run of a cut-off turn, as its own command
+	// (GH #11506), or a notification for a background task the previous
+	// process left behind, which reports no command at all (GH #11810). A
+	// result that arrives before this turn's own command started is not this
+	// turn's answer when the CLI reports that command's lifecycle, or another
+	// command started first. Once the own command starts, every result
+	// counts, whatever other commands do meanwhile (folded in, cancelled).
+	otherCommandStarted  bool
+	ownLifecycleReported bool
+	ownCommandStarted    bool
 	// A one-shot process outlives its turn while a background task it
 	// started (Monitor, run_in_background) runs, and opens a turn of its own
 	// when the task reports. That turn still sends the SDK hook callbacks; a
@@ -516,6 +535,9 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 		}
 		trySend(t.msgCh, Message{Type: MessageStatus, Status: "running", SessionID: sid})
 	case "command_lifecycle":
+		if msg.CommandUUID == t.commandUUID {
+			t.ownLifecycleReported = true
+		}
 		if msg.State == "started" && !t.ownCommandStarted {
 			if msg.CommandUUID == t.commandUUID {
 				t.ownCommandStarted = true
@@ -530,10 +552,9 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 		t.mu.Unlock()
 	case "result":
 		t.coalescer.flushAll()
-		// A result carrying an origin answers a command Claude Code queued
-		// itself (a background task's notification); on --resume an orphaned
-		// task's notification is answered before the queued prompt starts.
-		if !t.ownCommandStarted && (t.otherCommandStarted || (!t.sawResult && msg.Origin != nil && msg.Origin.Kind != "")) {
+		// Some SDK versions identify an orphan notification by origin alone.
+		if !t.ownCommandStarted && (t.otherCommandStarted || t.ownLifecycleReported ||
+			(!t.sawResult && msg.Origin != nil && msg.Origin.Kind != "")) {
 			t.mu.Unlock()
 			t.backend.cfg.Logger.Info("claude: ignoring result of a command this turn did not send",
 				"turn_command_uuid", t.commandUUID,

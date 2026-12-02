@@ -29,6 +29,7 @@ import {
   PreviewUnsupportedError,
 } from "@multica/core/api";
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Code,
@@ -93,6 +94,7 @@ import { useT } from "../i18n";
 import { useNavigation } from "../navigation";
 import { openExternal } from "../platform";
 import { isDesktopShell } from "../platform/local-directory";
+import { useIsIosStandalonePwa } from "../platform/standalone";
 import { useImmersiveMode } from "../platform/use-immersive-mode";
 import { ReadonlyContent } from "./readonly-content";
 import {
@@ -493,6 +495,9 @@ export function AttachmentPreviewModal({
   const slug = useWorkspaceSlug();
   const queryClient = useQueryClient();
   const navigation = useNavigation();
+  // An iOS home-screen app cannot leave a second window: it is a dead end there,
+  // so the viewer overlay is the only place a file opens.
+  const iosStandalonePwa = useIsIosStandalonePwa();
   // The html kind's current address, for "Open in new tab". Tagged with its
   // file so one document's address never follows the reader to the next.
   const htmlAddressRef = useRef<{ attachmentId: string; address: string } | null>(
@@ -585,7 +590,8 @@ export function AttachmentPreviewModal({
     if (!workspaces) return slug;
     return workspaces.find((w) => w.id === state.workspaceId)?.slug ?? null;
   })();
-  const canOpenInNewTab = kind !== null && !!ownerSlug && !!state.attachmentId;
+  const canOpenInNewTab =
+    kind !== null && !!ownerSlug && !!state.attachmentId && !iosStandalonePwa;
   const handleOpenInNewTab = () => {
     if (!ownerSlug || !state.attachmentId) return;
     const address =
@@ -752,6 +758,7 @@ function PreviewPanel({
   source,
   state,
   onClose,
+  onBack,
   onDownload,
   onOpenInNewTab,
   sequence,
@@ -774,6 +781,8 @@ function PreviewPanel({
   source: PreviewSource;
   state: PreviewState;
   onClose?: () => void;
+  /** The page surface's way out; shown where the host gives no browser back. */
+  onBack?: () => void;
   onDownload: () => void | Promise<unknown>;
   onOpenInNewTab?: () => void;
   sequence?: PreviewSequence;
@@ -998,6 +1007,11 @@ function PreviewPanel({
         style={surface === "viewer" ? DRAG : undefined}
       >
         <div className="flex min-w-0 items-center gap-2.5">
+          {onBack && (
+            <ChromeButton label={t(($) => $.attachment.back)} onClick={onBack}>
+              <ArrowLeft className="size-4" />
+            </ChromeButton>
+          )}
           <span className="hidden size-8 shrink-0 items-center justify-center rounded-md bg-secondary text-muted-foreground @3xl:flex">
             <KindIcon className="size-4" />
           </span>
@@ -2102,11 +2116,14 @@ export function AttachmentPreviewStandalone({
   renderHtmlFrame,
   initialHtmlAddress,
   onHtmlAddressChange,
+  onBack,
 }: {
   attachment: Attachment;
   /** Metadata authenticated by the page request for this open. */
   currentImageMetadata?: Attachment;
   renderHtmlFrame?: HtmlFrameRenderer;
+  /** Leaves the page. Set only where the host has no browser back of its own. */
+  onBack?: () => void;
   /** Query and fragment an HTML file opens at. */
   initialHtmlAddress?: string;
   onHtmlAddressChange?: (address: string) => void;
@@ -2130,6 +2147,7 @@ export function AttachmentPreviewStandalone({
         kind={state.kind}
         source={source}
         state={state}
+        onBack={onBack}
         onDownload={() => download(attachment.id)}
         reduceMotion
         renderHtmlFrame={renderHtmlFrame}

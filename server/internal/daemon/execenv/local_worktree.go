@@ -215,6 +215,11 @@ type LocalWorktree struct {
 	PersistentEntryRoot        string
 	PersistentConversationKind string
 	PersistentProvider         string
+	// Materialization records how a persistent checkout got its files
+	// (MaterializationClone or MaterializationCheckout) and, for a checkout
+	// that was meant to be cloned, why it was not.
+	Materialization         string `json:"materialization,omitempty"`
+	MaterializationFallback string `json:"materialization_fallback,omitempty"`
 	// createdBranch records that this prepare put the branch where it is, so
 	// dropping it discards nothing an earlier turn delivered. False for a
 	// continued branch: that one has to survive even a turn that produced
@@ -408,6 +413,7 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 
 	existingPersistent := false
 	existingBranch := ""
+	var existingMaterialization worktreeMaterialization
 	var existingUnmerged []string
 	if _, statErr := os.Stat(worktreePath); statErr == nil && persistent {
 		record, recordErr := readPersistentLocalWorktreeRecord(persistentEntryRoot)
@@ -452,6 +458,7 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 		}
 		existingPersistent = true
 		existingBranch = record.Branch
+		existingMaterialization = worktreeMaterialization{Mode: record.Materialization, FallbackReason: record.MaterializationFallback}
 	} else if statErr == nil {
 		// Prepare wipes and recreates envRoot, so an existing worktree path
 		// means a stale registration in the user's repo pointing here. Remove
@@ -525,6 +532,8 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 	}
 	actualBranch := plan.name
 	createdBranch := false
+	// How an existing checkout was materialized is carried over from its record.
+	materialized := existingMaterialization
 	if existingPersistent {
 		branch, branchErr := runGitTrimmed(worktreePath, "symbolic-ref", "--quiet", "--short", "HEAD")
 		if branchErr != nil || branch != plan.name || (!plan.continues && !plan.reset) {
@@ -541,7 +550,15 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 				return nil, fmt.Errorf("execenv: create persistent local worktree entry: %w", err)
 			}
 		}
-		actualBranch, createdBranch, err = addLocalWorktree(gitRoot, worktreePath, plan, params.TaskID, logger)
+		var base *cloneBase
+		fallbackReason := ""
+		if persistent {
+			base, fallbackReason = prepareCloneBase(params.PersistentRoot, gitRoot, headSHA, logger)
+		}
+		actualBranch, createdBranch, materialized, err = addLocalWorktree(gitRoot, worktreePath, plan, params.TaskID, base, logger)
+		if err == nil && fallbackReason != "" {
+			materialized.FallbackReason = fallbackReason
+		}
 		if err != nil {
 			if persistent {
 				_ = os.RemoveAll(persistentEntryRoot)
@@ -561,6 +578,8 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 		PersistentEntryRoot:        persistentEntryRoot,
 		PersistentConversationKind: params.ConversationKind,
 		PersistentProvider:         params.Provider,
+		Materialization:            materialized.Mode,
+		MaterializationFallback:    materialized.FallbackReason,
 		createdBranch:              createdBranch,
 		userState:                  userState,
 		priorState:                 plan.priorState,
@@ -1875,13 +1894,37 @@ func branchOwnedBy(gitRoot, branch string, owner branchOwner, logger *slog.Logge
 // also removes the registration, the partial checkout and the branch this call
 // created. Leaving the registration fails every later add at the same path with
 // "missing but locked worktree".
-func addLocalWorktree(gitRoot, worktreePath string, plan taskBranchPlan, taskID string, logger *slog.Logger) (string, bool, error) {
-	fail := func(newBranch string, out string, err error) (string, bool, error) {
+//
+// With a clone base the worktree is registered without a checkout and its
+// files are cloned from the base (materializeFromClone); without one, git
+// checks it out as usual.
+func addLocalWorktree(gitRoot, worktreePath string, plan taskBranchPlan, taskID string, base *cloneBase, logger *slog.Logger) (string, bool, worktreeMaterialization, error) {
+	fail := func(newBranch string, out string, err error) (string, bool, worktreeMaterialization, error) {
 		removeLocalWorktreeDir(gitRoot, worktreePath, logger)
 		if newBranch != "" {
 			deleteBranch(gitRoot, newBranch, logger)
 		}
-		return "", false, fmt.Errorf("execenv: git worktree add: %s: %w", strings.TrimSpace(out), err)
+		return "", false, worktreeMaterialization{}, fmt.Errorf("execenv: git worktree add: %s: %w", strings.TrimSpace(out), err)
+	}
+	add := func(args ...string) (string, error) {
+		if base != nil {
+			args = append([]string{"worktree", "add", "--no-checkout"}, args[2:]...)
+		}
+		return runGit(gitRoot, args...)
+	}
+	materialize := func(name string, created bool, newBranch string) (string, bool, worktreeMaterialization, error) {
+		if base == nil {
+			return name, created, worktreeMaterialization{Mode: MaterializationCheckout}, nil
+		}
+		materialized, err := materializeFromClone(worktreePath, base, logger)
+		if err != nil {
+			removeLocalWorktreeDir(gitRoot, worktreePath, logger)
+			if newBranch != "" {
+				deleteBranch(gitRoot, newBranch, logger)
+			}
+			return "", false, worktreeMaterialization{}, err
+		}
+		return name, created, materialized, nil
 	}
 
 	var args []string
@@ -1899,9 +1942,9 @@ func addLocalWorktree(gitRoot, worktreePath string, plan taskBranchPlan, taskID 
 			newBranch = plan.name
 		}
 	}
-	out, err := runGit(gitRoot, args...)
+	out, err := add(args...)
 	if err == nil {
-		return plan.name, !plan.continues, nil
+		return materialize(plan.name, !plan.continues, newBranch)
 	}
 	if !branchUnavailable(out) {
 		return fail(newBranch, out, err)
@@ -1929,9 +1972,9 @@ func addLocalWorktree(gitRoot, worktreePath string, plan taskBranchPlan, taskID 
 		if branchAbsent(gitRoot, name) {
 			newBranch = name
 		}
-		out, err = runGit(gitRoot, "worktree", "add", "-b", name, worktreePath, plan.base)
+		out, err = add("worktree", "add", "-b", name, worktreePath, plan.base)
 		if err == nil {
-			return name, true, nil
+			return materialize(name, true, newBranch)
 		}
 		if !branchUnavailable(out) {
 			return fail(newBranch, out, err)

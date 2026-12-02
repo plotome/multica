@@ -37,8 +37,14 @@ type PersistentLocalWorktreeRecord struct {
 	Provider         string `json:"provider"`
 	// PendingLeftoverCleanup prevents crash recovery from committing changes
 	// that a prior turn chose to keep off the branch.
-	PendingLeftoverCleanup bool      `json:"pending_leftover_cleanup,omitempty"`
-	LastUsedAt             time.Time `json:"last_used_at"`
+	PendingLeftoverCleanup bool `json:"pending_leftover_cleanup,omitempty"`
+	// Materialization is how the checkout got its files: MaterializationClone
+	// or MaterializationCheckout. MaterializationFallback names why a checkout
+	// that should have been cloned was not. Empty on records written before
+	// cloning existed.
+	Materialization         string    `json:"materialization,omitempty"`
+	MaterializationFallback string    `json:"materialization_fallback,omitempty"`
+	LastUsedAt              time.Time `json:"last_used_at"`
 
 	EntryRoot string `json:"-"`
 }
@@ -174,15 +180,17 @@ func (w *LocalWorktree) persistRecord() error {
 		return nil
 	}
 	return writePersistentLocalWorktreeRecord(w.PersistentEntryRoot, PersistentLocalWorktreeRecord{
-		WorkspaceID:      w.owner.WorkspaceID,
-		AgentID:          w.owner.AgentID,
-		ConversationID:   w.owner.ConversationID,
-		ConversationKind: w.PersistentConversationKind,
-		GitRoot:          w.GitRoot,
-		WorktreePath:     w.Path,
-		WorkDir:          w.WorkDir,
-		Branch:           w.Branch,
-		Provider:         w.PersistentProvider,
+		WorkspaceID:             w.owner.WorkspaceID,
+		AgentID:                 w.owner.AgentID,
+		ConversationID:          w.owner.ConversationID,
+		ConversationKind:        w.PersistentConversationKind,
+		GitRoot:                 w.GitRoot,
+		WorktreePath:            w.Path,
+		WorkDir:                 w.WorkDir,
+		Branch:                  w.Branch,
+		Provider:                w.PersistentProvider,
+		Materialization:         w.Materialization,
+		MaterializationFallback: w.MaterializationFallback,
 	})
 }
 

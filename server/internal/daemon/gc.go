@@ -76,14 +76,19 @@ type gcStats struct {
 	// hermesMemoryStoresReclaimed is counted separately from storesReclaimed:
 	// the two stores hold different things on different TTLs, so folding them
 	// into one number would make either figure unreadable for an operator.
-	hermesMemoryStoresReclaimed   int            // per-agent Hermes memory stores reclaimed past their TTL
-	hermesSessionStoresReclaimed  int            // per-conversation Hermes session stores reclaimed past their TTL
-	repoCachesReclaimed           int            // bare repo caches under .repos evicted past their TTL
-	taskTempDirsReclaimed         int            // per-task temp dirs under the temp base reclaimed after their owning execution ended
-	taskRootIndexEntriesReclaimed int            // abandoned stable-root records and unpublished entries reclaimed past the orphan TTL
-	persistentWorktreesReclaimed  int            // conversation-scoped local_directory worktrees unregistered past their parent lifecycle TTL
-	bytesReclaimed                int64          // total bytes freed in this cycle
-	byPattern                     map[string]int // configured basename or managed path label -> reclaim count
+	hermesMemoryStoresReclaimed   int   // per-agent Hermes memory stores reclaimed past their TTL
+	hermesSessionStoresReclaimed  int   // per-conversation Hermes session stores reclaimed past their TTL
+	repoCachesReclaimed           int   // bare repo caches under .repos evicted past their TTL
+	taskTempDirsReclaimed         int   // per-task temp dirs under the temp base reclaimed after their owning execution ended
+	taskRootIndexEntriesReclaimed int   // abandoned stable-root records and unpublished entries reclaimed past the orphan TTL
+	persistentWorktreesReclaimed  int   // conversation-scoped local_directory worktrees unregistered past their parent lifecycle TTL
+	bytesReclaimed                int64 // total bytes freed in this cycle
+	// persistentWorktreeLogicalBytes sums file sizes of the persistent
+	// worktrees reclaimed. It is kept out of bytesReclaimed because cloned
+	// checkouts share data blocks with their base and with each other, so
+	// their file sizes overstate the space a removal frees.
+	persistentWorktreeLogicalBytes int64
+	byPattern                      map[string]int // configured basename or managed path label -> reclaim count
 }
 
 // runGC performs a single GC scan across all workspace directories.
@@ -204,6 +209,7 @@ func (d *Daemon) runGC(ctx context.Context) {
 			"task_temp_dirs_reclaimed", stats.taskTempDirsReclaimed,
 			"task_root_index_entries_reclaimed", stats.taskRootIndexEntriesReclaimed,
 			"persistent_local_worktrees_reclaimed", stats.persistentWorktreesReclaimed,
+			"persistent_local_worktree_logical_bytes", stats.persistentWorktreeLogicalBytes,
 			"bytes_reclaimed", stats.bytesReclaimed,
 			"by_pattern", stats.byPattern,
 		)
@@ -219,7 +225,9 @@ func (d *Daemon) prunePersistentLocalWorktrees(ctx context.Context, stats *gcSta
 		return
 	}
 	now := time.Now()
-	for _, record := range execenv.ListPersistentLocalWorktrees(d.cfg.WorkspacesRoot, d.logger) {
+	records := execenv.ListPersistentLocalWorktrees(d.cfg.WorkspacesRoot, d.logger)
+	logPersistentWorktreeMaterialization(d.logger, records)
+	for _, record := range records {
 		if ctx.Err() != nil {
 			return
 		}
@@ -269,8 +277,36 @@ func (d *Daemon) prunePersistentLocalWorktrees(ctx context.Context, stats *gcSta
 			continue
 		}
 		stats.persistentWorktreesReclaimed++
-		stats.bytesReclaimed += bytes
+		stats.persistentWorktreeLogicalBytes += bytes
 	}
+}
+
+// logPersistentWorktreeMaterialization reports how the live persistent
+// checkouts got their files, so checkouts that could not be cloned from their
+// base are visible rather than silently costing a full checkout each.
+func logPersistentWorktreeMaterialization(logger *slog.Logger, records []execenv.PersistentLocalWorktreeRecord) {
+	if logger == nil || len(records) == 0 {
+		return
+	}
+	counts := map[string]int{}
+	fallbacks := map[string]int{}
+	for _, record := range records {
+		mode := record.Materialization
+		if mode == "" {
+			mode = "unrecorded"
+		}
+		counts[mode]++
+		if record.MaterializationFallback != "" {
+			fallbacks[record.MaterializationFallback]++
+		}
+	}
+	logger.Info("gc: persistent local worktree materialization",
+		"total", len(records),
+		"cloned", counts[execenv.MaterializationClone],
+		"checked_out", counts[execenv.MaterializationCheckout],
+		"unrecorded", counts["unrecorded"],
+		"clone_fallbacks", fallbacks,
+	)
 }
 
 func persistentWorktreePastDeadline(now, lastUsedAt, parentUpdatedAt time.Time, ttl time.Duration) bool {

@@ -228,6 +228,21 @@
         "TestClaudeBackgroundTurnKeepsHookInputOpen",
         "TestClaudeHookReplyFailureReportsRuntimeSource"
       ]
+    },
+    {
+      "id": "persistent-worktree-clone-materialization",
+      "introduced_by": "7b06adea7d0f20908ce68c25cad6fdae2feac263",
+      "required_files": [
+        "server/internal/daemon/execenv/local_worktree_clone.go"
+      ],
+      "required_tests": [
+        "TestPersistentWorktreeClonedFromBaseMatchesPlainCheckout",
+        "TestPersistentWorktreeCloneBaseFollowsHeadAndRebuildsWhenDirty",
+        "TestPersistentWorktreeFallsBackWhenCloneFails",
+        "TestPersistentWorktreeSkipsCloneForFilterAttributes",
+        "TestPersistentWorktreeClonedAgainContinuesOrResetsBranch",
+        "TestPersistentWorktreeConcurrentClones"
+      ]
     }
   ]
 }

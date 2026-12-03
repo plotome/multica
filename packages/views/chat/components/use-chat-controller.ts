@@ -11,6 +11,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useAuthStore } from "@multica/core/auth";
 import { getCurrentWsId } from "@multica/core/platform";
 import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
+import { isProjectArchived } from "@multica/core/projects/archive";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { canAssignAgent } from "../../issues/components/pickers/assignee-picker";
 import { api, dispatchReasonCode } from "@multica/core/api";
@@ -193,6 +194,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
   const wsId = useWorkspaceId();
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const selectedAgentId = useChatStore((s) => s.selectedAgentId);
+  const defaultProjectId = useChatStore((s) => s.defaultProjectId);
   const selectedProjectId = useChatStore((s) => s.selectedProjectId);
   const setActiveSession = useChatStore((s) => s.setActiveSession);
   const setSelectedAgentId = useChatStore((s) => s.setSelectedAgentId);
@@ -303,13 +305,11 @@ export function useChatController(opts?: { isActive?: boolean }) {
     ? sessions.find((s) => s.id === activeSessionId)
     : null;
   const isSessionArchived = currentSession?.status === "archived";
-  const candidateProjectId = currentSession
+  const activeProjectId = currentSession
     ? currentSession.project_id ?? null
-    : selectedProjectId;
-  const activeProjectId = candidateProjectId &&
-    (!projectsLoaded || projects.some((project) => project.id === candidateProjectId))
-    ? candidateProjectId
-    : null;
+    : projectsLoaded && projects.some((p) => p.id === selectedProjectId && !isProjectArchived(p))
+      ? selectedProjectId
+      : null;
 
   // A project may be deleted on another client while this workspace's next
   // chat preference is still persisted locally. Normalize it as soon as the
@@ -319,7 +319,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
   useEffect(() => {
     if (getCurrentWsId() !== wsId) return;
     if (!projectsLoaded || !selectedProjectId) return;
-    if (projects.some((project) => project.id === selectedProjectId)) return;
+    if (projects.some((project) => project.id === selectedProjectId && !isProjectArchived(project))) return;
     setSelectedProjectId(null);
   }, [wsId, projectsLoaded, projects, selectedProjectId, setSelectedProjectId]);
 
@@ -708,15 +708,13 @@ export function useChatController(opts?: { isActive?: boolean }) {
       previousSessionId: activeSessionId,
       previousPendingTask: pendingTaskId,
     });
-    // A fresh chat has no project unless the user explicitly chooses one.
-    // The open session's project is server-owned history, not a default for
-    // the next session.
-    setSelectedProjectId(null);
+    setSelectedProjectId(defaultProjectId);
     setActiveSession(null);
     requestInputFocus();
   }, [
     activeSessionId,
     pendingTaskId,
+    defaultProjectId,
     setSelectedProjectId,
     setActiveSession,
     requestInputFocus,
@@ -733,13 +731,14 @@ export function useChatController(opts?: { isActive?: boolean }) {
         previousSessionId: activeSessionId,
       });
       setSelectedAgentId(agent.id);
-      setSelectedProjectId(null);
+      setSelectedProjectId(defaultProjectId);
       setActiveSession(null);
       requestInputFocus();
     },
     [
       activeSessionId,
       setSelectedAgentId,
+      defaultProjectId,
       setSelectedProjectId,
       setActiveSession,
       requestInputFocus,
@@ -763,7 +762,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
       // Preserve an explicitly chosen project while composing an unsent chat,
       // but never inherit project context from the historical session being
       // left behind.
-      setSelectedProjectId(currentSession ? null : activeProjectId);
+      setSelectedProjectId(activeSessionId ? defaultProjectId : selectedProjectId);
       setActiveSession(null);
       requestInputFocus();
     },
@@ -771,9 +770,9 @@ export function useChatController(opts?: { isActive?: boolean }) {
       activeAgent,
       selectedAgentId,
       activeSessionId,
-      activeProjectId,
-      currentSession,
+      selectedProjectId,
       setSelectedAgentId,
+      defaultProjectId,
       setSelectedProjectId,
       setActiveSession,
       requestInputFocus,

@@ -345,6 +345,20 @@ describe("chat store — Ask Multica agent", () => {
     expect(s().newChatRequest).toBe(2);
   });
 
+  it("restores the device default on each new chat until disabled", () => {
+    const storage = memStorage();
+    createChatStore({ storage }).getState().setDefaultProjectId("project-a");
+    const store = createChatStore({ storage });
+    store.getState().startNewChat();
+    expect(store.getState().selectedProjectId).toBe("project-a");
+    store.getState().setSelectedProjectId(null);
+    store.getState().startNewChat();
+    expect(store.getState().selectedProjectId).toBe("project-a");
+    store.getState().setDefaultProjectId(null);
+    store.getState().startNewChat();
+    expect(store.getState().selectedProjectId).toBeNull();
+  });
+
   it("starts the new chat with the current agent when none is set", () => {
     const store = createChatStore({ storage: memStorage() });
     store.getState().setSelectedAgentId("agent-1");

@@ -604,6 +604,8 @@
   "chat": {
     "floating_label": "Janela de chat flutuante",
     "floating_hint": "Mostrar o botão de chat flutuante em todas as páginas.",
+    "default_project_label": "Projeto padrão para novas conversas",
+    "default_project_none": "Sem projeto",
     "ask_agent_label": "Agente do Perguntar ao Multica",
     "ask_agent_hint": "O agente usado ao iniciar um novo chat pela barra inferior neste espaço de trabalho.",
     "ask_agent_last_used": "Último usado"

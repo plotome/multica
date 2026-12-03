@@ -46,6 +46,11 @@ def check(repo, manifest, target, current=None):
         if not patch_id or patch_id in ids:
             raise ValueError("patch ids must be nonempty and unique")
         ids.add(patch_id)
+        for field in ("reason", "issue", "merge_notes"):
+            if not isinstance(patch.get(field), str) or not patch[field].strip():
+                raise ValueError(f"{patch_id}: {field} must be nonempty text")
+        if patch.get("kind") not in {"feature", "bugfix", "environment"}:
+            raise ValueError(f"{patch_id}: unsupported patch kind")
         commit = patch["introduced_by"]
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise ValueError(f"{patch_id}: introduced_by must be a full commit id")
@@ -58,6 +63,14 @@ def check(repo, manifest, target, current=None):
             if not git(repo, "cat-file", "-e", f"{target}:{path}").returncode:
                 errors.append(f"{patch_id}: retired file restored: {path}")
         for test in patch["required_tests"]:
+            if isinstance(test, dict):
+                path, name = test["file"], test["name"]
+                if not path.endswith((".test.ts", ".test.tsx")) or not name.strip():
+                    raise ValueError(f"{patch_id}: invalid frontend regression test {test}")
+                result = git(repo, "grep", "-F", "-q", f'it({json.dumps(name)},', target, "--", path)
+                if result.returncode:
+                    errors.append(f"{patch_id}: missing regression test {name} in {path}")
+                continue
             if not re.fullmatch(r"Test[A-Za-z0-9_]+", test):
                 raise ValueError(f"{patch_id}: invalid test name {test}")
             pattern = "^func " + test + r"\(t \*testing\.T\)"

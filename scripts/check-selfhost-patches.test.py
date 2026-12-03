@@ -30,6 +30,10 @@ class IntegrityTest(unittest.TestCase):
             "schema_version": 1,
             "patches": [{
                 "id": "retained",
+                "reason": "Keep the retained behavior.",
+                "issue": "PR #1",
+                "kind": "feature",
+                "merge_notes": "Keep its regression green.",
                 "introduced_by": self.patch,
                 "required_files": ["server/internal/feature_test.go"],
                 "absent_files": ["retired.go"],
@@ -50,6 +54,25 @@ class IntegrityTest(unittest.TestCase):
 
     def errors(self, target="HEAD", current=None):
         return integrity.check(self.repo, self.manifest, target, current)[1]
+
+    def test_requires_reason_and_source(self):
+        for field in ("reason", "issue"):
+            for value in (None, "", "  "):
+                with self.subTest(field=field, value=value):
+                    patch = dict(self.manifest["patches"][0])
+                    self.manifest["patches"][0][field] = value
+                    with self.assertRaisesRegex(ValueError, field):
+                        self.errors()
+                    self.manifest["patches"][0] = patch
+
+    def test_named_frontend_test_must_exist_in_target(self):
+        path = "chat.test.ts"
+        name = "uses a default"
+        self.manifest["patches"][0]["required_tests"] = [{"file": path, "name": name}]
+        (self.repo / path).write_text('it("uses a default", () => {});')
+        self.commit("add frontend regression", (path,))
+        self.assertEqual(self.errors(), [])
+        self.assertTrue(any("missing regression test" in e for e in self.errors(self.patch)))
 
     def test_retained_patch_passes(self):
         self.assertEqual(self.errors(current=self.base), [])

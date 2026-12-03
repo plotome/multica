@@ -47,7 +47,7 @@ func validCodexStateDigest(s string) bool {
 	return err == nil && len(b) == sha256.Size && hex.EncodeToString(b) == s
 }
 
-func codexConversationIdentity(p CodexConversationHomeParams) string {
+func codexConversationIdentity(p CodexConversationHomeParams) *CodexConversationIdentity {
 	kind, id := "issue", p.Task.IssueID
 	if id == "" {
 		kind, id = "chat", p.Task.ChatSessionID
@@ -56,9 +56,9 @@ func codexConversationIdentity(p CodexConversationHomeParams) string {
 		kind, id = "doc", p.Task.DocID
 	}
 	if p.WorkspaceID == "" || p.Task.AgentID == "" || id == "" || p.TaskID == "" {
-		return ""
+		return nil
 	}
-	return codexStateDigest(p.WorkspaceID, p.Task.AgentID, kind, id)
+	return &CodexConversationIdentity{WorkspaceID: p.WorkspaceID, AgentID: p.Task.AgentID, Kind: kind, ID: id}
 }
 
 // privateCodexChild accepts only an actual directory, not a link into another
@@ -131,6 +131,14 @@ func lockCodexConversation(root string) (*os.File, error) {
 		}
 		return nil, fmt.Errorf("%w: %s", ErrCodexConversationBusy, root)
 	}
+	// GC retires a conversation by renaming its root away while holding this
+	// lock. A claimer that opened the old lock file and acquired it afterwards
+	// must not proceed against the retired inode; report busy so the handoff
+	// loop retries and recreates the conversation at the canonical path.
+	if actual, err := os.Lstat(path); err != nil || !os.SameFile(opened, actual) {
+		releaseLockFile(f)
+		return nil, fmt.Errorf("%w: %s", ErrCodexConversationBusy, root)
+	}
 	return f, nil
 }
 
@@ -139,14 +147,14 @@ func lockCodexConversation(root string) (*os.File, error) {
 // binding with missing/corrupt state is an error, never a legacy fallback.
 func ClaimCodexConversationHome(p CodexConversationHomeParams) (*CodexConversationHomeLease, error) {
 	identity := codexConversationIdentity(p)
-	if identity == "" {
+	if identity == nil {
 		return nil, nil
 	}
 	namespace, err := codexConversationNamespace(p.Profile, true)
 	if err != nil {
 		return nil, err
 	}
-	root, err := privateCodexChild(namespace, identity)
+	root, err := privateCodexChild(namespace, identity.digest())
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +170,11 @@ func ClaimCodexConversationHome(p CodexConversationHomeParams) (*CodexConversati
 	}()
 	boot := localCodexBoot()
 	if err := recoverCodexActiveMarker(root, boot); err != nil {
+		return nil, err
+	}
+	// GC needs the owning issue/chat/doc to retire the whole conversation; the
+	// directory name is a one-way digest.
+	if err := ensureCodexConversationIdentity(root, *identity); err != nil {
 		return nil, err
 	}
 	bindings, err := privateCodexChild(root, "bindings")

@@ -270,6 +270,59 @@ func ListPersistentLocalWorktrees(workspacesRoot string, logger *slog.Logger) []
 	return records
 }
 
+// PersistentWorktreeOperatorError means GC cannot prove a persistent checkout
+// disposable and will keep skipping it until an operator performs Action.
+type PersistentWorktreeOperatorError struct {
+	EntryRoot string
+	Reason    string
+	Action    string
+}
+
+func (e *PersistentWorktreeOperatorError) Error() string {
+	return fmt.Sprintf("persistent local worktree %s needs operator action: %s; %s", e.EntryRoot, e.Reason, e.Action)
+}
+
+// persistentWorktreeRepositoryPresent detects a checkout whose repository was
+// deleted or whose worktree registration was removed underneath it. Git then
+// reports no branch at all, and nothing can be checkpointed: the checkout is
+// the only remaining copy of its files, so removal is left to an operator.
+func persistentWorktreeRepositoryPresent(record PersistentLocalWorktreeRecord) error {
+	gone := func(reason string) error {
+		return &PersistentWorktreeOperatorError{
+			EntryRoot: record.EntryRoot,
+			Reason:    reason,
+			Action: fmt.Sprintf("its branch %q cannot be recovered by GC; copy out anything still needed from %s, then run `rm -rf %s`",
+				record.Branch, shellQuote(record.WorktreePath), shellQuote(record.EntryRoot)),
+		}
+	}
+	if _, err := os.Stat(record.GitRoot); errors.Is(err, os.ErrNotExist) {
+		return gone(fmt.Sprintf("repository %s no longer exists", record.GitRoot))
+	} else if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(record.WorktreePath, ".git"))
+	if err != nil {
+		// A .git directory or an unreadable link is left to the git checks.
+		return nil
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+	if !ok {
+		return nil
+	}
+	gitdir = strings.TrimSpace(gitdir)
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(record.WorktreePath, gitdir)
+	}
+	if _, err := os.Stat(gitdir); errors.Is(err, os.ErrNotExist) {
+		return gone(fmt.Sprintf("worktree registration %s no longer exists in repository %s", gitdir, record.GitRoot))
+	}
+	return nil
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // RemovePersistentLocalWorktree checkpoints any recoverable edits, unregisters
 // the linked worktree, and removes its daemon record. The branch is deliberately
 // retained as the conversation's delivered artifact.
@@ -294,12 +347,24 @@ func RemovePersistentLocalWorktree(record PersistentLocalWorktreeRecord, logger 
 	} else if err != nil {
 		return err
 	}
+	if err := persistentWorktreeRepositoryPresent(current); err != nil {
+		return err
+	}
 	if err := cleanupPersistentLocalWorktreeArtifacts(current.EntryRoot, current.WorkDir, current.Provider); err != nil {
 		return fmt.Errorf("clean persistent local worktree runtime artifacts: %w", err)
 	}
 	branch, err := runGitTrimmed(current.WorktreePath, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil || branch != current.Branch {
-		return fmt.Errorf("persistent local worktree branch is %q, expected %q", branch, current.Branch)
+		head := branch
+		if head == "" {
+			head = "detached HEAD"
+		}
+		return &PersistentWorktreeOperatorError{
+			EntryRoot: current.EntryRoot,
+			Reason:    fmt.Sprintf("checkout is on %s, expected branch %q", head, current.Branch),
+			Action: fmt.Sprintf("save any commits made off the branch, then run `git -C %s switch %s`; the next GC cycle checkpoints and removes it",
+				shellQuote(current.WorktreePath), shellQuote(current.Branch)),
+		}
 	}
 	if unmerged, err := unmergedPaths(current.WorktreePath); err != nil {
 		return err

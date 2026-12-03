@@ -484,9 +484,13 @@ type Daemon struct {
 	terminalReportMu     sync.Mutex
 	terminalReportFlight map[string]struct{}
 
-	mu           sync.Mutex
-	workspaces   map[string]*workspaceState
-	runtimeIndex map[string]Runtime // runtimeID -> Runtime for provider lookups
+	mu         sync.Mutex
+	workspaces map[string]*workspaceState
+	// codexIdentityUnrecoverable remembers Codex conversation roots whose owner
+	// could not be recovered, so GC scans their rollouts once per process. Only
+	// the GC goroutine touches it.
+	codexIdentityUnrecoverable map[string]struct{}
+	runtimeIndex               map[string]Runtime // runtimeID -> Runtime for provider lookups
 	// profileLaunchSpecs maps a custom runtime profile_id -> the absolute
 	// executable path plus fixed launch args resolved for that profile
 	// (MUL-3284). Populated in registerRuntimesForWorkspace when a profile's

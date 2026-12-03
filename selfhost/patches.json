@@ -102,7 +102,9 @@
         "TestPrunePersistentLocalWorktreesSkipsLockedConversation",
         "TestIsolatedPrepareReusesPersistentDocWorktree",
         "TestAcquireLocalDirectoryLockSerializesPersistentDocConversation",
-        "TestPrunePersistentDocWorktreesUsesIdleRetentionAndLock"
+        "TestPrunePersistentDocWorktreesUsesIdleRetentionAndLock",
+        "TestPrunePersistentLocalWorktreesIgnoresParentUpdatedAt",
+        "TestPrunePersistentLocalWorktreesReportsDeletedRepository"
       ]
     },
     {
@@ -131,7 +133,9 @@
       "required_files": [
         "server/internal/daemon/execenv/codex_conversation_home.go",
         "server/internal/daemon/execenv/codex_persistent_skills.go",
-        "docs/codex-conversation-state.md"
+        "docs/codex-conversation-state.md",
+        "server/internal/daemon/execenv/codex_conversation_lifecycle.go",
+        "server/internal/daemon/gc_codex_conversation.go"
       ],
       "required_tests": [
         "TestCodexHomeHandoff",
@@ -157,7 +161,12 @@
         "TestCodexPersistentHomePreLaunchFailureNeedsNoRecovery",
         "TestCodexPersistentHomeNeverFallsBackFromResume",
         "TestCodexPersistentHomeReportsProcessCleanup",
-        "TestCodexConversationHomeDocContinuityAndIsolation"
+        "TestCodexConversationHomeDocContinuityAndIsolation",
+        "TestReclaimCodexConversationRetiredAndIdle",
+        "TestReclaimCodexConversationKeepsQuarantinedAndBusy",
+        "TestReclaimCodexConversationWithoutLifecycleNeedsNoBindings",
+        "TestRecoverCodexConversationIdentityFromRollout",
+        "TestPruneCodexConversationsFollowsIssueLifecycle"
       ]
     },
     {

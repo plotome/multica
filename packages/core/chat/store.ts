@@ -74,6 +74,7 @@ const OPEN_KEY = "multica:chat:isOpen";
  * be turned off from the Settings → Chat tab.
  */
 const FLOATING_KEY = "multica:chat:floatingChatEnabled";
+const DEFAULT_PROJECT_KEY = "multica:chat:defaultProjectId";
 /**
  * The agent Ask Multica starts a new chat with, per workspace. Missing key =
  * no preference: a new chat goes to the agent last chatted with.
@@ -360,6 +361,8 @@ export interface ChatState {
    *  their server-persisted project_id. */
   selectedProjectId: string | null;
   /** Settings preference: the agent Ask Multica starts a new chat with. */
+  defaultProjectId: string | null;
+  setDefaultProjectId: (id: string | null) => void;
   quickChatAgentId: string | null;
   /** Bumped by `startNewChat`; the window focuses its composer on each bump. */
   newChatRequest: number;
@@ -387,7 +390,7 @@ export interface ChatState {
   setSelectedAgentId: (id: string) => void;
   setSelectedProjectId: (id: string | null) => void;
   setQuickChatAgentId: (id: string | null) => void;
-  /** Ask Multica: open the window on a new chat with the quick-chat agent and no project. */
+  /** Ask Multica: open the window on a new chat with the configured agent and project. */
   startNewChat: () => void;
   /** Give a chat a chip in the bottom bar. No-op when it already has one. */
   keepChatInBar: (sessionId: string) => void;
@@ -461,6 +464,7 @@ export function createChatStore(options: ChatStoreOptions) {
     activeSessionId: storage.getItem(wsKey(SESSION_STORAGE_KEY)),
     selectedAgentId: initialAgentId,
     selectedProjectId: storage.getItem(wsKey(PROJECT_STORAGE_KEY)),
+    defaultProjectId: storage.getItem(wsKey(DEFAULT_PROJECT_KEY)),
     quickChatAgentId: storage.getItem(wsKey(QUICK_CHAT_AGENT_KEY)),
     newChatRequest: 0,
     chatBarKept: initialChatBar.kept,
@@ -517,11 +521,16 @@ export function createChatStore(options: ChatStoreOptions) {
       else storage.removeItem(wsKey(QUICK_CHAT_AGENT_KEY));
       set({ quickChatAgentId: id });
     },
+    setDefaultProjectId: (id) => {
+      if (id) storage.setItem(wsKey(DEFAULT_PROJECT_KEY), id);
+      else storage.removeItem(wsKey(DEFAULT_PROJECT_KEY));
+      set({ defaultProjectId: id });
+    },
     startNewChat: () => {
       const { quickChatAgentId, setSelectedAgentId, setSelectedProjectId, setActiveSession, setOpen } =
         get();
       if (quickChatAgentId) setSelectedAgentId(quickChatAgentId);
-      setSelectedProjectId(null);
+      setSelectedProjectId(get().defaultProjectId);
       setActiveSession(null);
       setOpen(true);
       set((state) => ({ newChatRequest: state.newChatRequest + 1 }));
@@ -785,6 +794,7 @@ export function createChatStore(options: ChatStoreOptions) {
       activeSessionId: nextSession,
       selectedAgentId: nextAgent,
       selectedProjectId: nextProject,
+      defaultProjectId: storage.getItem(wsKey(DEFAULT_PROJECT_KEY)),
       quickChatAgentId: storage.getItem(wsKey(QUICK_CHAT_AGENT_KEY)),
       chatBarKept: nextChatBar.kept,
       chatBarDismissed: nextChatBar.dismissed,

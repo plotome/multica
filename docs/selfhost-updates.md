@@ -108,6 +108,17 @@ The restriction applies to historical reads, live events and channel progress.
 Prose and reasoning remain visible to the run's existing audience.
 Migration 774 adds the visibility field without rewriting transcript history.
 
+## Recording a fork change
+
+Add or extend the capability in `selfhost/patches.json`. Give its user-facing
+reason in `reason`, the issue or source PRs in `issue`, and classify its
+purpose as `feature`, `bugfix` or `environment` in `kind`. In `merge_notes`,
+describe what must survive a conflict and when an upstream replacement is
+acceptable. Pin the implementation commit in `introduced_by`. List retained
+paths and regression tests. Go tests use the function name. For a named
+Vitest case use an object with `file` and `name`, matching its double-quoted
+`it(...)` declaration. Run the tests as well as the static check.
+
 ## Retiring or replacing a patch
 
 Keep the old commit in history. Use an explicit revert or replacement commit,

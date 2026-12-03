@@ -598,6 +598,8 @@
   "chat": {
     "floating_label": "フローティングチャット",
     "floating_hint": "すべてのページにフローティングチャットボタンを表示します。",
+    "default_project_label": "新しいチャットの既定のプロジェクト",
+    "default_project_none": "指定なし",
     "ask_agent_label": "「Multica に聞く」のエージェント",
     "ask_agent_hint": "このワークスペースで、下部バーから始める新しいチャットの相手になるエージェント。",
     "ask_agent_last_used": "最後に使用したエージェント"

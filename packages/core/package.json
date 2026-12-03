@@ -115,6 +115,7 @@
     "./search-index": "./search-index/index.ts",
     "./projects": "./projects/index.ts",
     "./projects/deletion-permissions": "./projects/deletion-permissions.ts",
+    "./projects/archive": "./projects/archive.ts",
     "./projects/queries": "./projects/queries.ts",
     "./projects/tab-store": "./projects/tab-store.ts",
     "./projects/mutations": "./projects/mutations.ts",

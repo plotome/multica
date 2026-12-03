@@ -63,6 +63,7 @@ vi.mock("@multica/core/chat", () => ({
 }));
 
 // Reads the workspace's agents; covered by its own test.
+vi.mock("./default-chat-project-row", () => ({ DefaultChatProjectRow: () => null }));
 vi.mock("./quick-chat-agent-row", () => ({ QuickChatAgentRow: () => null }));
 
 vi.mock("@multica/core/paths", () => ({

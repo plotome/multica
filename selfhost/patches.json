@@ -100,7 +100,11 @@
       "id": "persistent-conversation-worktrees",
       "introduced_by": "4eadd28b3c588d38ebe8d83820b1ec17fa151a79",
       "required_files": [
-        "server/internal/daemon/execenv/persistent_local_worktree.go"
+        "server/internal/daemon/execenv/persistent_local_worktree.go",
+        ".github/workflows/selfhost-integrity.yml",
+        "scripts/check-selfhost-integration.sh",
+        "scripts/check-selfhost-patches.py",
+        "scripts/check-selfhost-patches.test.py"
       ],
       "required_tests": [
         "TestPersistentLocalWorktreeConfig",
@@ -127,7 +131,7 @@
       "issue": "MYA-789, MYA-830, MYA-1537 (#4, #8, #40, #61, #62)",
       "kind": "feature",
       "reason": "Conversation work must survive separate daemon tasks, interrupted preparation and growing local ref counts.",
-      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost."
+      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4."
     },
     {
       "id": "per-task-codex-processes",

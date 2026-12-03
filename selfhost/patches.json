@@ -166,7 +166,8 @@
         "TestReclaimCodexConversationKeepsQuarantinedAndBusy",
         "TestReclaimCodexConversationWithoutLifecycleNeedsNoBindings",
         "TestRecoverCodexConversationIdentityFromRollout",
-        "TestPruneCodexConversationsFollowsIssueLifecycle"
+        "TestPruneCodexConversationsFollowsIssueLifecycle",
+        "TestReclaimCodexConversationIgnoresProviderFileReads"
       ]
     },
     {

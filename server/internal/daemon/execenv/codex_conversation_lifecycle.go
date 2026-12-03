@@ -226,22 +226,22 @@ func codexRolloutUUIDs(generations string) ([]string, error) {
 }
 
 // codexConversationLastActivity must be called under the conversation lock.
-// Generations and bindings change with every run (Release touches the home,
-// BindSession rewrites the binding); the lock file dates the first claim of a
-// conversation that never produced a generation. The identity file and the
-// conversation directory itself are excluded so recording identity does not
-// restart the idle clock.
+// Only daemon-written state counts: the lock file is touched at every claim
+// and release, and every run that produced a session rewrites its binding.
+// Provider files inside generations are not a usage signal; opening a Codex
+// SQLite database from any process creates its -wal/-shm files and refreshes
+// the generation's timestamps without the conversation being used.
 func codexConversationLastActivity(root string) time.Time {
-	var newest time.Time
-	for _, dir := range []string{"generations", "bindings"} {
-		if t, _ := dirStat(filepath.Join(root, dir)); t.After(newest) {
-			newest = t
-		}
-	}
+	newest, _ := dirStat(filepath.Join(root, "bindings"))
 	if fi, err := os.Lstat(filepath.Join(root, "lease.lock")); err == nil && fi.ModTime().After(newest) {
 		newest = fi.ModTime()
 	}
 	return newest
+}
+
+func touchCodexConversation(root string) {
+	now := time.Now()
+	_ = os.Chtimes(filepath.Join(root, "lease.lock"), now, now)
 }
 
 // ReclaimCodexConversation removes a whole conversation root idle past

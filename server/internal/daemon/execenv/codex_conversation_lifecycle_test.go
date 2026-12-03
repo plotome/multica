@@ -203,3 +203,22 @@ func TestRemoveDetachedCodexConversations(t *testing.T) {
 		t.Fatalf("detached conversation retained: %v", err)
 	}
 }
+
+func TestReclaimCodexConversationIgnoresProviderFileReads(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	root, home := boundConversation(t)
+	old := time.Now().Add(-48 * time.Hour)
+	for _, path := range []string{filepath.Join(root, "lease.lock"), filepath.Join(root, "bindings"), filepath.Join(root, "bindings", codexStateDigest("thread")+".json")} {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Opening the provider database elsewhere creates fresh WAL files.
+	if err := os.WriteFile(filepath.Join(home, "state_5.sqlite-wal"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := lifecycleIdentity()
+	if ok, _, err := ReclaimCodexConversation(root, &id, 24*time.Hour, time.Now()); !ok || err != nil {
+		t.Fatalf("provider file access kept an idle conversation: ok=%v err=%v", ok, err)
+	}
+}

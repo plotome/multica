@@ -229,6 +229,7 @@ func ClaimCodexConversationHome(p CodexConversationHomeParams) (*CodexConversati
 	if err := writeFileAtomic(filepath.Join(root, "active.json"), active, 0o600); err != nil {
 		return nil, err
 	}
+	touchCodexConversation(root)
 	keep = true
 	return &CodexConversationHomeLease{root: root, home: home, generation: generation, lock: lock}, nil
 }
@@ -340,6 +341,7 @@ func (l *CodexConversationHomeLease) Release() {
 	}
 	now := time.Now()
 	_ = os.Chtimes(l.home, now, now)
+	touchCodexConversation(l.root)
 	_ = os.Remove(filepath.Join(l.root, "active.json"))
 	releaseLockFile(l.lock)
 	l.lock = nil

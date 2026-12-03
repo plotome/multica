@@ -142,8 +142,11 @@ lock. Within a live conversation it prunes inactive, **unbound** Home
 generations. It also retires whole conversations with the persistent worktree
 lifecycle: the owning issue is done, cancelled or no longer visible, the chat is
 archived or deleted, or (for docs, which have no terminal state) nothing beyond
-idleness, and in every case the conversation's generations, bindings and lock
-have been untouched for the TTL. A conversation that never bound a session is
+idleness, and in every case the conversation has been idle for the TTL. Idleness
+is read from daemon-written state only: the lock file, touched at every claim
+and release, and the session bindings rewritten by every run. Provider files are
+not a usage signal, since opening a Codex SQLite database from any process
+refreshes them. A conversation that never bound a session is
 retired on idleness alone, since nothing can resume from it. Server-side
 `updated_at` is not an activity signal: edits to a closed issue do not use the
 conversation, and a reopened issue fails the status check. Quarantined

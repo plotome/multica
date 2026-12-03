@@ -305,11 +305,14 @@ export function useChatController(opts?: { isActive?: boolean }) {
     ? sessions.find((s) => s.id === activeSessionId)
     : null;
   const isSessionArchived = currentSession?.status === "archived";
-  const activeProjectId = currentSession
-    ? currentSession.project_id ?? null
-    : projectsLoaded && projects.some((p) => p.id === selectedProjectId && !isProjectArchived(p))
-      ? selectedProjectId
-      : null;
+  const candidateProjectId = currentSession ? currentSession.project_id : selectedProjectId;
+  const projectIsAvailable = projects.some(
+    (project) => project.id === candidateProjectId && (currentSession || !isProjectArchived(project)),
+  );
+  const activeProjectId = candidateProjectId &&
+    (projectsLoaded ? projectIsAvailable : currentSession)
+    ? candidateProjectId
+    : null;
 
   // A project may be deleted on another client while this workspace's next
   // chat preference is still persisted locally. Normalize it as soon as the

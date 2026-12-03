@@ -74,11 +74,11 @@ const OPEN_KEY = "multica:chat:isOpen";
  * be turned off from the Settings → Chat tab.
  */
 const FLOATING_KEY = "multica:chat:floatingChatEnabled";
+const DEFAULT_PROJECT_KEY = "multica:chat:defaultProjectId";
 /**
  * The agent Ask Multica starts a new chat with, per workspace. Missing key =
  * no preference: a new chat goes to the agent last chatted with.
  */
-const DEFAULT_PROJECT_KEY = "multica:chat:defaultProjectId";
 const QUICK_CHAT_AGENT_KEY = "multica:chat:quickChatAgentId";
 /**
  * The chats kept as chips in the bottom bar, per workspace:
@@ -390,7 +390,7 @@ export interface ChatState {
   setSelectedAgentId: (id: string) => void;
   setSelectedProjectId: (id: string | null) => void;
   setQuickChatAgentId: (id: string | null) => void;
-  /** Ask Multica: open the window on a new chat with the quick-chat agent and no project. */
+  /** Ask Multica: open the window on a new chat with the configured agent and project. */
   startNewChat: () => void;
   /** Give a chat a chip in the bottom bar. No-op when it already has one. */
   keepChatInBar: (sessionId: string) => void;

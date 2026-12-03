@@ -2,9 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Agent } from "@multica/core/types";
+import type { Agent, Project } from "@multica/core/types";
 import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
 import { renderWithI18n } from "../../test/i18n";
+import { projectListOptions } from "@multica/core/projects/queries";
+import { DefaultChatProjectRow } from "./default-chat-project-row";
 import { QuickChatAgentRow } from "./quick-chat-agent-row";
 
 const WS = "ws-test";
@@ -12,6 +14,8 @@ const WS = "ws-test";
 const h = vi.hoisted(() => ({
   chat: {
     floatingChatEnabled: true,
+    defaultProjectId: null as string | null,
+    setDefaultProjectId: vi.fn(),
     quickChatAgentId: null as string | null,
     setQuickChatAgentId: vi.fn(),
   },
@@ -66,7 +70,7 @@ function agent(id: string, name: string, overrides: Partial<Agent> = {}): Agent 
   };
 }
 
-function renderRow() {
+function renderRow(row = <QuickChatAgentRow />) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(agentListOptions(WS).queryKey, [
     agent("agent-1", "Kepler"),
@@ -85,9 +89,22 @@ function renderRow() {
       avatar_url: null,
     },
   ]);
+  const live: Project = {
+    id: "live", workspace_id: WS, title: "Current", description: null, icon: null,
+    status: "planned", priority: "none", lead_type: null, lead_id: null,
+    start_date: null, due_date: null, created_at: "", updated_at: "",
+    issue_count: 0, done_count: 0, resource_count: 0,
+  };
+  qc.setQueryData(projectListOptions(WS).queryKey, {
+    total: 2,
+    projects: [
+      live,
+      { ...live, id: "archived", title: "Old", archived_at: "2026-01-01" },
+    ],
+  });
   return renderWithI18n(
     <QueryClientProvider client={qc}>
-      <QuickChatAgentRow />
+      {row}
     </QueryClientProvider>,
   );
 }
@@ -139,5 +156,20 @@ describe("QuickChatAgentRow", () => {
     renderRow();
 
     expect(screen.getByRole("combobox", { name: "Ask Multica agent" })).toBeDisabled();
+  });
+});
+
+describe("DefaultChatProjectRow", () => {
+  it("offers active projects even when floating chat is disabled", async () => {
+    h.chat.floatingChatEnabled = false;
+    h.chat.defaultProjectId = "archived";
+    const user = userEvent.setup();
+    renderRow(<DefaultChatProjectRow />);
+    const select = screen.getByRole("combobox", { name: "Default project for new chats" });
+    expect(select).toHaveTextContent("No project");
+    await user.click(select);
+    expect(screen.queryByRole("option", { name: "Old" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("option", { name: "Current" }));
+    expect(h.chat.setDefaultProjectId).toHaveBeenCalledWith("live");
   });
 });

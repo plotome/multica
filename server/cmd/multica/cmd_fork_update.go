@@ -18,7 +18,7 @@ import (
 // These commands prepare and inspect local operation receipts. They deliberately
 // do not wire a daemon-owned install path before lifecycle adapters are accepted.
 func init() {
-	group := &cobra.Command{Use: "fork-update", Short: "Verify Fork candidates and inspect local upgrade plans"}
+	group := &cobra.Command{Use: "fork-update", GroupID: groupRuntime, Short: "Verify Fork candidates and inspect local upgrade plans"}
 	verify := &cobra.Command{Use: "verify", Short: "Verify a signed catalog against a pinned local policy", Args: cobra.NoArgs}
 	var envelopePath, keyPath, channel, origin string
 	verify.Flags().StringVar(&envelopePath, "catalog", "", "Signed catalog file")

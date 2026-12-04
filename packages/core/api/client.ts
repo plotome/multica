@@ -1,5 +1,6 @@
 import { taskElicitationListSchema, type TaskElicitation, type ElicitationChoice } from "../agents/elicitation-schema";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
+import type { AccountDeletionPreflight } from "../types/account-deletion";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
 import {
   DocSchema,
@@ -310,6 +311,7 @@ import type {
   WorkspaceAutopilotAddonCheckout,
   WorkspaceFeatures,
   MemberLimit,
+  GuestLimit,
   StorageUsage,
   AppCallUsage,
   CreateWorkspaceSubscriptionCheckoutRequest,
@@ -398,6 +400,8 @@ import {
   EMPTY_SQUAD_MEMBER_STATUS_LIST,
   EMPTY_TIMELINE_ENTRIES,
   EMPTY_USER,
+  AccountDeletionPreflightSchema,
+  EMPTY_ACCOUNT_DELETION_PREFLIGHT,
   EMPTY_LIST_WEBHOOK_DELIVERIES_RESPONSE,
   EMPTY_WEBHOOK_DELIVERY,
   AppConfigSchema,
@@ -478,6 +482,7 @@ import {
   WorkspaceAutopilotAddonCheckoutSchema,
   WorkspaceFeaturesSchema,
   MemberLimitSchema,
+  GuestLimitSchema,
   StorageUsageSchema,
   AppCallUsageSchema,
   CreateWorkspaceSubscriptionCheckoutResponseSchema,
@@ -669,6 +674,10 @@ export interface ApiClientIdentity {
  * refused on every request, so the session ends as it does on a 401.
  */
 export const ACCESS_NOT_ALLOWED_CODE = "access_not_allowed";
+
+// DELETE /api/workspaces/:id refuses with this code while the workspace has a
+// subscription that will renew; the owner cancels it in Billing first.
+export const WORKSPACE_SUBSCRIPTION_ACTIVE_CODE = "workspace_subscription_active";
 
 /** Why the server ended a session, when it is more than a dead credential. */
 export type SessionEndReason = typeof ACCESS_NOT_ALLOWED_CODE;
@@ -1623,6 +1632,48 @@ export class ApiClient {
     const raw = await this.fetch<unknown>("/api/me/star-prompt/starred", { method: "POST" });
     return parseWithFallback(raw, UserSchema, EMPTY_USER, {
       endpoint: "POST /api/me/star-prompt/starred",
+    });
+  }
+
+  // Account deletion (MUL-10578). Session-only on the server: a personal
+  // access token or an agent task token is refused with 403.
+
+  /** What blocks deleting this account and which workspaces go with it. */
+  async getAccountDeletionPreflight(): Promise<AccountDeletionPreflight> {
+    const raw = await this.fetch<unknown>("/api/me/deletion/preflight");
+    return parseWithFallback(raw, AccountDeletionPreflightSchema, EMPTY_ACCOUNT_DELETION_PREFLIGHT, {
+      endpoint: "GET /api/me/deletion/preflight",
+    });
+  }
+
+  /**
+   * Emails a code that only confirms account deletion. `email` is the
+   * account email typed back in by the user. Rejects with 400
+   * `email_mismatch`, 409 `account_deletion_blocked` (see
+   * `parseAccountDeletionBlockers`) or 429 within a minute of the last code.
+   */
+  async sendAccountDeletionCode(email: string): Promise<void> {
+    await this.fetch<unknown>("/api/me/deletion/code", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  /**
+   * Permanently deletes the account. `workspace_ids_to_delete` are the
+   * workspaces the user confirmed will be deleted with it (the preflight's
+   * `workspaces_to_delete`); nothing outside them is deleted. On success
+   * every credential of the account is already refused, so the caller clears
+   * local state and returns to sign-in. Rejects with 400 `email_mismatch` /
+   * `invalid_code`, 409 `account_deletion_blocked` (see
+   * `parseAccountDeletionBlockers`) or `account_deletion_changed` when more
+   * workspaces would now be deleted (see `parseAccountDeletionChanged` for the
+   * new preflight to confirm), or 429 after too many wrong codes.
+   */
+  async deleteAccount(data: { email: string; code: string; workspace_ids_to_delete: string[] }): Promise<void> {
+    await this.fetch<unknown>("/api/me/deletion", {
+      method: "POST",
+      body: JSON.stringify(data),
     });
   }
 
@@ -2765,6 +2816,18 @@ export class ApiClient {
     );
   }
 
+  // The plan's guest limit (MUL-10513). A response that cannot be read falls
+  // back to no limit: the server still checks every guest admission.
+  async getGuestLimit(workspaceId: string): Promise<GuestLimit> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/guest-limit`);
+    return parseWithFallback<GuestLimit>(
+      raw,
+      GuestLimitSchema,
+      { action: "off", limit: null, guests: null, pendingInvitations: null },
+      { endpoint: "GET /api/workspaces/:id/guest-limit" },
+    );
+  }
+
   // The plan's attachment storage limit (MUL-9489). A response that cannot
   // be read falls back to no limit: the server still checks every upload.
   async getStorageUsage(workspaceId: string): Promise<StorageUsage> {
@@ -2938,6 +3001,21 @@ export class ApiClient {
       ChangeWorkspacePlanResponseSchema,
       null,
       { endpoint: "POST /api/cloud-subscriptions/plan-changes" },
+    );
+  }
+
+  // Starts the Business trial of a workspace that predates automatic trials.
+  // Cloud answers with the summary, trial included; a workspace that cannot
+  // start one (already had one, has paid) throws ApiError 409
+  // `trial_unavailable`.
+  async startWorkspaceTrial(): Promise<WorkspaceSubscriptionSummary | null> {
+    const res = await this.fetchRaw("/api/cloud-subscriptions/trial", { method: "POST" });
+    const raw = (await res.json()) as unknown;
+    return parseWithFallback<WorkspaceSubscriptionSummary | null>(
+      raw,
+      WorkspaceSubscriptionSummarySchema,
+      null,
+      { endpoint: "POST /api/cloud-subscriptions/trial" },
     );
   }
 

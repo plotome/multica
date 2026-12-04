@@ -2213,6 +2213,7 @@ func runIssueUpdate(cmd *cobra.Command, args []string) error {
 		body["suppress_run"] = true
 	}
 
+	todoHints := newStatusHints(ctx, client, issueRef.ID, body)
 	var result map[string]any
 	if len(body) > 0 {
 		err := client.PutJSON(ctx, "/api/issues/"+issueRef.ID, body, &result)
@@ -2253,6 +2254,7 @@ func runIssueUpdate(cmd *cobra.Command, args []string) error {
 		result["pr_auto_complete_disabled"] = *prAutoCompleteDisabled
 	}
 	reportIssueRunOutcome(os.Stderr, result, noStart)
+	todoHints.report(cmd, os.Stderr, result)
 
 	output, _ := cmd.Flags().GetString("output")
 	if output == "table" {
@@ -2471,6 +2473,7 @@ func runIssueStatus(cmd *cobra.Command, args []string) error {
 	if noStart {
 		body["suppress_run"] = true
 	}
+	todoHints := newStatusHints(ctx, client, issueRef.ID, body)
 	var result map[string]any
 	if err := client.PutJSON(ctx, "/api/issues/"+issueRef.ID, body, &result); err != nil {
 		return fmt.Errorf("update status: %w", err)
@@ -2486,6 +2489,7 @@ func runIssueStatus(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "Issue %s status changed to %s.\n", issueDisplayKey(result), status)
 	}
 	reportIssueRunOutcome(os.Stderr, result, noStart)
+	todoHints.report(cmd, os.Stderr, result)
 
 	output, _ := cmd.Flags().GetString("output")
 	if output == "json" {

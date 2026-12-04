@@ -431,6 +431,22 @@
           "name": "creates a new chat without an unavailable default project"
         }
       ]
+    },
+    {
+      "id": "status-change-no-run-hint",
+      "issue": "MYA-2820",
+      "kind": "feature",
+      "reason": "Agents moving an assigned issue back to todo expected it to start the assignee and waited for a run that never came.",
+      "merge_notes": "CLI-only: status_hints.go plus one constructor and one report call in issue status and issue update. Keep statusReturnsWithoutRun pinned to service.WillEnqueueRun by the matrix test; drop the patch when upstream reports the same outcome.",
+      "introduced_by": "e92f4477bd4ebe813821371cdfdf475a2775482b",
+      "required_files": [
+        "server/cmd/multica/status_hints.go",
+        "server/cmd/multica/status_hints_test.go"
+      ],
+      "required_tests": [
+        "TestIssueStatusTodoHints",
+        "TestStatusHintMatrixMatchesServerTrigger"
+      ]
     }
   ]
 }

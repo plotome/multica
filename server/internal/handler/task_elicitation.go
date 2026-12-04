@@ -52,8 +52,10 @@ func (h *Handler) CreateTaskElicitation(w http.ResponseWriter, r *http.Request) 
 		writeError(w, 400, err.Error())
 		return
 	}
-	if !task.IssueID.Valid {
-		writeError(w, 409, "deferred application approval requires an issue")
+	// The owner answers later and a new run of the same issue or direct chat
+	// consumes the grant, so the request must be bound to one of them.
+	if !task.IssueID.Valid && !task.ChatSessionID.Valid {
+		writeError(w, 409, "deferred application approval requires an issue or chat session")
 		return
 	}
 	ttl, err := time.ParseDuration(os.Getenv("COMPUTER_USE_APPROVAL_TTL"))
@@ -94,7 +96,7 @@ func (h *Handler) CreateTaskElicitation(w http.ResponseWriter, r *http.Request) 
 	} else if e.Status != "pending" {
 		code = "computer_use_approval_denied"
 	}
-	result.Approval = &protocol.ApplicationApprovalRequired{Code: code, RequestID: uuidToString(e.ID), TaskID: uuidToString(e.TaskID), IssueID: uuidToString(task.IssueID), App: p.Resource(), Request: e.Request, ExpiresAt: e.ExpiresAt.Time.Format(time.RFC3339Nano)}
+	result.Approval = &protocol.ApplicationApprovalRequired{Code: code, RequestID: uuidToString(e.ID), TaskID: uuidToString(e.TaskID), IssueID: uuidToString(task.IssueID), ChatSessionID: uuidToString(task.ChatSessionID), App: p.Resource(), Request: e.Request, ExpiresAt: e.ExpiresAt.Time.Format(time.RFC3339Nano)}
 	// A previously answered request with incompatible scopes is never forwarded.
 	result.Response = nil
 	writeJSON(w, http.StatusCreated, result)

@@ -111,7 +111,7 @@ func (c *codexClient) handleElicitation(id, params json.RawMessage) {
 			c.steerElicitationResult(ctx, p, deliveryFailure)
 		}
 		if pending && deferredApproval && ctx.Err() == nil {
-			instruction := approval.Error() + "\nComputer Use was cancelled. Do not retry, loop, or switch apps to bypass this decision. If approval_required, use the existing owner decision card and wait ledger, then end this turn. If denied or expired, report that the operation cannot proceed."
+			instruction := approval.Error() + "\nComputer Use was cancelled. Do not retry, loop, or switch apps to bypass this decision. If approval_required with an issue_id, use the existing owner decision card and wait ledger, then end this turn. If approval_required with a chat_session_id, ask the owner in this chat to answer the pending request in the chat approval panel and send a message to continue, then end this turn. If denied or expired, report that the operation cannot proceed."
 			if c.onMessage != nil {
 				c.onMessage(Message{Type: MessageError, Content: approval.Error()})
 			}

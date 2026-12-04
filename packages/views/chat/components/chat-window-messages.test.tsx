@@ -36,6 +36,12 @@ vi.mock("./chat-message-list", () => ({
   ChatMessageSkeleton: () => <div data-testid="skeleton" />,
 }));
 
+vi.mock("../../common/task-transcript/task-approval-panel", () => ({
+  TaskApprovalPanel: ({ taskId, active, poll }: { taskId: string; active: boolean; poll?: boolean }) => (
+    <div data-testid="approval" data-task={taskId} data-active={active} data-poll={String(poll)} />
+  ),
+}));
+
 function message(id: string): ChatMessage {
   return {
     id, chat_session_id: "session-1", role: "user", content: id,
@@ -178,5 +184,35 @@ describe("floating chat message lifetime", () => {
 
     expect(await screen.findByText("refetched after collection")).toBeInTheDocument();
     expect(fetchMessages).toHaveBeenCalledTimes(1);
+  });
+});
+
+// MYA-2806: a direct chat has no issue, so its deferred application approval
+// is answered in the chat itself, for the newest finished run only.
+describe("direct chat application approval", () => {
+  it("reads approvals of the newest assistant run once, without polling", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(chatKeys.messagesPage("session-1"), pages([
+      { ...message("old reply"), role: "assistant", task_id: "task-1" },
+      message("follow-up"),
+      { ...message("new reply"), role: "assistant", task_id: "task-2" },
+      message("queued question"),
+    ]));
+    render(
+      <QueryClientProvider client={qc}>
+        <ChatWindowMessages sessionId="session-1" pendingTask={undefined} pendingTaskLoading={false}
+          availability={undefined} onQuickAction={vi.fn()} quickActionsDisabled={false} quickActionsPendingMessageId={null}>
+          <div>empty</div>
+        </ChatWindowMessages>
+      </QueryClientProvider>,
+    );
+    const panel = screen.getByTestId("approval");
+    expect(panel).toHaveAttribute("data-task", "task-2");
+    expect(panel).toHaveAttribute("data-poll", "false");
+  });
+
+  it("renders no approval reader before any assistant run", () => {
+    renderWindow(true);
+    expect(screen.queryByTestId("approval")).toBeNull();
   });
 });

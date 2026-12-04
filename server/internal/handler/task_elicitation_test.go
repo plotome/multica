@@ -222,3 +222,58 @@ func TestTaskElicitationConcurrentConsumptionIsSingleUse(t *testing.T) {
 		t.Fatalf("grants=%d", granted)
 	}
 }
+
+// A direct chat has no issue; its grant is bound to the chat session instead.
+func TestTaskElicitationDirectChatGrantBindsToSession(t *testing.T) {
+	t.Setenv("COMPUTER_USE_APPROVAL_TTL", "1h")
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	runtimeID := dbfx.Runtime(t, "elicitation-chat", testutil.Cols{"provider": "codex"})
+	agentID := dbfx.Agent(t, "Elicitation chat", runtimeID)
+	session := dbfx.ChatSession(t, agentID)
+	chatTask := func(sessionID any) string {
+		t.Helper()
+		id := dbfx.Task(t, agentID, testutil.Cols{"status": "running", "started_at": testutil.Raw("now()"), "runtime_id": runtimeID, "chat_session_id": sessionID})
+		dbfx.Cleanup(t, `DELETE FROM task_elicitation WHERE task_id=$1`, id)
+		return id
+	}
+	create := func(taskID string, want int) taskElicitationResponse {
+		t.Helper()
+		var result taskElicitationResponse
+		req := withURLParam(newOwnerDaemonRequest("POST", "/", map[string]any{"id": uuid.NewString(), "request": json.RawMessage(handlerApproval)}), "taskId", taskID)
+		testutil.Call(t, testHandler.CreateTaskElicitation, req).Want(want).JSON(&result)
+		return result
+	}
+
+	original := chatTask(session)
+	first := create(original, 201)
+	if first.Approval == nil || first.Approval.Code != "computer_use_approval_required" || first.Approval.ChatSessionID != session || first.Approval.IssueID != "" {
+		t.Fatalf("chat approval not addressable: %+v", first.Approval)
+	}
+	var pending []taskElicitationResponse
+	list := withURLParam(newRequest("GET", "/", nil), "taskId", original)
+	list = list.WithContext(middleware.SetMemberContext(list.Context(), testWorkspaceID, db.Member{}))
+	testutil.Call(t, testHandler.ListTaskElicitations, list).Want(200).JSON(&pending)
+	if len(pending) != 1 || pending[0].ID != first.ID {
+		t.Fatalf("owner cannot see chat approval: %+v", pending)
+	}
+	if w := completeTaskViaHandler(t, original, "done"); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	stranger := approvalHumanRequest(original, first.ID, "once")
+	stranger.Header.Set("X-User-ID", uuid.NewString())
+	testutil.Call(t, testHandler.RespondTaskElicitation, stranger).Want(404)
+	testutil.Call(t, testHandler.RespondTaskElicitation, approvalHumanRequest(original, first.ID, "once")).Want(200)
+
+	otherSession := chatTask(dbfx.ChatSession(t, agentID))
+	if result := create(otherSession, 201); result.Approval == nil || len(result.Response) != 0 {
+		t.Fatalf("grant crossed chat sessions: %+v", result)
+	}
+	resumed := chatTask(session)
+	assertJSONEqual(t, create(resumed, 200).Response, `{"action":"accept","content":{}}`)
+	if again := create(chatTask(session), 201); again.Approval == nil || len(again.Response) != 0 {
+		t.Fatalf("reused one-shot chat grant: %+v", again)
+	}
+
+}

@@ -12,10 +12,14 @@ record after the task finishes. The run transcript in Web and Desktop can still
 answer that pending record.
 
 The agent receives a JSON `computer_use_approval_required` notice through the
-Codex active-turn steering channel, containing issue/task/request IDs, app,
-original request and expiry. This is separate from the MCP cancellation reply:
-MCP elicitation only accepts its protocol-defined response shapes. The agent
-uses the existing owner decision card and wait ledger, then ends its turn. It
+Codex active-turn steering channel, containing issue or chat session, task and
+request IDs, app, original request and expiry. This is separate from the MCP
+cancellation reply: MCP elicitation only accepts its protocol-defined response
+shapes. In an issue run the agent uses the existing owner decision card and wait
+ledger, then ends its turn. A direct chat has no issue: the agent asks the owner
+in the chat, the chat shows the same approval panel under its newest finished
+run, and the owner's next message starts the run that consumes the grant.
+A run with neither an issue nor a chat session is rejected with 409. It
 must not poll, retry the tool or substitute another app. Expired and denied
 records produce `computer_use_approval_expired` / `computer_use_approval_denied`.
 Already approved native apps never reach this path.
@@ -25,8 +29,8 @@ supported. Other elicitation shapes still fail closed; this does not intercept
 upstream command, sandbox or JavaScript review. Session/always persistence is
 returned only when the current native request offers that scope. `once` has no
 persist metadata; session and always each consume one pending grant and let the
-runtime enforce its chosen persistence. Grants cannot cross issue, runtime,
-agent, app or workspace. A lost response consumes the grant without a retry.
+runtime enforce its chosen persistence. Grants cannot cross issue, chat
+session, runtime, agent, app or workspace. A lost response consumes the grant without a retry.
 
 `COMPUTER_USE_APPROVAL_TTL` is a required positive Go duration, with no implicit
 default. It bounds both the card deadline and the pending grant, starting when

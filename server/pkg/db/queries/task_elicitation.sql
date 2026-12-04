@@ -33,7 +33,9 @@ WITH candidate AS MATERIALIZED (
  JOIN agent_task_queue original ON original.id=e.task_id
  JOIN agent_task_queue current ON current.id= @task_id
  WHERE e.workspace_id= @workspace_id AND current.status='running'
- AND original.issue_id=current.issue_id AND current.issue_id IS NOT NULL
+ AND ((original.issue_id=current.issue_id AND current.issue_id IS NOT NULL)
+  OR (current.issue_id IS NULL AND original.issue_id IS NULL
+      AND original.chat_session_id=current.chat_session_id AND current.chat_session_id IS NOT NULL))
  AND original.runtime_id=current.runtime_id
  AND original.agent_id=current.agent_id
  AND (CASE WHEN e.request->'_meta'->>'connector_id'='browser-use'
@@ -51,8 +53,11 @@ FROM candidate WHERE e.id=candidate.id RETURNING e.*;
 SELECT e.* FROM task_elicitation e
 JOIN agent_task_queue original ON original.id=e.task_id
 JOIN agent_task_queue current ON current.id= @task_id
-WHERE e.workspace_id= @workspace_id AND original.issue_id=current.issue_id
-AND current.issue_id IS NOT NULL AND original.runtime_id=current.runtime_id
+WHERE e.workspace_id= @workspace_id
+AND ((original.issue_id=current.issue_id AND current.issue_id IS NOT NULL)
+  OR (current.issue_id IS NULL AND original.issue_id IS NULL
+      AND original.chat_session_id=current.chat_session_id AND current.chat_session_id IS NOT NULL))
+AND original.runtime_id=current.runtime_id
 AND original.agent_id=current.agent_id
 AND (CASE WHEN e.request->'_meta'->>'connector_id'='browser-use'
      THEN 'origin:' || (e.request->'_meta'->>'origin')

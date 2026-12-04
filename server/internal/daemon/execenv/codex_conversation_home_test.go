@@ -331,14 +331,14 @@ func TestPruneCodexConversationHomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().Add(48 * time.Hour)
-	if n, _ := PruneCodexConversationHomes(p.Profile, time.Hour, now, testLogger()); n != 0 {
+	if n, _, _ := PruneCodexConversationHomes(context.Background(), p.Profile, time.Hour, now, archivedForTest, testLogger()); n != 0 {
 		t.Fatal("pruned active home")
 	}
 	a.Release()
-	if n, _ := PruneCodexConversationHomes("other", time.Hour, now, testLogger()); n != 0 {
+	if n, _, _ := PruneCodexConversationHomes(context.Background(), "other", time.Hour, now, archivedForTest, testLogger()); n != 0 {
 		t.Fatal("cross-profile GC")
 	}
-	if n, _ := PruneCodexConversationHomes(p.Profile, time.Hour, now, testLogger()); n != 0 {
+	if n, _, _ := PruneCodexConversationHomes(context.Background(), p.Profile, time.Hour, now, archivedForTest, testLogger()); n != 0 {
 		t.Fatalf("pruned %d bound homes", n)
 	}
 	p.ResumeSessionID = "thread"
@@ -363,15 +363,18 @@ func TestPruneCodexConversationHomesUnboundGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	bound := lease.Home()
+	if err := os.WriteFile(filepath.Join(bound, "session_index.jsonl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := lease.StartFreshGeneration(); err != nil {
 		t.Fatal(err)
 	}
 	unbound := lease.Home()
 	lease.Release()
-	if n, _ := PruneCodexConversationHomes(p.Profile, time.Hour, time.Now(), testLogger()); n != 0 {
+	if n, _, _ := PruneCodexConversationHomes(context.Background(), p.Profile, time.Hour, time.Now(), archivedForTest, testLogger()); n != 0 {
 		t.Fatal("pruned recent unbound generation")
 	}
-	if n, _ := PruneCodexConversationHomes(p.Profile, time.Hour, time.Now().Add(48*time.Hour), testLogger()); n != 1 {
+	if n, _, _ := PruneCodexConversationHomes(context.Background(), p.Profile, time.Hour, time.Now().Add(48*time.Hour), archivedForTest, testLogger()); n != 1 {
 		t.Fatalf("pruned %d homes, want only the expired unbound generation", n)
 	}
 	if _, err := os.Stat(bound); err != nil {
@@ -413,7 +416,7 @@ func TestPruneCodexConversationHomesDamagedBindings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if n, _ := PruneCodexConversationHomes(p.Profile, time.Hour, time.Now().Add(48*time.Hour), testLogger()); n != 0 {
+			if n, _, _ := PruneCodexConversationHomes(context.Background(), p.Profile, time.Hour, time.Now().Add(48*time.Hour), archivedForTest, testLogger()); n != 0 {
 				t.Fatal("GC deleted a home without trustworthy binding state")
 			}
 			if _, err := os.Stat(home); err != nil {
@@ -446,7 +449,7 @@ func TestCodexConversationHomeRejectsLinkedState(t *testing.T) {
 	if _, err := ClaimCodexConversationHome(p); err == nil {
 		t.Fatal("linked provider home accepted")
 	}
-	if n, _ := PruneCodexConversationHomes(p.Profile, time.Hour, time.Now().Add(48*time.Hour), testLogger()); n != 0 {
+	if n, _, _ := PruneCodexConversationHomes(context.Background(), p.Profile, time.Hour, time.Now().Add(48*time.Hour), archivedForTest, testLogger()); n != 0 {
 		t.Fatal("GC followed linked home")
 	}
 	if _, err := os.Stat(outside); err != nil {

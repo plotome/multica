@@ -2,6 +2,7 @@ package execenv
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -26,6 +27,79 @@ const (
 	// the first user turn, near the start of the rollout.
 	codexIdentityScanBytes = 4 << 20
 )
+
+// CodexArchiveVerifier confirms, while the caller holds the conversation lock,
+// that the conversation's provider history is preserved outside this machine.
+// relative is anchor's path under the conversation homes root; anchor is one
+// of the conversation's provider history files. A nil error is the only
+// permission to delete conversation history.
+type CodexArchiveVerifier func(ctx context.Context, relative, anchor string) error
+
+// ErrCodexArchiveUnverified means deletion was otherwise allowed but the
+// conversation's history could not be confirmed archived.
+var ErrCodexArchiveUnverified = errors.New("Codex conversation history is not confirmed archived")
+
+// codexArchiveAnchors are provider history files an archive verifier can
+// resolve a conversation from, in preference order.
+var codexArchiveAnchors = []string{"session_index.jsonl", "state_5.sqlite", "thread_history_1.sqlite"}
+
+// verifyCodexConversationArchived must be called under the conversation lock.
+func verifyCodexConversationArchived(ctx context.Context, root string, verify CodexArchiveVerifier) error {
+	if verify == nil {
+		return fmt.Errorf("%w: no archive verifier configured", ErrCodexArchiveUnverified)
+	}
+	anchor, err := codexArchiveAnchor(root)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrCodexArchiveUnverified, err)
+	}
+	relative, err := filepath.Rel(filepath.Dir(filepath.Dir(root)), anchor)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrCodexArchiveUnverified, err)
+	}
+	if err := verify(ctx, filepath.ToSlash(relative), anchor); err != nil {
+		return fmt.Errorf("%w: %v", ErrCodexArchiveUnverified, err)
+	}
+	return nil
+}
+
+func codexArchiveAnchor(root string) (string, error) {
+	gens := filepath.Join(root, "generations")
+	entries, err := os.ReadDir(gens)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range codexArchiveAnchors {
+		for _, entry := range entries {
+			if !entry.IsDir() || !validCodexStateDigest(entry.Name()) {
+				continue
+			}
+			path := filepath.Join(gens, entry.Name(), name)
+			if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() {
+				return path, nil
+			}
+		}
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !validCodexStateDigest(entry.Name()) {
+			continue
+		}
+		var found string
+		_ = filepath.WalkDir(filepath.Join(gens, entry.Name(), "sessions"), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || found != "" {
+				return nil
+			}
+			if d.Type().IsRegular() && strings.HasPrefix(d.Name(), "rollout-") && filepath.Ext(d.Name()) == ".jsonl" {
+				found = path
+				return filepath.SkipAll
+			}
+			return nil
+		})
+		if found != "" {
+			return found, nil
+		}
+	}
+	return "", errors.New("conversation has no provider history file to verify")
+}
 
 // CodexConversationIdentity names the server objects that own a conversation
 // home. Its digest is the conversation directory name.
@@ -245,7 +319,8 @@ func touchCodexConversation(root string) {
 }
 
 // ReclaimCodexConversation removes a whole conversation root idle past
-// retention. With retired set, the caller has established that the owning
+// retention, and only after verify confirms its history is archived; an
+// unconfirmed conversation returns ErrCodexArchiveUnverified and stays. With retired set, the caller has established that the owning
 // issue/chat/doc no longer needs the conversation; the identity is re-checked
 // under the lock. With retired nil, only a conversation that never bound a
 // session is removed: without a binding nothing can resume from it.
@@ -254,7 +329,7 @@ func touchCodexConversation(root string) {
 // either waits on the lock and then sees the inode change, or recreates a new
 // conversation at the canonical path. Quarantined conversations (active.json
 // present) and unreadable binding state are never reclaimed.
-func ReclaimCodexConversation(root string, retired *CodexConversationIdentity, retention time.Duration, now time.Time) (reclaimed bool, bytesFreed int64, err error) {
+func ReclaimCodexConversation(ctx context.Context, root string, retired *CodexConversationIdentity, retention time.Duration, now time.Time, verify CodexArchiveVerifier) (reclaimed bool, bytesFreed int64, err error) {
 	if retention <= 0 || !validCodexStateDigest(filepath.Base(root)) {
 		return false, 0, nil
 	}
@@ -298,6 +373,9 @@ func ReclaimCodexConversation(root string, retired *CodexConversationIdentity, r
 	last := codexConversationLastActivity(root)
 	if last.IsZero() || now.Sub(last) <= retention {
 		return false, 0, nil
+	}
+	if err := verifyCodexConversationArchived(ctx, root, verify); err != nil {
+		return false, 0, err
 	}
 	_, size := dirStat(root)
 	var nonce [8]byte

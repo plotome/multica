@@ -135,7 +135,8 @@
         "server/internal/daemon/execenv/codex_persistent_skills.go",
         "docs/codex-conversation-state.md",
         "server/internal/daemon/execenv/codex_conversation_lifecycle.go",
-        "server/internal/daemon/gc_codex_conversation.go"
+        "server/internal/daemon/gc_codex_conversation.go",
+        "server/internal/daemon/gc_codex_archive.go"
       ],
       "required_tests": [
         "TestCodexHomeHandoff",
@@ -167,7 +168,11 @@
         "TestReclaimCodexConversationWithoutLifecycleNeedsNoBindings",
         "TestRecoverCodexConversationIdentityFromRollout",
         "TestPruneCodexConversationsFollowsIssueLifecycle",
-        "TestReclaimCodexConversationIgnoresProviderFileReads"
+        "TestReclaimCodexConversationIgnoresProviderFileReads",
+        "TestReclaimCodexConversationRequiresArchiveConfirmation",
+        "TestPruneCodexConversationGenerationsRequireArchiveConfirmation",
+        "TestCodexArchiveVerifierAcceptsOnlyConfirmedReceipts",
+        "TestPruneCodexConversationsKeepsUnarchivedConversation"
       ]
     },
     {

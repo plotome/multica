@@ -156,6 +156,19 @@ claimer racing the reclaim retries and starts a new conversation at the
 canonical path; a crash after the rename leaves a detached `.reclaim-*`
 directory that the next cycle removes.
 
+Both passes delete conversation history, so neither deletes anything until an
+operator-configured archive verifier (`MULTICA_GC_CODEX_ARCHIVE_VERIFY_COMMAND`)
+confirms the conversation is preserved elsewhere. GC runs it while holding the
+conversation lock, passing one of the conversation's history files (its
+`session_index.jsonl`, `state_5.sqlite`, `thread_history_1.sqlite` or a
+rollout) as a path relative to `multica-homes-v1` and as an absolute path. Only
+exit 0 with a final JSON line carrying `"archived": true` and every field in
+`MULTICA_GC_CODEX_ARCHIVE_VERIFY_EXPECT` counts; any other result, a timeout, or
+no configured verifier keeps the conversation and counts it as
+`codex_conversations_unverified` in the GC summary. Retired conversations are
+processed largest first, and whole-conversation retirement runs before the
+generation pass so a retired conversation is verified once.
+
 Each conversation records its owner in `conversation.json`, because the
 directory name is a one-way digest. Conversations enrolled before that file
 existed are identified once from the head of their rollouts: candidate IDs are

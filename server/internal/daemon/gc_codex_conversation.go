@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 // conversation has been idle past the Codex session retention. A conversation
 // that never bound a session is reclaimed on idleness alone, since nothing can
 // resume from it. Removal happens in execenv under the conversation lock.
-func (d *Daemon) pruneCodexConversations(ctx context.Context, stats *gcStats) {
+func (d *Daemon) pruneCodexConversations(ctx context.Context, verify execenv.CodexArchiveVerifier, stats *gcStats) {
 	retention := d.cfg.GCCodexSessionTTL
 	if retention <= 0 {
 		return
@@ -64,11 +65,13 @@ func (d *Daemon) pruneCodexConversations(ctx context.Context, stats *gcStats) {
 
 	issueRetired := d.retiredIssues(ctx, issuesByWorkspace)
 	chatRetired := map[string]bool{}
-	now := time.Now()
+	type candidate struct {
+		conv    execenv.CodexConversation
+		retired *execenv.CodexConversationIdentity
+		size    int64
+	}
+	plan := make([]candidate, 0, len(convs))
 	for _, c := range convs {
-		if ctx.Err() != nil {
-			return
-		}
 		var retired *execenv.CodexConversationIdentity
 		if c.Identity != nil {
 			switch c.Identity.Kind {
@@ -90,8 +93,32 @@ func (d *Daemon) pruneCodexConversations(ctx context.Context, stats *gcStats) {
 				retired = c.Identity
 			}
 		}
-		reclaimed, bytes, err := execenv.ReclaimCodexConversation(c.Root, retired, retention, now)
-		if err != nil {
+		next := candidate{conv: c, retired: retired}
+		if retired != nil {
+			next.size = dirSize(c.Root)
+		}
+		plan = append(plan, next)
+	}
+	// Archive verification can take a minute per conversation; free the most
+	// space first. Retired conversations come before the never-bound ones.
+	sort.SliceStable(plan, func(i, j int) bool {
+		if (plan[i].retired != nil) != (plan[j].retired != nil) {
+			return plan[i].retired != nil
+		}
+		return plan[i].size > plan[j].size
+	})
+
+	now := time.Now()
+	for _, p := range plan {
+		if ctx.Err() != nil {
+			return
+		}
+		c := p.conv
+		reclaimed, bytes, err := execenv.ReclaimCodexConversation(ctx, c.Root, p.retired, retention, now, verify)
+		if errors.Is(err, execenv.ErrCodexArchiveUnverified) {
+			stats.codexConversationsUnverified++
+			d.logger.Debug("gc: keep unarchived Codex conversation", "root", c.Root, "error", err)
+		} else if err != nil {
 			d.logger.Warn("gc: reclaim Codex conversation failed", "root", c.Root, "error", err)
 		}
 		if reclaimed {

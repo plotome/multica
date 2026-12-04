@@ -1,6 +1,8 @@
 package execenv
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,8 @@ const (
 	lifecycleAgent     = "11112222-3333-4444-5555-000000000002"
 	lifecycleIssue     = "11112222-3333-4444-5555-000000000003"
 )
+
+func archivedForTest(context.Context, string, string) error { return nil }
 
 func lifecycleParams() CodexConversationHomeParams {
 	return CodexConversationHomeParams{Profile: "test", WorkspaceID: lifecycleWorkspace, TaskID: "first",
@@ -59,10 +63,10 @@ func TestReclaimCodexConversationRetiredAndIdle(t *testing.T) {
 	root, _ := boundConversation(t)
 	id := lifecycleIdentity()
 
-	if ok, _, err := ReclaimCodexConversation(root, &id, time.Hour, time.Now()); ok || err != nil {
+	if ok, _, err := ReclaimCodexConversation(context.Background(), root, &id, time.Hour, time.Now(), archivedForTest); ok || err != nil {
 		t.Fatalf("reclaimed a recently used conversation: ok=%v err=%v", ok, err)
 	}
-	ok, freed, err := ReclaimCodexConversation(root, &id, time.Hour, time.Now().Add(48*time.Hour))
+	ok, freed, err := ReclaimCodexConversation(context.Background(), root, &id, time.Hour, time.Now().Add(48*time.Hour), archivedForTest)
 	if !ok || err != nil {
 		t.Fatalf("retired idle conversation kept: ok=%v err=%v", ok, err)
 	}
@@ -97,7 +101,7 @@ func TestReclaimCodexConversationKeepsQuarantinedAndBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _, _ := ReclaimCodexConversation(lease.root, &id, time.Hour, later); ok {
+	if ok, _, _ := ReclaimCodexConversation(context.Background(), lease.root, &id, time.Hour, later, archivedForTest); ok {
 		t.Fatal("reclaimed a conversation whose lease is held")
 	}
 	if err := lease.BindSession("thread"); err != nil {
@@ -107,7 +111,7 @@ func TestReclaimCodexConversationKeepsQuarantinedAndBusy(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(lease.root, "active.json")); err != nil {
 		t.Fatalf("quarantine lost active.json: %v", err)
 	}
-	if ok, _, _ := ReclaimCodexConversation(lease.root, &id, time.Hour, later); ok {
+	if ok, _, _ := ReclaimCodexConversation(context.Background(), lease.root, &id, time.Hour, later, archivedForTest); ok {
 		t.Fatal("reclaimed a quarantined conversation")
 	}
 	if _, err := os.Stat(lease.Home()); err != nil {
@@ -119,7 +123,7 @@ func TestReclaimCodexConversationWithoutLifecycleNeedsNoBindings(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	later := time.Now().Add(48 * time.Hour)
 	root, home := boundConversation(t)
-	if ok, _, _ := ReclaimCodexConversation(root, nil, time.Hour, later); ok {
+	if ok, _, _ := ReclaimCodexConversation(context.Background(), root, nil, time.Hour, later, archivedForTest); ok {
 		t.Fatal("reclaimed a resumable conversation without a retired owner")
 	}
 	p := lifecycleParams()
@@ -138,8 +142,11 @@ func TestReclaimCodexConversationWithoutLifecycleNeedsNoBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	unbound := lease.root
+	if err := os.WriteFile(filepath.Join(lease.Home(), "session_index.jsonl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	lease.Release()
-	if ok, _, err := ReclaimCodexConversation(unbound, nil, time.Hour, later); !ok || err != nil {
+	if ok, _, err := ReclaimCodexConversation(context.Background(), unbound, nil, time.Hour, later, archivedForTest); !ok || err != nil {
 		t.Fatalf("idle unbound conversation kept: ok=%v err=%v", ok, err)
 	}
 }
@@ -149,7 +156,7 @@ func TestReclaimCodexConversationRejectsChangedIdentity(t *testing.T) {
 	root, _ := boundConversation(t)
 	wrong := lifecycleIdentity()
 	wrong.ID = "11112222-3333-4444-5555-000000000009"
-	if ok, _, err := ReclaimCodexConversation(root, &wrong, time.Hour, time.Now().Add(48*time.Hour)); ok || err == nil {
+	if ok, _, err := ReclaimCodexConversation(context.Background(), root, &wrong, time.Hour, time.Now().Add(48*time.Hour), archivedForTest); ok || err == nil {
 		t.Fatalf("reclaimed with mismatched identity: ok=%v err=%v", ok, err)
 	}
 }
@@ -218,7 +225,79 @@ func TestReclaimCodexConversationIgnoresProviderFileReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := lifecycleIdentity()
-	if ok, _, err := ReclaimCodexConversation(root, &id, 24*time.Hour, time.Now()); !ok || err != nil {
+	if ok, _, err := ReclaimCodexConversation(context.Background(), root, &id, 24*time.Hour, time.Now(), archivedForTest); !ok || err != nil {
 		t.Fatalf("provider file access kept an idle conversation: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestReclaimCodexConversationRequiresArchiveConfirmation(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	root, home := boundConversation(t)
+	id := lifecycleIdentity()
+	later := time.Now().Add(48 * time.Hour)
+
+	for name, verify := range map[string]CodexArchiveVerifier{
+		"no verifier": nil,
+		"rejected":    func(context.Context, string, string) error { return errors.New("not archived") },
+	} {
+		ok, _, err := ReclaimCodexConversation(context.Background(), root, &id, time.Hour, later, verify)
+		if ok || !errors.Is(err, ErrCodexArchiveUnverified) {
+			t.Fatalf("%s: ok=%v err=%v, want unverified and kept", name, ok, err)
+		}
+		if _, err := os.Stat(home); err != nil {
+			t.Fatalf("%s: unarchived home deleted: %v", name, err)
+		}
+	}
+
+	var gotRelative, gotAnchor string
+	verify := func(_ context.Context, relative, anchor string) error {
+		// The verifier runs while GC holds the conversation lock.
+		if _, err := lockCodexConversation(root); !errors.Is(err, ErrCodexConversationBusy) {
+			t.Errorf("verifier ran without the conversation lock: %v", err)
+		}
+		gotRelative, gotAnchor = relative, anchor
+		return nil
+	}
+	if ok, _, err := ReclaimCodexConversation(context.Background(), root, &id, time.Hour, later, verify); !ok || err != nil {
+		t.Fatalf("confirmed conversation kept: ok=%v err=%v", ok, err)
+	}
+	wantAnchor := filepath.Join(home, "state_5.sqlite")
+	wantRelative := filepath.ToSlash(strings.TrimPrefix(wantAnchor, filepath.Dir(filepath.Dir(root))+string(filepath.Separator)))
+	if gotAnchor != wantAnchor || gotRelative != wantRelative {
+		t.Fatalf("verifier got (%q, %q), want (%q, %q)", gotRelative, gotAnchor, wantRelative, wantAnchor)
+	}
+}
+
+func TestPruneCodexConversationGenerationsRequireArchiveConfirmation(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	p := lifecycleParams()
+	lease, err := ClaimCodexConversationHome(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lease.Home(), "state_5.sqlite"), []byte("bound"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := lease.BindSession("thread"); err != nil {
+		t.Fatal(err)
+	}
+	if err := lease.StartFreshGeneration(); err != nil {
+		t.Fatal(err)
+	}
+	unbound := lease.Home()
+	lease.Release()
+	later := time.Now().Add(48 * time.Hour)
+	rejected := func(context.Context, string, string) error { return errors.New("not archived") }
+	for _, verify := range []CodexArchiveVerifier{nil, rejected} {
+		removed, unverified, _ := PruneCodexConversationHomes(context.Background(), p.Profile, time.Hour, later, verify, testLogger())
+		if removed != 0 || unverified != 1 {
+			t.Fatalf("removed=%d unverified=%d, want the unarchived generation kept and counted", removed, unverified)
+		}
+		if _, err := os.Stat(unbound); err != nil {
+			t.Fatalf("unarchived generation deleted: %v", err)
+		}
+	}
+	if removed, _, _ := PruneCodexConversationHomes(context.Background(), p.Profile, time.Hour, later, archivedForTest, testLogger()); removed != 1 {
+		t.Fatalf("removed=%d after confirmation, want 1", removed)
 	}
 }

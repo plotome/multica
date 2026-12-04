@@ -304,6 +304,9 @@ The daemon periodically cleans up run directories, repository caches, session re
 | `MULTICA_GC_REPO_TTL` | `30d` | How long a bare repository cache that is no longer referenced and has no worktrees must go without a checkout before it is removed; `0` keeps it |
 | `MULTICA_GC_REPO_MAINTENANCE_ENABLED` | `true` | Whether to run `git reflog expire` and `git gc` on a repository cache after stale agent branches are removed; `false` turns off only this step |
 | `MULTICA_GC_CODEX_SESSION_TTL` | `14d` | How long Codex session records stay unused before removal; `0` keeps them |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_COMMAND` | empty | Command that confirms a Codex conversation's history is archived before GC deletes it; GC appends the history file's relative and absolute path and requires exit 0 with `"archived": true` in the last stdout JSON line. Empty keeps all Codex conversation history |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_EXPECT` | empty | Comma-separated `key=value` fields the verifier's JSON must also carry |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_TIMEOUT` | `10m` | Upper bound for one verification; a timeout keeps the conversation |
 | `MULTICA_GC_HERMES_SESSION_TTL` | `14d` | How long Hermes session records stay unused before removal; `0` keeps them |
 | `MULTICA_GC_HERMES_MEMORY_TTL` | `90d` | How long Hermes memory stays unused before removal; `0` keeps it |
 | `MULTICA_GC_TASK_TEMP_LEGACY_TTL` | `0` | Only for temporary directories left by older daemons without a run lock: how long they must go unchanged before removal. `0` keeps them. Temporary directories with a run lock are removed when the run ends and are unaffected |

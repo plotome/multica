@@ -40,6 +40,7 @@ func (d *Daemon) gcLoop(ctx context.Context) {
 		"repo_ttl", d.cfg.GCRepoTTL,
 		"repo_maintenance_enabled", d.cfg.GCRepoMaintenanceEnabled,
 		"persistent_local_worktree_ttl", d.cfg.GCPersistentLocalWorktreeTTL,
+		"codex_archive_verifier_configured", len(d.cfg.GCCodexArchiveVerifyCommand) > 0,
 		"artifact_patterns", d.cfg.GCArtifactPatterns,
 		"managed_artifact_subpaths", execenv.ManagedReclaimableArtifactSubpaths(),
 	)
@@ -75,6 +76,7 @@ type gcStats struct {
 	codexHomeBytesReclaimed              int64
 	codexConversationIdentitiesRecovered int // pre-identity conversations whose owner was recovered from their rollouts
 	codexConversationsUnidentified       int // conversations kept because their owner is unknown and they bound a session
+	codexConversationsUnverified         int // conversations due for deletion but kept because their history is not confirmed archived
 	artifactDirs                         int // task dirs that had at least one artifact reclaimed
 	artifactRemoved                      int // count of removed artifact subdirs
 	storesReclaimed                      int // per-conversation Codex session stores reclaimed past their TTL
@@ -164,12 +166,17 @@ func (d *Daemon) runGC(ctx context.Context) {
 		stats.storesReclaimed += storesRemoved
 		stats.bytesReclaimed += storeBytes
 	}
-	if homesRemoved, homeBytes := execenv.PruneCodexConversationHomes(d.cfg.Profile, d.cfg.GCCodexSessionTTL, time.Now(), d.logger); homesRemoved > 0 {
-		stats.codexHomesReclaimed += homesRemoved
-		stats.codexHomeBytesReclaimed += homeBytes
-		stats.bytesReclaimed += homeBytes
-	}
-	d.pruneCodexConversations(ctx, stats)
+	// Both Codex conversation passes delete conversation history, so each
+	// deletion first needs the configured archive verifier's confirmation.
+	// Whole conversations go first so a retired one is verified once, not
+	// again for its old generations.
+	verify := d.codexArchiveVerifier()
+	d.pruneCodexConversations(ctx, verify, stats)
+	homesRemoved, homesUnverified, homeBytes := execenv.PruneCodexConversationHomes(ctx, d.cfg.Profile, d.cfg.GCCodexSessionTTL, time.Now(), verify, d.logger)
+	stats.codexHomesReclaimed += homesRemoved
+	stats.codexHomeBytesReclaimed += homeBytes
+	stats.bytesReclaimed += homeBytes
+	stats.codexConversationsUnverified += homesUnverified
 
 	// Same for per-agent Hermes memory stores: they outlive the task by design
 	// (that is what fixes #6638), so a deleted agent's memory needs its own
@@ -203,7 +210,7 @@ func (d *Daemon) runGC(ctx context.Context) {
 		}
 	}
 
-	if stats.persistentWorktreesReclaimed > 0 || stats.cleaned > 0 || stats.orphaned > 0 || stats.localDirectoriesRetained > 0 || stats.codexHomesReclaimed > 0 || stats.artifactDirs > 0 || stats.storesReclaimed > 0 || stats.hermesMemoryStoresReclaimed > 0 || stats.hermesSessionStoresReclaimed > 0 || stats.repoCachesReclaimed > 0 || stats.taskTempDirsReclaimed > 0 || stats.taskRootIndexEntriesReclaimed > 0 || len(stats.persistentWorktreeActions) > 0 || stats.codexConversationIdentitiesRecovered > 0 {
+	if stats.persistentWorktreesReclaimed > 0 || stats.cleaned > 0 || stats.orphaned > 0 || stats.localDirectoriesRetained > 0 || stats.codexHomesReclaimed > 0 || stats.artifactDirs > 0 || stats.storesReclaimed > 0 || stats.hermesMemoryStoresReclaimed > 0 || stats.hermesSessionStoresReclaimed > 0 || stats.repoCachesReclaimed > 0 || stats.taskTempDirsReclaimed > 0 || stats.taskRootIndexEntriesReclaimed > 0 || len(stats.persistentWorktreeActions) > 0 || stats.codexConversationIdentitiesRecovered > 0 || stats.codexConversationsUnverified > 0 {
 		d.logger.Info("gc: cycle complete",
 			"cleaned", stats.cleaned,
 			"orphaned", stats.orphaned,
@@ -213,6 +220,7 @@ func (d *Daemon) runGC(ctx context.Context) {
 			"codex_home_bytes_reclaimed", stats.codexHomeBytesReclaimed,
 			"codex_conversation_identities_recovered", stats.codexConversationIdentitiesRecovered,
 			"codex_conversations_unidentified", stats.codexConversationsUnidentified,
+			"codex_conversations_unverified", stats.codexConversationsUnverified,
 			"artifact_dirs", stats.artifactDirs,
 			"artifact_removed", stats.artifactRemoved,
 			"codex_session_stores_reclaimed", stats.storesReclaimed,

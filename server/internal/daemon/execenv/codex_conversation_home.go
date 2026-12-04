@@ -1,6 +1,7 @@
 package execenv
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -408,7 +409,10 @@ func codexBoundGenerations(root string) (map[string]bool, error) {
 // PruneCodexConversationHomes shares the execution lock, never follows links,
 // and never deletes the lock inode. TTL applies only to unbound generations:
 // elapsed time does not prove the server has retired a resumable conversation.
-func PruneCodexConversationHomes(profile string, retention time.Duration, now time.Time, logger *slog.Logger) (removed int, bytesFreed int64) {
+// Old generations hold conversation history too, so nothing is deleted until
+// verify confirms the conversation is archived; unverified counts the
+// conversations that had expired generations but no such confirmation.
+func PruneCodexConversationHomes(ctx context.Context, profile string, retention time.Duration, now time.Time, verify CodexArchiveVerifier, logger *slog.Logger) (removed, unverified int, bytesFreed int64) {
 	if retention <= 0 {
 		return
 	}
@@ -455,6 +459,11 @@ func PruneCodexConversationHomes(profile string, retention time.Duration, now ti
 			if err != nil {
 				return
 			}
+			type expired struct {
+				path string
+				size int64
+			}
+			var doomed []expired
 			for _, home := range homes {
 				if !home.IsDir() || !validCodexStateDigest(home.Name()) {
 					continue
@@ -467,6 +476,18 @@ func PruneCodexConversationHomes(profile string, retention time.Duration, now ti
 				if newest.IsZero() || now.Sub(newest) <= retention {
 					continue
 				}
+				doomed = append(doomed, expired{path, size})
+			}
+			if len(doomed) == 0 {
+				return
+			}
+			if err := verifyCodexConversationArchived(ctx, root, verify); err != nil {
+				unverified++
+				logger.Debug("keep expired Codex generations", "root", root, "error", err)
+				return
+			}
+			for _, home := range doomed {
+				path, size := home.path, home.size
 				if err := os.RemoveAll(path); err != nil {
 					logger.Warn("prune Codex home failed", "error", err)
 					continue

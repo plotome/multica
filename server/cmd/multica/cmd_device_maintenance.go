@@ -9,7 +9,7 @@ import (
 )
 
 func init() {
-	device := &cobra.Command{Use: "device", Short: "Device-wide maintenance without changing a daemon binary"}
+	device := &cobra.Command{Use: "device", GroupID: groupRuntime, Short: "Device-wide maintenance without changing a daemon binary"}
 	maintenance := &cobra.Command{Use: "maintenance", Short: "Persistent server-side device fence"}
 	for _, action := range []string{"capabilities", "status", "acquire", "drain", "release"} {
 		action := action

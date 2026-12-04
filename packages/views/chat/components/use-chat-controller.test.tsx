@@ -14,6 +14,7 @@ const h = vi.hoisted(() => {
   const store = {
     activeSessionId: null as string | null,
     selectedAgentId: null as string | null,
+    defaultProjectId: null as string | null,
     selectedProjectId: null as string | null,
     setActiveSession: vi.fn((id: string | null) => {
       store.activeSessionId = id;
@@ -279,6 +280,7 @@ describe("useChatController project context", () => {
   });
 
   afterEach(() => {
+    h.store.defaultProjectId = null;
     h.store.selectedProjectId = null;
     h.projects = [];
   });
@@ -378,6 +380,58 @@ describe("useChatController project context", () => {
     expect(h.setProjectMutate).not.toHaveBeenCalled();
     expect(h.store.setSelectedProjectId).not.toHaveBeenCalled();
     expect(h.store.setActiveSession).not.toHaveBeenCalled();
+  });
+
+  it("creates a new chat with the default project", async () => {
+    h.store.activeSessionId = null;
+    h.store.selectedAgentId = agentA.id;
+    h.store.defaultProjectId = project.id;
+    h.store.selectedProjectId = null;
+    h.sessions = [];
+    h.agents = [agentA];
+    h.projects = [project];
+    vi.mocked(api.sendChatMessage).mockResolvedValue({
+      message_id: "message-1",
+      task_id: "task-1",
+      created_at: new Date(0).toISOString(),
+    } as Awaited<ReturnType<typeof api.sendChatMessage>>);
+
+    const { result, rerender } = renderHook(() => useChatController());
+    act(() => result.current.handleNewChat());
+    rerender();
+    await act(async () => {
+      await result.current.handleSend("hello", undefined, vi.fn());
+    });
+
+    expect(h.createSessionMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ project_id: project.id }),
+    );
+  });
+
+  it("creates a new chat without an unavailable default project", async () => {
+    h.store.activeSessionId = null;
+    h.store.selectedAgentId = agentA.id;
+    h.store.defaultProjectId = project.id;
+    h.store.selectedProjectId = null;
+    h.sessions = [];
+    h.agents = [agentA];
+    h.projects = [{ ...project, archived_at: "2026-01-01" }];
+    vi.mocked(api.sendChatMessage).mockResolvedValue({
+      message_id: "message-1",
+      task_id: "task-1",
+      created_at: new Date(0).toISOString(),
+    } as Awaited<ReturnType<typeof api.sendChatMessage>>);
+
+    const { result, rerender } = renderHook(() => useChatController());
+    act(() => result.current.handleNewChat());
+    rerender();
+    await act(async () => {
+      await result.current.handleSend("hello", undefined, vi.fn());
+    });
+
+    expect(h.createSessionMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ project_id: null }),
+    );
   });
 
   it("persists the selected project when lazy-creating a session", async () => {

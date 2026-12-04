@@ -11,7 +11,11 @@
         "TestRunIssueCancelTaskByIssue",
         "TestRunIssueListOpenFiltersByUnfinishedCategory",
         "TestRunIssueListOpenCombinesWithBlocked"
-      ]
+      ],
+      "issue": "MYA-1346 (#33)",
+      "kind": "feature",
+      "reason": "Operators need unfinished issue lists and cancellation by issue when a run ID is unavailable.",
+      "merge_notes": "Preserve unfiltered pagination and reject ambiguous active runs."
     },
     {
       "id": "squad-detail-route-id",
@@ -20,7 +24,11 @@
         "packages/views/squads/components/squad-detail-page.tsx",
         "apps/desktop/src/renderer/src/pages/squad-detail-page.test.tsx"
       ],
-      "required_tests": []
+      "required_tests": [],
+      "issue": "MYA-1264 (#25)",
+      "kind": "bugfix",
+      "reason": "Squad detail needs a stable route ID and a visible error if loading fails.",
+      "merge_notes": "Verify both web and desktop route resolution and empty responses."
     },
     {
       "id": "bounded-api-requests",
@@ -29,7 +37,11 @@
         "packages/core/api/client.ts",
         "packages/core/api/client.test.ts"
       ],
-      "required_tests": []
+      "required_tests": [],
+      "issue": "MYA-1264 (#25)",
+      "kind": "bugfix",
+      "reason": "A stalled API response must release the caller instead of hanging the UI indefinitely.",
+      "merge_notes": "Keep request deadlines compatible with caller cancellation."
     },
     {
       "id": "host-codex-runtime-config",
@@ -48,7 +60,11 @@
         "TestCodexRuntimeRehomesNamedMCPServer",
         "TestCodexRuntimeConfigTaskPolicy",
         "TestDaemonCodexRuntimeConfigScopeAndFailure"
-      ]
+      ],
+      "issue": "MYA-1291 (#21, #31)",
+      "kind": "environment",
+      "reason": "Task homes need host-declared runtime variables and MCP paths to run installed integrations.",
+      "merge_notes": "Preserve host trust, scope and explicit failure for invalid declarations."
     },
     {
       "id": "device-owner-application-approvals",
@@ -73,14 +89,23 @@
         "TestCodexElicitationFailureReachesExactTurn",
         "TestCodexNativeElicitationExplicitChoices",
         "TestCodexNativeElicitationDeferredStates",
-        "TestCodexPendingElicitationSurvivesAcceptedTurnWatchdogs"
-      ]
+        "TestCodexPendingElicitationSurvivesAcceptedTurnWatchdogs",
+        "TestTaskElicitationDirectChatGrantBindsToSession"
+      ],
+      "issue": "MYA-1161, MYA-1964, MYA-2806 (#21, #23, #57)",
+      "kind": "feature",
+      "reason": "A device owner must be able to answer native application approval requests for the originating turn.",
+      "merge_notes": "Keep deferred delivery, owner authorization, cancellation and single-use consumption. Direct chats bind grants to the chat session and are answered in the chat's approval panel."
     },
     {
       "id": "persistent-conversation-worktrees",
       "introduced_by": "4eadd28b3c588d38ebe8d83820b1ec17fa151a79",
       "required_files": [
-        "server/internal/daemon/execenv/persistent_local_worktree.go"
+        "server/internal/daemon/execenv/persistent_local_worktree.go",
+        ".github/workflows/selfhost-integrity.yml",
+        "scripts/check-selfhost-integration.sh",
+        "scripts/check-selfhost-patches.py",
+        "scripts/check-selfhost-patches.test.py"
       ],
       "required_tests": [
         "TestPersistentLocalWorktreeConfig",
@@ -105,7 +130,11 @@
         "TestPrunePersistentDocWorktreesUsesIdleRetentionAndLock",
         "TestPrunePersistentLocalWorktreesIgnoresParentUpdatedAt",
         "TestPrunePersistentLocalWorktreesReportsDeletedRepository"
-      ]
+      ],
+      "issue": "MYA-789, MYA-830, MYA-1537 (#4, #8, #40, #61, #62)",
+      "kind": "feature",
+      "reason": "Conversation work must survive separate daemon tasks, interrupted preparation and growing local ref counts.",
+      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4."
     },
     {
       "id": "per-task-codex-processes",
@@ -125,7 +154,11 @@
         "TestConfigureCodexTaskShellEnvironment",
         "TestCodexTaskShellEnvInheritsRealHome",
         "TestCodexIgnoresWarmPoolAndIsolatesTaskCredentials"
-      ]
+      ],
+      "issue": "PR #3 (replaces #1)",
+      "kind": "environment",
+      "reason": "A shared warm Codex process carries task environment and credentials across runs.",
+      "merge_notes": "Preserve per-task process isolation while allowing conversation resume."
     },
     {
       "id": "conversation-codex-homes",
@@ -173,7 +206,11 @@
         "TestPruneCodexConversationGenerationsRequireArchiveConfirmation",
         "TestCodexArchiveVerifierAcceptsOnlyConfirmedReceipts",
         "TestPruneCodexConversationsKeepsUnarchivedConversation"
-      ]
+      ],
+      "issue": "MYA-830, MYA-1173, MYA-2555 (#6, #8, #9, #22, #73)",
+      "kind": "feature",
+      "reason": "Sessions need their home, skills and resume state across tasks, lease handoff, GC and host reboots.",
+      "merge_notes": "Keep durable references and fail closed for ambiguous recovery."
     },
     {
       "id": "codex-hook-trust-rehome",
@@ -187,7 +224,11 @@
         "TestRehomeCodexHookTrustIdempotentAndBounded",
         "TestPrepareCodexHomeRehomesHookTrustOnReuse",
         "TestSanitizeCopiedCodexConfigRefusesInvalidRehome"
-      ]
+      ],
+      "issue": "MYA-944 (#14)",
+      "kind": "bugfix",
+      "reason": "Copied Codex config retains trust paths from the previous home and loses trusted hooks.",
+      "merge_notes": "Re-key home paths safely on reuse and preserve unrelated entries."
     },
     {
       "id": "coordinated-desktop-maintenance",
@@ -215,7 +256,11 @@
         "TestLiveGroupPermissionErrorIsNotCompletion",
         "TestFinishVerifiesExitAfterPermissionRace",
         "TestFinishPreservesLiveGroupPermissionError"
-      ]
+      ],
+      "issue": "MYA-1182, MYA-1901 (#29, #55)",
+      "kind": "environment",
+      "reason": "Desktop and its bundled daemon must update as a verified pair with recoverable maintenance state.",
+      "merge_notes": "Keep explicit update control, checkpoint recovery and validated process teardown."
     },
     {
       "id": "run-persistence-diagnostics",
@@ -230,7 +275,11 @@
         "TestTaskRunDiagnosticsReportsActivityWithoutPayloads",
         "TestTaskRunDiagnosticsSharesTranscriptAccess",
         "TestIssueRunDiagnosticsResolvesScopedRunAndRejectsUnsupportedResponses"
-      ]
+      ],
+      "issue": "MYA-1128 (#42)",
+      "kind": "feature",
+      "reason": "Operators need persisted evidence to distinguish missing run history from known failures.",
+      "merge_notes": "Retain scoped access and payload-free activity diagnostics."
     },
     {
       "id": "claude-background-turn-hook-input",
@@ -242,7 +291,11 @@
       "required_tests": [
         "TestClaudeBackgroundTurnKeepsHookInputOpen",
         "TestClaudeHookReplyFailureReportsRuntimeSource"
-      ]
+      ],
+      "issue": "MYA-2343 (#65, #66)",
+      "kind": "bugfix",
+      "reason": "Background Claude turns need live hook input and actionable diagnostics when the reply transport fails.",
+      "merge_notes": "Preserve transport errors at the failing write and test background turn input."
     },
     {
       "id": "persistent-worktree-clone-materialization",
@@ -257,6 +310,141 @@
         "TestPersistentWorktreeSkipsCloneForFilterAttributes",
         "TestPersistentWorktreeClonedAgainContinuesOrResetsBranch",
         "TestPersistentWorktreeConcurrentClones"
+      ],
+      "issue": "MYA-2601 (#76)",
+      "kind": "environment",
+      "reason": "Large local worktrees are slow to materialize on APFS.",
+      "merge_notes": "Preserve clone parity, filter exclusions and the plain checkout fallback."
+    },
+    {
+      "id": "fork-cli-archives",
+      "issue": "PR #5",
+      "kind": "environment",
+      "reason": "Fork tags need CLI archives without upstream Homebrew publishing credentials.",
+      "merge_notes": "Keep the fork-only release job and tap-free configuration.",
+      "introduced_by": "43cd498ccca8c9a3725916b90819a71fc87af228",
+      "required_files": [
+        ".github/workflows/release.yml"
+      ],
+      "required_tests": []
+    },
+    {
+      "id": "browser-origin-approval",
+      "issue": "MYA-1266 (#26)",
+      "kind": "feature",
+      "reason": "Device owners need browser approvals scoped to the exact origin and subject.",
+      "merge_notes": "Keep exact matching and one-time grants.",
+      "introduced_by": "1f0f9f9a9c7696a6ab7cf33f315d9aa612bd2057",
+      "required_files": [
+        "server/pkg/protocol/elicitation.go",
+        "server/internal/handler/task_elicitation.go"
+      ],
+      "required_tests": [
+        "TestBrowserOriginApprovalIsExactAndOnceOnly",
+        "TestBrowserOriginGrantRequiresOwnerAndExactSubject"
+      ]
+    },
+    {
+      "id": "authenticated-media-preview",
+      "issue": "MYA-1783 (#54)",
+      "kind": "bugfix",
+      "reason": "Native media elements cannot attach authentication headers to proxied audio and video requests.",
+      "merge_notes": "Keep authenticated bounded buffering and direct signed streaming.",
+      "introduced_by": "f5ca71791d4613abd0ea25cce25e5477ae6c0b15",
+      "required_files": [
+        "packages/views/editor/hooks/use-inline-media-url.ts",
+        "packages/views/editor/attachment-preview-modal.test.tsx"
+      ],
+      "required_tests": []
+    },
+    {
+      "id": "device-maintenance-fence",
+      "issue": "MYA-1901 (#55)",
+      "kind": "feature",
+      "reason": "Updating a device while it claims more tasks risks interrupting active work.",
+      "merge_notes": "Preserve transactional claim fencing and device-scoped recovery across server restarts.",
+      "introduced_by": "1b8cd1ea05649d66518effed6080eb2d9fed9b45",
+      "required_files": [
+        "server/internal/devicemaintenance/store.go",
+        "server/internal/handler/device_maintenance.go"
+      ],
+      "required_tests": [
+        "TestDeviceMaintenanceAcquireWaitsForInFlightClaim",
+        "TestDeviceMaintenanceAtomicScopeAndRegistration"
+      ]
+    },
+    {
+      "id": "launchd-agent-priority",
+      "issue": "PR #63",
+      "kind": "environment",
+      "reason": "Background launchd priority throttles all agents spawned by the daemon.",
+      "merge_notes": "Keep the launch agent scheduling class covered by the plist test.",
+      "introduced_by": "bec4e82c5328d0ab10dc406a236c241a33a7f890",
+      "required_files": [
+        "server/cmd/multica/cmd_daemon_autostart.go"
+      ],
+      "required_tests": [
+        "TestLaunchAgentPlistContent"
+      ]
+    },
+    {
+      "id": "air-desktop-mainline-build",
+      "issue": "MYA-2404 (#69)",
+      "kind": "environment",
+      "reason": "Air needs an attested desktop package for a known mainline build.",
+      "merge_notes": "Retain commit-bound provenance and artifact retention.",
+      "introduced_by": "56bfeea797daf43b10994f872eb42892e044d870",
+      "required_files": [
+        ".github/workflows/air-desktop.yml",
+        "scripts/pack-desktop-archive.py"
+      ],
+      "required_tests": []
+    },
+    {
+      "id": "mini-selfhost-build",
+      "issue": "MYA-2451 (#70)",
+      "kind": "environment",
+      "reason": "Mini needs prebuilt selfhost artifacts tied to a verified integration commit.",
+      "merge_notes": "Require successful main checks for the exact build revision.",
+      "introduced_by": "2a48bf516a70d3fa74497254b36f7bd65c743049",
+      "required_files": [
+        ".github/workflows/mini-selfhost.yml"
+      ],
+      "required_tests": []
+    },
+    {
+      "id": "air-desktop-fork-updates",
+      "issue": "MYA-2554 (#74)",
+      "kind": "environment",
+      "reason": "Air needs signed desktop updates from the fork release channel.",
+      "merge_notes": "Verify packaged assets and preserve fork release discovery.",
+      "introduced_by": "5a4fe86e81baadb59ec456772ff3461e90918167",
+      "required_files": [
+        "apps/desktop/src/main/fork-desktop-release.ts",
+        "apps/desktop/scripts/verify-fork-desktop-assets.mjs"
+      ],
+      "required_tests": []
+    },
+    {
+      "id": "default-chat-project",
+      "issue": "MYA-2713",
+      "kind": "feature",
+      "reason": "Repeated chats on a device often use the same workspace project.",
+      "merge_notes": "Preserve per-device and per-workspace selection, manual override and validation at session creation.",
+      "introduced_by": "72126c5fc9177975255a1c403733511a50110ed2",
+      "required_files": [
+        "packages/views/settings/components/default-chat-project-row.tsx",
+        "packages/views/chat/components/use-chat-controller.test.tsx"
+      ],
+      "required_tests": [
+        {
+          "file": "packages/views/chat/components/use-chat-controller.test.tsx",
+          "name": "creates a new chat with the default project"
+        },
+        {
+          "file": "packages/views/chat/components/use-chat-controller.test.tsx",
+          "name": "creates a new chat without an unavailable default project"
+        }
       ]
     }
   ]

@@ -6,9 +6,9 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../../i18n";
 
-export function TaskApprovalPanel({ taskId, active }: { taskId: string; active: boolean }) {
+export function TaskApprovalPanel({ taskId, active, poll = true }: { taskId: string; active: boolean; poll?: boolean }) {
   const { t } = useT("agents");
-  const { query, respond } = useTaskElicitations(useWorkspaceId(), taskId, active);
+  const { query, respond } = useTaskElicitations(useWorkspaceId(), taskId, active, poll);
   if (!active) return null;
   if (query.error) {
     // Older servers have no route; other viewers cannot approve this device.

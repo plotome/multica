@@ -153,7 +153,7 @@ function AgentPanelLink({
   const startChat = () => {
     const chat = useChatStore.getState();
     chat.setSelectedAgentId(agent.id);
-    chat.setSelectedProjectId(null);
+    chat.setSelectedProjectId(chat.defaultProjectId);
     chat.setActiveSession(null);
     if (chat.floatingChatEnabled && !isFloatingChatRouteSuppressed(pathname, p.chat())) {
       chat.setOpen(true);

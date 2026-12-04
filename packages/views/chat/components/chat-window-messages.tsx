@@ -11,6 +11,7 @@ import { hideQueuedChatMessages } from "@multica/core/chat/pending";
 import { useRegenerateChatQuickActions } from "@multica/core/chat/mutations";
 import { ChatMessageList, ChatMessageSkeleton } from "./chat-message-list";
 import { useChatWakeups } from "./chat-wakeups";
+import { TaskApprovalPanel } from "../../common/task-transcript/task-approval-panel";
 
 const CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX = 1_000_000;
 
@@ -62,6 +63,15 @@ export function ChatWindowMessages({
     (count, page) => count + page.messages.length,
     0,
   );
+  // A direct chat has no issue to carry an owner card, so a deferred
+  // application approval from its newest finished run is answered here.
+  // Requests are only created while a run is active, so the persisted reply
+  // landing is the moment to read them; no polling is needed.
+  let approvalTaskId: string | null = null;
+  for (let i = messages.length - 1; i >= 0 && !approvalTaskId; i--) {
+    const m = messages[i];
+    if (m?.role === "assistant" && m.task_id) approvalTaskId = m.task_id;
+  }
   const showSkeleton = !!sessionId && (isLoading || pendingTaskLoading);
   const showList = !showSkeleton && (messages.length > 0 || !!pendingTask?.task_id);
 
@@ -82,30 +92,35 @@ export function ChatWindowMessages({
       {showSkeleton ? (
         <ChatMessageSkeleton />
       ) : showList ? (
-        <ChatMessageList
-          key={sessionId}
-          active={isPresent}
-          revealKey={sessionId}
-          onRevealed={onReady}
-          messages={messages}
-          pendingTask={pendingTask}
-          availability={availability}
-          firstItemIndex={messages.length > 0
-            ? CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX - olderMessageCount
-            : 0}
-          hasOlderMessages={!!hasNextPage}
-          isFetchingOlderMessages={isFetchingNextPage}
-          onLoadOlderMessages={() => void fetchNextPage()}
-          onQuickAction={onQuickAction}
-          onEditQuickAction={onEditQuickAction}
-          quickActionsDisabled={quickActionsDisabled}
-          onRegenerateQuickActions={(message) => sessionId
-            ? regenerateQuickActions.mutateAsync({ sessionId, messageId: message.id })
-            : undefined}
-          quickActionsPendingMessageId={quickActionsPendingMessageId}
-          annotations={annotations}
-          wakeups={wakeups}
-        />
+        <>
+          <ChatMessageList
+            key={sessionId}
+            active={isPresent}
+            revealKey={sessionId}
+            onRevealed={onReady}
+            messages={messages}
+            pendingTask={pendingTask}
+            availability={availability}
+            firstItemIndex={messages.length > 0
+              ? CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX - olderMessageCount
+              : 0}
+            hasOlderMessages={!!hasNextPage}
+            isFetchingOlderMessages={isFetchingNextPage}
+            onLoadOlderMessages={() => void fetchNextPage()}
+            onQuickAction={onQuickAction}
+            onEditQuickAction={onEditQuickAction}
+            quickActionsDisabled={quickActionsDisabled}
+            onRegenerateQuickActions={(message) => sessionId
+              ? regenerateQuickActions.mutateAsync({ sessionId, messageId: message.id })
+              : undefined}
+            quickActionsPendingMessageId={quickActionsPendingMessageId}
+            annotations={annotations}
+            wakeups={wakeups}
+          />
+          {approvalTaskId && (
+            <TaskApprovalPanel key={approvalTaskId} taskId={approvalTaskId} active={isPresent} poll={false} />
+          )}
+        </>
       ) : children}
     </motion.div>
   );

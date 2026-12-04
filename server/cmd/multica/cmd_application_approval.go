@@ -12,7 +12,7 @@ import (
 func init() { rootCmd.AddCommand(newApplicationApprovalCommand()) }
 
 func newApplicationApprovalCommand() *cobra.Command {
-	approval := &cobra.Command{Use: "application-approval", Short: "Read or answer deferred application approvals as the human device owner"}
+	approval := &cobra.Command{Use: "application-approval", GroupID: groupRuntime, Short: "Read or answer deferred application approvals as the human device owner"}
 	for _, action := range []string{"get", "respond"} {
 		action := action
 		cmd := &cobra.Command{Use: action + " <task-id> <request-id>", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {

@@ -7,14 +7,15 @@ export const taskElicitationKey = (wsId: string, taskId: string) =>
 
 // Deferred requests remain actionable after a run finishes.
 const taskInputPollInterval = 5000;
-export function useTaskElicitations(wsId: string, taskId: string, active: boolean) {
+// `poll` is off where the run has already ended and no new request can appear.
+export function useTaskElicitations(wsId: string, taskId: string, active: boolean, poll = true) {
   const queryClient = useQueryClient();
   const queryKey = taskElicitationKey(wsId, taskId);
   const query = useQuery({
     queryKey,
     queryFn: () => api.listTaskElicitations(taskId),
     enabled: active && !!wsId && !!taskId,
-    refetchInterval: (state) => state.state.error instanceof ApiError && [403, 404].includes(state.state.error.status) ? false : taskInputPollInterval,
+    refetchInterval: (state) => !poll || state.state.error instanceof ApiError && [403, 404].includes(state.state.error.status) ? false : taskInputPollInterval,
     retry: false,
   });
   const respond = useMutation({

@@ -322,6 +322,9 @@ API key 与 base URL 都为空时，这一层关闭，不会发出任何上游�
 | `MULTICA_GC_REPO_TTL` | `30d` | 不再被引用、也没有 worktree 的裸仓库缓存，多久没有检出后删除；`0` 表示不删 |
 | `MULTICA_GC_REPO_MAINTENANCE_ENABLED` | `true` | 删掉过期的智能体分支后，是否对仓库缓存运行 `git reflog expire` 和 `git gc`；设为 `false` 只关掉这一步 |
 | `MULTICA_GC_CODEX_SESSION_TTL` | `14d` | Codex 会话记录多久未使用后删除；`0` 表示不删 |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_COMMAND` | 空 | GC 删除 Codex 会话历史前用来确认已归档的命令；GC 在末尾追加历史文件的相对路径和绝对路径，要求退出码为 0 且标准输出最后一行 JSON 含 `"archived": true`。不设时不删任何 Codex 会话历史 |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_EXPECT` | 空 | 校验器 JSON 还必须包含的字段，逗号分隔的 `key=value` |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_TIMEOUT` | `10m` | 单次校验的时限；超时则保留该会话 |
 | `MULTICA_GC_HERMES_SESSION_TTL` | `14d` | Hermes 会话记录多久未使用后删除；`0` 表示不删 |
 | `MULTICA_GC_HERMES_MEMORY_TTL` | `90d` | Hermes 记忆多久未使用后删除；`0` 表示不删 |
 | `MULTICA_GC_TASK_TEMP_LEGACY_TTL` | `0` | 只针对旧版守护进程留下、没有运行锁的临时目录：多久没有改动后删除。`0` 表示不删。带运行锁的临时目录在运行结束后就会删除，不受它影响 |

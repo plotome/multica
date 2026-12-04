@@ -127,7 +127,9 @@
         "TestPrunePersistentLocalWorktreesSkipsLockedConversation",
         "TestIsolatedPrepareReusesPersistentDocWorktree",
         "TestAcquireLocalDirectoryLockSerializesPersistentDocConversation",
-        "TestPrunePersistentDocWorktreesUsesIdleRetentionAndLock"
+        "TestPrunePersistentDocWorktreesUsesIdleRetentionAndLock",
+        "TestPrunePersistentLocalWorktreesIgnoresParentUpdatedAt",
+        "TestPrunePersistentLocalWorktreesReportsDeletedRepository"
       ],
       "issue": "MYA-789, MYA-830, MYA-1537 (#4, #8, #40, #61, #62)",
       "kind": "feature",
@@ -164,7 +166,10 @@
       "required_files": [
         "server/internal/daemon/execenv/codex_conversation_home.go",
         "server/internal/daemon/execenv/codex_persistent_skills.go",
-        "docs/codex-conversation-state.md"
+        "docs/codex-conversation-state.md",
+        "server/internal/daemon/execenv/codex_conversation_lifecycle.go",
+        "server/internal/daemon/gc_codex_conversation.go",
+        "server/internal/daemon/gc_codex_archive.go"
       ],
       "required_tests": [
         "TestCodexHomeHandoff",
@@ -190,7 +195,17 @@
         "TestCodexPersistentHomePreLaunchFailureNeedsNoRecovery",
         "TestCodexPersistentHomeNeverFallsBackFromResume",
         "TestCodexPersistentHomeReportsProcessCleanup",
-        "TestCodexConversationHomeDocContinuityAndIsolation"
+        "TestCodexConversationHomeDocContinuityAndIsolation",
+        "TestReclaimCodexConversationRetiredAndIdle",
+        "TestReclaimCodexConversationKeepsQuarantinedAndBusy",
+        "TestReclaimCodexConversationWithoutLifecycleNeedsNoBindings",
+        "TestRecoverCodexConversationIdentityFromRollout",
+        "TestPruneCodexConversationsFollowsIssueLifecycle",
+        "TestReclaimCodexConversationIgnoresProviderFileReads",
+        "TestReclaimCodexConversationRequiresArchiveConfirmation",
+        "TestPruneCodexConversationGenerationsRequireArchiveConfirmation",
+        "TestCodexArchiveVerifierAcceptsOnlyConfirmedReceipts",
+        "TestPruneCodexConversationsKeepsUnarchivedConversation"
       ],
       "issue": "MYA-830, MYA-1173, MYA-2555 (#6, #8, #9, #22, #73)",
       "kind": "feature",

@@ -40,6 +40,7 @@ func (d *Daemon) gcLoop(ctx context.Context) {
 		"repo_ttl", d.cfg.GCRepoTTL,
 		"repo_maintenance_enabled", d.cfg.GCRepoMaintenanceEnabled,
 		"persistent_local_worktree_ttl", d.cfg.GCPersistentLocalWorktreeTTL,
+		"codex_archive_verifier_configured", len(d.cfg.GCCodexArchiveVerifyCommand) > 0,
 		"artifact_patterns", d.cfg.GCArtifactPatterns,
 		"managed_artifact_subpaths", execenv.ManagedReclaimableArtifactSubpaths(),
 	)
@@ -69,10 +70,16 @@ type gcStats struct {
 	orphaned                 int // whole task dirs removed (no meta / unreachable issue)
 	skipped                  int // task dirs retained, possibly after partial cleanup
 	localDirectoriesRetained int // local-directory task roots preserved for daemon logs and output
-	codexHomesReclaimed      int // expired local-directory Codex homes removed without their linked stores
-	artifactDirs             int // task dirs that had at least one artifact reclaimed
-	artifactRemoved          int // count of removed artifact subdirs
-	storesReclaimed          int // per-conversation Codex session stores reclaimed past their TTL
+	codexHomesReclaimed      int // Codex homes removed: expired local-directory homes, unbound conversation generations and retired conversations
+	// codexHomeBytesReclaimed is the part of bytesReclaimed freed by the
+	// Codex homes counted in codexHomesReclaimed.
+	codexHomeBytesReclaimed              int64
+	codexConversationIdentitiesRecovered int // pre-identity conversations whose owner was recovered from their rollouts
+	codexConversationsUnidentified       int // conversations kept because their owner is unknown and they bound a session
+	codexConversationsUnverified         int // conversations due for deletion but kept because their history is not confirmed archived
+	artifactDirs                         int // task dirs that had at least one artifact reclaimed
+	artifactRemoved                      int // count of removed artifact subdirs
+	storesReclaimed                      int // per-conversation Codex session stores reclaimed past their TTL
 	// hermesMemoryStoresReclaimed is counted separately from storesReclaimed:
 	// the two stores hold different things on different TTLs, so folding them
 	// into one number would make either figure unreadable for an operator.
@@ -88,7 +95,10 @@ type gcStats struct {
 	// checkouts share data blocks with their base and with each other, so
 	// their file sizes overstate the space a removal frees.
 	persistentWorktreeLogicalBytes int64
-	byPattern                      map[string]int // configured basename or managed path label -> reclaim count
+	// persistentWorktreeActions lists checkouts GC cannot prove disposable,
+	// each with the operator command that unblocks it.
+	persistentWorktreeActions []string
+	byPattern                 map[string]int // configured basename or managed path label -> reclaim count
 }
 
 // runGC performs a single GC scan across all workspace directories.
@@ -156,10 +166,17 @@ func (d *Daemon) runGC(ctx context.Context) {
 		stats.storesReclaimed += storesRemoved
 		stats.bytesReclaimed += storeBytes
 	}
-	if homesRemoved, homeBytes := execenv.PruneCodexConversationHomes(d.cfg.Profile, d.cfg.GCCodexSessionTTL, time.Now(), d.logger); homesRemoved > 0 {
-		stats.storesReclaimed += homesRemoved
-		stats.bytesReclaimed += homeBytes
-	}
+	// Both Codex conversation passes delete conversation history, so each
+	// deletion first needs the configured archive verifier's confirmation.
+	// Whole conversations go first so a retired one is verified once, not
+	// again for its old generations.
+	verify := d.codexArchiveVerifier()
+	d.pruneCodexConversations(ctx, verify, stats)
+	homesRemoved, homesUnverified, homeBytes := execenv.PruneCodexConversationHomes(ctx, d.cfg.Profile, d.cfg.GCCodexSessionTTL, time.Now(), verify, d.logger)
+	stats.codexHomesReclaimed += homesRemoved
+	stats.codexHomeBytesReclaimed += homeBytes
+	stats.bytesReclaimed += homeBytes
+	stats.codexConversationsUnverified += homesUnverified
 
 	// Same for per-agent Hermes memory stores: they outlive the task by design
 	// (that is what fixes #6638), so a deleted agent's memory needs its own
@@ -193,13 +210,17 @@ func (d *Daemon) runGC(ctx context.Context) {
 		}
 	}
 
-	if stats.persistentWorktreesReclaimed > 0 || stats.cleaned > 0 || stats.orphaned > 0 || stats.localDirectoriesRetained > 0 || stats.codexHomesReclaimed > 0 || stats.artifactDirs > 0 || stats.storesReclaimed > 0 || stats.hermesMemoryStoresReclaimed > 0 || stats.hermesSessionStoresReclaimed > 0 || stats.repoCachesReclaimed > 0 || stats.taskTempDirsReclaimed > 0 || stats.taskRootIndexEntriesReclaimed > 0 {
+	if stats.persistentWorktreesReclaimed > 0 || stats.cleaned > 0 || stats.orphaned > 0 || stats.localDirectoriesRetained > 0 || stats.codexHomesReclaimed > 0 || stats.artifactDirs > 0 || stats.storesReclaimed > 0 || stats.hermesMemoryStoresReclaimed > 0 || stats.hermesSessionStoresReclaimed > 0 || stats.repoCachesReclaimed > 0 || stats.taskTempDirsReclaimed > 0 || stats.taskRootIndexEntriesReclaimed > 0 || len(stats.persistentWorktreeActions) > 0 || stats.codexConversationIdentitiesRecovered > 0 || stats.codexConversationsUnverified > 0 {
 		d.logger.Info("gc: cycle complete",
 			"cleaned", stats.cleaned,
 			"orphaned", stats.orphaned,
 			"skipped", stats.skipped,
 			"local_directories_retained", stats.localDirectoriesRetained,
 			"codex_homes_reclaimed", stats.codexHomesReclaimed,
+			"codex_home_bytes_reclaimed", stats.codexHomeBytesReclaimed,
+			"codex_conversation_identities_recovered", stats.codexConversationIdentitiesRecovered,
+			"codex_conversations_unidentified", stats.codexConversationsUnidentified,
+			"codex_conversations_unverified", stats.codexConversationsUnverified,
 			"artifact_dirs", stats.artifactDirs,
 			"artifact_removed", stats.artifactRemoved,
 			"codex_session_stores_reclaimed", stats.storesReclaimed,
@@ -210,6 +231,7 @@ func (d *Daemon) runGC(ctx context.Context) {
 			"task_root_index_entries_reclaimed", stats.taskRootIndexEntriesReclaimed,
 			"persistent_local_worktrees_reclaimed", stats.persistentWorktreesReclaimed,
 			"persistent_local_worktree_logical_bytes", stats.persistentWorktreeLogicalBytes,
+			"persistent_local_worktree_actions", stats.persistentWorktreeActions,
 			"bytes_reclaimed", stats.bytesReclaimed,
 			"by_pattern", stats.byPattern,
 		)
@@ -217,9 +239,12 @@ func (d *Daemon) runGC(ctx context.Context) {
 }
 
 // prunePersistentLocalWorktrees unregisters persistent checkouts only after
-// their owning issue/chat reaches a reclaimable lifecycle state. LastUsedAt is
-// part of the deadline so a just-finished task is never collected merely
-// because its parent was already old when the run started.
+// their owning issue/chat reaches a reclaimable lifecycle state and the
+// checkout has been idle past the retention. Idleness is measured from
+// LastUsedAt, which every run that uses the checkout refreshes. The parent's
+// updated_at is deliberately not part of the deadline: edits to a closed
+// issue (labels, bulk moves, comments) do not use the checkout, and a reopened
+// issue is excluded by the status check before the deadline matters.
 func (d *Daemon) prunePersistentLocalWorktrees(ctx context.Context, stats *gcStats) {
 	if d.cfg.GCPersistentLocalWorktreeTTL <= 0 || d.client == nil {
 		return
@@ -239,9 +264,9 @@ func (d *Daemon) prunePersistentLocalWorktrees(ctx context.Context, stats *gcSta
 				// An inaccessible issue might be deleted or merely hidden by a
 				// re-scoped token. Preserve the same orphan grace used for task
 				// roots rather than treating a 404 as immediate permission.
-				eligible = isAccessNotFound(err) && persistentWorktreePastDeadline(now, record.LastUsedAt, time.Time{}, d.cfg.GCOrphanTTL)
+				eligible = isAccessNotFound(err) && persistentWorktreePastDeadline(now, record.LastUsedAt, d.cfg.GCOrphanTTL)
 			} else if status.Status == "done" || status.Status == "cancelled" {
-				eligible = persistentWorktreePastDeadline(now, record.LastUsedAt, status.UpdatedAt, d.cfg.GCPersistentLocalWorktreeTTL)
+				eligible = persistentWorktreePastDeadline(now, record.LastUsedAt, d.cfg.GCPersistentLocalWorktreeTTL)
 			}
 		case string(execenv.GCKindChat):
 			status, err := d.client.GetChatSessionGCCheck(ctx, record.ConversationID)
@@ -250,11 +275,11 @@ func (d *Daemon) prunePersistentLocalWorktrees(ctx context.Context, stats *gcSta
 				// and reclaim it in this cycle.
 				eligible = isAccessNotFound(err)
 			} else if status.Status == "archived" {
-				eligible = persistentWorktreePastDeadline(now, record.LastUsedAt, status.UpdatedAt, d.cfg.GCPersistentLocalWorktreeTTL)
+				eligible = persistentWorktreePastDeadline(now, record.LastUsedAt, d.cfg.GCPersistentLocalWorktreeTTL)
 			}
 		case string(execenv.GCKindDoc):
 			// Docs have no terminal status; use the configured idle retention.
-			eligible = persistentWorktreePastDeadline(now, record.LastUsedAt, time.Time{}, d.cfg.GCPersistentLocalWorktreeTTL)
+			eligible = persistentWorktreePastDeadline(now, record.LastUsedAt, d.cfg.GCPersistentLocalWorktreeTTL)
 		}
 		if !eligible {
 			continue
@@ -267,6 +292,11 @@ func (d *Daemon) prunePersistentLocalWorktrees(ctx context.Context, stats *gcSta
 		bytes := dirSize(record.EntryRoot)
 		err := execenv.RemovePersistentLocalWorktree(record, d.logger)
 		release()
+		var operatorErr *execenv.PersistentWorktreeOperatorError
+		if errors.As(err, &operatorErr) {
+			stats.persistentWorktreeActions = append(stats.persistentWorktreeActions, operatorErr.Error())
+			continue
+		}
 		if err != nil {
 			d.logger.Warn("gc: persistent local worktree cleanup failed",
 				"entry", record.EntryRoot,
@@ -309,15 +339,11 @@ func logPersistentWorktreeMaterialization(logger *slog.Logger, records []execenv
 	)
 }
 
-func persistentWorktreePastDeadline(now, lastUsedAt, parentUpdatedAt time.Time, ttl time.Duration) bool {
+func persistentWorktreePastDeadline(now, lastUsedAt time.Time, ttl time.Duration) bool {
 	if ttl <= 0 || lastUsedAt.IsZero() {
 		return false
 	}
-	deadlineBase := lastUsedAt
-	if parentUpdatedAt.After(deadlineBase) {
-		deadlineBase = parentUpdatedAt
-	}
-	return now.Sub(deadlineBase) > ttl
+	return now.Sub(lastUsedAt) > ttl
 }
 
 // gcWorkspace scans task directories inside a single workspace directory.

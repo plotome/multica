@@ -1,6 +1,7 @@
 package execenv
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -47,7 +48,7 @@ func validCodexStateDigest(s string) bool {
 	return err == nil && len(b) == sha256.Size && hex.EncodeToString(b) == s
 }
 
-func codexConversationIdentity(p CodexConversationHomeParams) string {
+func codexConversationIdentity(p CodexConversationHomeParams) *CodexConversationIdentity {
 	kind, id := "issue", p.Task.IssueID
 	if id == "" {
 		kind, id = "chat", p.Task.ChatSessionID
@@ -56,9 +57,9 @@ func codexConversationIdentity(p CodexConversationHomeParams) string {
 		kind, id = "doc", p.Task.DocID
 	}
 	if p.WorkspaceID == "" || p.Task.AgentID == "" || id == "" || p.TaskID == "" {
-		return ""
+		return nil
 	}
-	return codexStateDigest(p.WorkspaceID, p.Task.AgentID, kind, id)
+	return &CodexConversationIdentity{WorkspaceID: p.WorkspaceID, AgentID: p.Task.AgentID, Kind: kind, ID: id}
 }
 
 // privateCodexChild accepts only an actual directory, not a link into another
@@ -131,6 +132,14 @@ func lockCodexConversation(root string) (*os.File, error) {
 		}
 		return nil, fmt.Errorf("%w: %s", ErrCodexConversationBusy, root)
 	}
+	// GC retires a conversation by renaming its root away while holding this
+	// lock. A claimer that opened the old lock file and acquired it afterwards
+	// must not proceed against the retired inode; report busy so the handoff
+	// loop retries and recreates the conversation at the canonical path.
+	if actual, err := os.Lstat(path); err != nil || !os.SameFile(opened, actual) {
+		releaseLockFile(f)
+		return nil, fmt.Errorf("%w: %s", ErrCodexConversationBusy, root)
+	}
 	return f, nil
 }
 
@@ -139,14 +148,14 @@ func lockCodexConversation(root string) (*os.File, error) {
 // binding with missing/corrupt state is an error, never a legacy fallback.
 func ClaimCodexConversationHome(p CodexConversationHomeParams) (*CodexConversationHomeLease, error) {
 	identity := codexConversationIdentity(p)
-	if identity == "" {
+	if identity == nil {
 		return nil, nil
 	}
 	namespace, err := codexConversationNamespace(p.Profile, true)
 	if err != nil {
 		return nil, err
 	}
-	root, err := privateCodexChild(namespace, identity)
+	root, err := privateCodexChild(namespace, identity.digest())
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +171,11 @@ func ClaimCodexConversationHome(p CodexConversationHomeParams) (*CodexConversati
 	}()
 	boot := localCodexBoot()
 	if err := recoverCodexActiveMarker(root, boot); err != nil {
+		return nil, err
+	}
+	// GC needs the owning issue/chat/doc to retire the whole conversation; the
+	// directory name is a one-way digest.
+	if err := ensureCodexConversationIdentity(root, *identity); err != nil {
 		return nil, err
 	}
 	bindings, err := privateCodexChild(root, "bindings")
@@ -216,6 +230,7 @@ func ClaimCodexConversationHome(p CodexConversationHomeParams) (*CodexConversati
 	if err := writeFileAtomic(filepath.Join(root, "active.json"), active, 0o600); err != nil {
 		return nil, err
 	}
+	touchCodexConversation(root)
 	keep = true
 	return &CodexConversationHomeLease{root: root, home: home, generation: generation, lock: lock}, nil
 }
@@ -327,6 +342,7 @@ func (l *CodexConversationHomeLease) Release() {
 	}
 	now := time.Now()
 	_ = os.Chtimes(l.home, now, now)
+	touchCodexConversation(l.root)
 	_ = os.Remove(filepath.Join(l.root, "active.json"))
 	releaseLockFile(l.lock)
 	l.lock = nil
@@ -393,7 +409,10 @@ func codexBoundGenerations(root string) (map[string]bool, error) {
 // PruneCodexConversationHomes shares the execution lock, never follows links,
 // and never deletes the lock inode. TTL applies only to unbound generations:
 // elapsed time does not prove the server has retired a resumable conversation.
-func PruneCodexConversationHomes(profile string, retention time.Duration, now time.Time, logger *slog.Logger) (removed int, bytesFreed int64) {
+// Old generations hold conversation history too, so nothing is deleted until
+// verify confirms the conversation is archived; unverified counts the
+// conversations that had expired generations but no such confirmation.
+func PruneCodexConversationHomes(ctx context.Context, profile string, retention time.Duration, now time.Time, verify CodexArchiveVerifier, logger *slog.Logger) (removed, unverified int, bytesFreed int64) {
 	if retention <= 0 {
 		return
 	}
@@ -440,6 +459,11 @@ func PruneCodexConversationHomes(profile string, retention time.Duration, now ti
 			if err != nil {
 				return
 			}
+			type expired struct {
+				path string
+				size int64
+			}
+			var doomed []expired
 			for _, home := range homes {
 				if !home.IsDir() || !validCodexStateDigest(home.Name()) {
 					continue
@@ -452,6 +476,18 @@ func PruneCodexConversationHomes(profile string, retention time.Duration, now ti
 				if newest.IsZero() || now.Sub(newest) <= retention {
 					continue
 				}
+				doomed = append(doomed, expired{path, size})
+			}
+			if len(doomed) == 0 {
+				return
+			}
+			if err := verifyCodexConversationArchived(ctx, root, verify); err != nil {
+				unverified++
+				logger.Debug("keep expired Codex generations", "root", root, "error", err)
+				return
+			}
+			for _, home := range doomed {
+				path, size := home.path, home.size
 				if err := os.RemoveAll(path); err != nil {
 					logger.Warn("prune Codex home failed", "error", err)
 					continue

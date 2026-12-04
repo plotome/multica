@@ -76,10 +76,14 @@ const (
 	DefaultGCOrphanTTL                    = 72 * time.Hour      // 3 days — orphans with no meta (crashes, pre-GC leftovers)
 	DefaultGCArtifactTTL                  = 12 * time.Hour      // 12h — drop regenerable artifacts once a task has been completed this long
 	DefaultGCCodexSessionTTL              = 14 * 24 * time.Hour // 14 days — reclaim per-issue Codex session stores untouched this long
-	DefaultGCHermesMemoryTTL              = 90 * 24 * time.Hour // 90 days — reclaim per-agent Hermes memory stores untouched this long (long: reclaiming these is visible amnesia, and they are a few markdown files)
-	DefaultGCHermesSessionTTL             = 14 * 24 * time.Hour // 14 days — reclaim per-conversation Hermes session stores untouched this long (matches Codex: these hold transcripts, and losing an idle one restarts the thread rather than the agent's notes)
-	DefaultGCPersistentLocalWorktreeTTL   = 14 * 24 * time.Hour // 14 days — retain terminal issue / archived chat worktrees before unregistering them
-	DefaultGCRepoTTL                      = 30 * 24 * time.Hour // 30 days — evict a bare repo cache no task has checked out this long
+	// DefaultGCCodexArchiveVerifyTimeout bounds one archive verification, which
+	// holds that conversation's lock. A verifier that round-trips a typical
+	// conversation's history through remote storage takes about a minute.
+	DefaultGCCodexArchiveVerifyTimeout  = 10 * time.Minute
+	DefaultGCHermesMemoryTTL            = 90 * 24 * time.Hour // 90 days — reclaim per-agent Hermes memory stores untouched this long (long: reclaiming these is visible amnesia, and they are a few markdown files)
+	DefaultGCHermesSessionTTL           = 14 * 24 * time.Hour // 14 days — reclaim per-conversation Hermes session stores untouched this long (matches Codex: these hold transcripts, and losing an idle one restarts the thread rather than the agent's notes)
+	DefaultGCPersistentLocalWorktreeTTL = 14 * 24 * time.Hour // 14 days — retain terminal issue / archived chat worktrees before unregistering them
+	DefaultGCRepoTTL                    = 30 * 24 * time.Hour // 30 days — evict a bare repo cache no task has checked out this long
 	// DefaultGCTaskTempLegacyTTL is 0 — disabled. Per-task temp dirs left by a
 	// daemon predating the temp dir execution lock carry no liveness signal at
 	// all, and age cannot supply one: a task may legitimately run for weeks
@@ -127,6 +131,9 @@ type Config struct {
 	GCRepoTTL                      time.Duration         // evict a cached bare repo under .repos once no task has created a worktree from it for this long, it has no worktrees left, and it is no longer attached to any watched workspace (default: 30d, set 0 to disable)
 	GCRepoMaintenanceEnabled       bool                  // run reflog expiry and git gc after stale agent refs are removed (default: true; disable independently as an operational kill switch)
 	GCCodexSessionTTL              time.Duration         // reclaim a per-issue Codex session store (~/.codex/multica-sessions/<agent>/<issue>) untouched for at least this long, so a done/abandoned issue's conversation history does not accumulate forever (default: 14d, set 0 to disable)
+	GCCodexArchiveVerifyCommand    []string              // command (shell words) that confirms a Codex conversation home's history is archived before GC deletes any of it; GC appends the anchor's relative path and absolute path, and requires exit 0 plus a JSON object on the last stdout line with "archived": true (default: unset — Codex conversation homes are never deleted)
+	GCCodexArchiveVerifyExpect     map[string]string     // extra string fields the verifier's JSON must carry, from comma-separated key=value pairs
+	GCCodexArchiveVerifyTimeout    time.Duration         // upper bound for one verification (default: 10m)
 	GCHermesMemoryTTL              time.Duration         // reclaim a per-agent Hermes memory store (<profile dir>/hermes-state/<agent>/<profile>) untouched for at least this long, so a deleted agent's memory does not sit on disk forever (default: 90d, set 0 to disable)
 	GCHermesSessionTTL             time.Duration         // reclaim a per-conversation Hermes session store (<profile dir>/hermes-sessions/<agent>/<profile>/<conversation>) untouched for at least this long, so a done or abandoned conversation's transcript does not accumulate forever (default: 14d, set 0 to disable)
 	GCPersistentLocalWorktreeTTL   time.Duration         // unregister persistent local worktrees after their issue is terminal or chat is archived for this long (default: 14d, set 0 to disable)
@@ -603,6 +610,18 @@ func LoadConfig(overrides Overrides) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	gcCodexArchiveVerifyCommand, err := shellArgsFromEnv("MULTICA_GC_CODEX_ARCHIVE_VERIFY_COMMAND")
+	if err != nil {
+		return Config{}, err
+	}
+	gcCodexArchiveVerifyExpect, err := keyValuesFromEnv("MULTICA_GC_CODEX_ARCHIVE_VERIFY_EXPECT")
+	if err != nil {
+		return Config{}, err
+	}
+	gcCodexArchiveVerifyTimeout, err := durationFromEnv("MULTICA_GC_CODEX_ARCHIVE_VERIFY_TIMEOUT", DefaultGCCodexArchiveVerifyTimeout)
+	if err != nil {
+		return Config{}, err
+	}
 	gcTaskTempLegacyTTL, err := durationFromEnv("MULTICA_GC_TASK_TEMP_LEGACY_TTL", DefaultGCTaskTempLegacyTTL)
 	if err != nil {
 		return Config{}, err
@@ -689,6 +708,9 @@ func LoadConfig(overrides Overrides) (Config, error) {
 		GCRepoTTL:                       gcRepoTTL,
 		GCRepoMaintenanceEnabled:        gcRepoMaintenanceEnabled,
 		GCCodexSessionTTL:               gcCodexSessionTTL,
+		GCCodexArchiveVerifyCommand:     gcCodexArchiveVerifyCommand,
+		GCCodexArchiveVerifyExpect:      gcCodexArchiveVerifyExpect,
+		GCCodexArchiveVerifyTimeout:     gcCodexArchiveVerifyTimeout,
 		GCHermesMemoryTTL:               gcHermesMemoryTTL,
 		GCHermesSessionTTL:              gcHermesSessionTTL,
 		GCPersistentLocalWorktreeTTL:    gcPersistentLocalWorktreeTTL,
@@ -833,6 +855,25 @@ func patternsFromEnv(name string, defaults []string) []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+// keyValuesFromEnv parses comma-separated key=value pairs. A malformed pair
+// fails configuration rather than silently loosening what it constrains.
+func keyValuesFromEnv(name string) (map[string]string, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return nil, nil
+	}
+	out := map[string]string{}
+	for _, pair := range strings.Split(raw, ",") {
+		key, value, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if !ok || key == "" || value == "" {
+			return nil, fmt.Errorf("invalid %s: %q is not key=value", name, pair)
+		}
+		out[key] = value
+	}
+	return out, nil
 }
 
 func shellArgsFromEnv(name string) ([]string, error) {

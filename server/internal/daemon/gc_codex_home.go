@@ -75,6 +75,7 @@ func (d *Daemon) cleanLocalCodexHome(taskDir string, stats *gcStats) {
 		return
 	}
 	stats.codexHomesReclaimed++
+	stats.codexHomeBytesReclaimed += size
 	stats.bytesReclaimed += size
 	d.logger.Info("gc: local Codex home removed", "dir", taskDir,
 		"reason", "completed task retention expired; daemon logs and output retained",

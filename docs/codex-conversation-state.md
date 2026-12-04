@@ -137,15 +137,50 @@ PYTHON
 Restoring after a Codex downgrade requires a matching cold snapshot. Keep
 database main files with their corresponding WAL files.
 
-The existing Codex-session TTL prunes only inactive, **unbound** new Home
-generations. A durable thread binding protects its generation regardless of
-age: inactivity does not prove that the server has retired the conversation.
-GC takes the same OS lock and skips quarantined conversations or unreadable,
-corrupt or linked binding state. Bound generations require explicit operator
-retirement with a verified cold backup; this GC does not reclaim them, including
-older generations retained after a session reset. This trades disk retention
-for resumability until a coordinated retirement policy exists. Missing homes
-still fail closed, and surviving bindings remain available for cold recovery.
+The Codex-session TTL governs two GC passes, both under the conversation's OS
+lock. Within a live conversation it prunes inactive, **unbound** Home
+generations. It also retires whole conversations with the persistent worktree
+lifecycle: the owning issue is done, cancelled or no longer visible, the chat is
+archived or deleted, or (for docs, which have no terminal state) nothing beyond
+idleness, and in every case the conversation has been idle for the TTL. Idleness
+is read from daemon-written state only: the lock file, touched at every claim
+and release, and the session bindings rewritten by every run. Provider files are
+not a usage signal, since opening a Codex SQLite database from any process
+refreshes them. A conversation that never bound a session is
+retired on idleness alone, since nothing can resume from it. Server-side
+`updated_at` is not an activity signal: edits to a closed issue do not use the
+conversation, and a reopened issue fails the status check. Quarantined
+conversations (`active.json` present) and unreadable, corrupt or linked binding
+state are never reclaimed. The root is renamed away while the lock is held, so a
+claimer racing the reclaim retries and starts a new conversation at the
+canonical path; a crash after the rename leaves a detached `.reclaim-*`
+directory that the next cycle removes.
+
+Both passes delete conversation history, so neither deletes anything until an
+operator-configured archive verifier (`MULTICA_GC_CODEX_ARCHIVE_VERIFY_COMMAND`)
+confirms the conversation is preserved elsewhere. GC runs it while holding the
+conversation lock, passing one of the conversation's history files (its
+`session_index.jsonl`, `state_5.sqlite`, `thread_history_1.sqlite` or a
+rollout) as a path relative to `multica-homes-v1` and as an absolute path. Only
+exit 0 with a final JSON line carrying `"archived": true` and every field in
+`MULTICA_GC_CODEX_ARCHIVE_VERIFY_EXPECT` counts; any other result, a timeout, or
+no configured verifier keeps the conversation and counts it as
+`codex_conversations_unverified` in the GC summary. Retired conversations are
+processed largest first, and whole-conversation retirement runs before the
+generation pass so a retired conversation is verified once.
+
+Each conversation records its owner in `conversation.json`, because the
+directory name is a one-way digest. Conversations enrolled before that file
+existed are identified once from the head of their rollouts: candidate IDs are
+accepted only when they reproduce the directory digest, and the result is then
+recorded. Conversations that cannot be identified and still hold a binding are
+kept and counted as `codex_conversations_unidentified` in the GC summary.
+
+A task resuming a retired conversation finds no binding and takes the legacy
+path, whose `thread/resume` failure falls back to `thread/start`. Retirement is
+therefore the same outcome as an expired legacy session store; take a cold backup first if
+a closed conversation must stay resumable beyond the TTL. Missing homes of a
+surviving binding still fail closed.
 Task-root GC cannot delete these homes, and
 the new homes do not reference the old separately-pruned session stores. Cold
 backups must include the bindings and the complete relevant generation, not

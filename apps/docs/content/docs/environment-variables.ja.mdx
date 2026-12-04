@@ -322,6 +322,9 @@ API key と base URL の両方が空の場合、このレイヤーは無効に�
 | `MULTICA_GC_REPO_TTL` | `30d` | どこからも参照されず worktree も残っていないベアリポジトリキャッシュを、チェックアウトがないまま何日経ったら削除するか。`0` で削除しない |
 | `MULTICA_GC_REPO_MAINTENANCE_ENABLED` | `true` | 古いエージェントブランチを消したあと、リポジトリキャッシュに `git reflog expire` と `git gc` を実行するか。`false` でこの手順だけを止める |
 | `MULTICA_GC_CODEX_SESSION_TTL` | `14d` | 使われていない Codex セッション記録を削除するまでの時間。`0` で削除しない |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_COMMAND` | 空 | GC が Codex の会話履歴を削除する前にアーカイブ済みかを確認するコマンド。履歴ファイルの相対パスと絶対パスを末尾に付けて実行し、終了コード 0 かつ標準出力最終行の JSON に `"archived": true` が必要です。未設定なら Codex の会話履歴は削除しません |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_EXPECT` | 空 | 検証器の JSON に追加で必要なフィールド（カンマ区切りの `key=value`） |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_TIMEOUT` | `10m` | 1 回の検証の上限時間。タイムアウトした会話は残します |
 | `MULTICA_GC_HERMES_SESSION_TTL` | `14d` | 使われていない Hermes セッション記録を削除するまでの時間。`0` で削除しない |
 | `MULTICA_GC_HERMES_MEMORY_TTL` | `90d` | 使われていない Hermes メモリを削除するまでの時間。`0` で削除しない |
 | `MULTICA_GC_TASK_TEMP_LEGACY_TTL` | `0` | 古いデーモンが残した、実行ロックのない一時ディレクトリだけが対象。変更がないまま何時間経ったら削除するか。`0` で削除しない。実行ロックのある一時ディレクトリは実行終了時に削除され、この設定の影響を受けない |

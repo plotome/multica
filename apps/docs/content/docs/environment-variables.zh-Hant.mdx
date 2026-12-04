@@ -318,6 +318,9 @@ API key 與 base URL 都為空時，這一層關閉，不會發出任何上游�
 | `MULTICA_GC_REPO_TTL` | `30d` | 不再被引用、也沒有 worktree 的裸倉庫快取，多久沒有檢出後刪除；`0` 表示不刪 |
 | `MULTICA_GC_REPO_MAINTENANCE_ENABLED` | `true` | 刪掉過期的 AI 代理分支後，是否對倉庫快取執行 `git reflog expire` 和 `git gc`；設為 `false` 只關掉這一步 |
 | `MULTICA_GC_CODEX_SESSION_TTL` | `14d` | Codex 會話記錄多久未使用後刪除；`0` 表示不刪 |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_COMMAND` | 空 | GC 刪除 Codex 對話歷史前用來確認已封存的指令；GC 在末尾附加歷史檔案的相對路徑與絕對路徑，要求結束碼為 0 且標準輸出最後一行 JSON 含 `"archived": true`。不設時不刪任何 Codex 對話歷史 |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_EXPECT` | 空 | 驗證器 JSON 還必須包含的欄位，以逗號分隔的 `key=value` |
+| `MULTICA_GC_CODEX_ARCHIVE_VERIFY_TIMEOUT` | `10m` | 單次驗證的時限；逾時則保留該對話 |
 | `MULTICA_GC_HERMES_SESSION_TTL` | `14d` | Hermes 會話記錄多久未使用後刪除；`0` 表示不刪 |
 | `MULTICA_GC_HERMES_MEMORY_TTL` | `90d` | Hermes 記憶多久未使用後刪除；`0` 表示不刪 |
 | `MULTICA_GC_TASK_TEMP_LEGACY_TTL` | `0` | 只針對舊版守護程序留下、沒有執行鎖的臨時目錄：多久沒有改動後刪除。`0` 表示不刪。帶執行鎖的臨時目錄在執行結束後就會刪除，不受它影響 |

@@ -1930,3 +1930,17 @@ func TestApplyOpenclawOverride_CLITimeout(t *testing.T) {
 		}
 	})
 }
+
+func TestKeyValuesFromEnv(t *testing.T) {
+	t.Setenv("MULTICA_TEST_KV", " schema = archive.v2 ,backend=remote")
+	got, err := keyValuesFromEnv("MULTICA_TEST_KV")
+	if err != nil || len(got) != 2 || got["schema"] != "archive.v2" || got["backend"] != "remote" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	for _, bad := range []string{"schema", "schema=", "=x", "a=b,,c=d"} {
+		t.Setenv("MULTICA_TEST_KV", bad)
+		if _, err := keyValuesFromEnv("MULTICA_TEST_KV"); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}

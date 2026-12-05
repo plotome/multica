@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       desktop_version:
-        description: Desktop release version (major.minor.patch)
-        required: true
+        description: Desktop release version (major.minor.patch); empty picks the next patch
+        required: false
         type: string
 
 permissions: {}
@@ -191,10 +191,13 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: checked-commit
     environment: air-desktop-release
+    concurrency:
+      group: air-desktop-signed-release
+      cancel-in-progress: false
     runs-on: macos-15
     timeout-minutes: 50
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -205,6 +208,38 @@ jobs:
         run: |
           git fetch --no-tags --no-write-fetch-head https://github.com/multica-ai/multica.git \
             'refs/tags/v*:refs/tags/v*'
+      - name: Choose a new release version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.desktop_version }}
+        run: |
+          set -euo pipefail
+          semver='^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
+          # Installed clients pick the highest desktop-vX.Y.Z prerelease, so a
+          # release must be strictly newer than every published one.
+          latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' |
+            sed -n 's/^desktop-v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+          if [[ -z "$REQUESTED" ]]; then
+            [[ -n "$latest" ]] || { echo "::error::No published desktop release to increment"; exit 1; }
+            IFS=. read -r major minor patch <<<"$latest"
+            version="$major.$minor.$((patch + 1))"
+          else
+            version="$REQUESTED"
+          fi
+          [[ "$version" =~ $semver ]] || { echo "::error::Invalid desktop version $version"; exit 1; }
+          if [[ -n "$latest" ]] &&
+              [[ "$(printf '%s\n%s\n' "$latest" "$version" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$version" ||
+                 "$latest" == "$version" ]]; then
+            echo "::error::Desktop $version is not newer than published $latest"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/desktop-v$version" >/dev/null; then
+            echo "::error::Tag desktop-v$version already exists"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Desktop $version from $GITHUB_SHA (previous: ${latest:-none})" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: server/go.mod
@@ -214,48 +249,95 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Verify release inputs
+      - run: pnpm install --frozen-lockfile
+      - name: Import the fixed signing identity into a private keychain
+        id: keychain
         env:
-          DESKTOP_VERSION: ${{ inputs.desktop_version }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          P12_BASE64: ${{ secrets.FORK_DESKTOP_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.FORK_DESKTOP_P12_PASSWORD }}
         run: |
-          test "$(uname -m)" = arm64
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test -z "$(git status --porcelain)"
-          [[ "$DESKTOP_VERSION" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
-          if [[ -z "$CSC_LINK" || -z "$CSC_KEY_PASSWORD" || -z "$APPLE_ID" ||
-              -z "$APPLE_APP_SPECIFIC_PASSWORD" || ! "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
-            echo "::error::Configure the Developer ID and Apple notarization secrets in air-desktop-release."
+          set -euo pipefail
+          umask 077
+          if [[ -z "$P12_BASE64" || -z "$P12_PASSWORD" ]]; then
+            echo "::error::Configure FORK_DESKTOP_P12_BASE64 and FORK_DESKTOP_P12_PASSWORD in air-desktop-release."
             exit 1
           fi
-      - run: pnpm install --frozen-lockfile
-      - name: Sign and notarize the standalone arm64 ZIP
+          dir="$RUNNER_TEMP/fork-signing"
+          mkdir -m 700 "$dir"
+          keychain="$dir/signing.keychain-db"
+          # sign-fork-desktop.mjs reads this 64-hex password from beside the keychain.
+          openssl rand -hex 32 > "$dir/keychain-password"
+          printf '%s' "$P12_BASE64" | base64 --decode > "$dir/identity.p12"
+          # Passwords go through stdin, never through process arguments.
+          {
+            printf 'create-keychain -p %s %s\n' "$(cat "$dir/keychain-password")" "$keychain"
+            printf 'set-keychain-settings -lut 3600 %s\n' "$keychain"
+            printf 'unlock-keychain -p %s %s\n' "$(cat "$dir/keychain-password")" "$keychain"
+            printf 'import %s -k %s -f pkcs12 -P %s -T /usr/bin/codesign\n' "$dir/identity.p12" "$keychain" "$P12_PASSWORD"
+            printf 'set-key-partition-list -S apple-tool:,apple:,codesign: -s -k %s %s\n' "$(cat "$dir/keychain-password")" "$keychain"
+          } | security -i > /dev/null
+          rm -f "$dir/identity.p12"
+          chmod 600 "$keychain"
+          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+      - name: Build, sign and verify the arm64 ZIP
         env:
-          MULTICA_FORK_DESKTOP_VERSION: ${{ inputs.desktop_version }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MULTICA_FORK_DESKTOP_VERSION: ${{ steps.version.outputs.version }}
+          MULTICA_FORK_DESKTOP_KEYCHAIN: ${{ steps.keychain.outputs.keychain }}
+        # package.mjs signs with the pinned designated requirement and then runs
+        # verify-fork-desktop-assets.mjs, which checks the leaf certificate,
+        # hardened runtime, update metadata, bundled CLI and source commit.
         run: pnpm --filter @multica/desktop package -- --mac zip --arm64 --publish never
-      - name: Verify the packaged ZIP and its update metadata
+      - name: Reject a differently signed copy
         env:
-          DESKTOP_VERSION: ${{ inputs.desktop_version }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          DESKTOP_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          node apps/desktop/scripts/verify-fork-desktop-assets.mjs \
-            apps/desktop/dist "$DESKTOP_VERSION" "$GITHUB_SHA" "$APPLE_TEAM_ID"
+          set -euo pipefail
+          control="$RUNNER_TEMP/foreign-control"
+          mkdir "$control"
+          ditto -x -k "apps/desktop/dist/multica-desktop-$DESKTOP_VERSION-mac-arm64.zip" "$control"
+          requirement=$(codesign -d -r- "$control/Multica.app" 2>&1 | sed -n 's/^designated => //p')
+          [[ "$requirement" == *'identifier "ai.multica.desktop" and certificate leaf = H"'* ]]
+          codesign --verify --deep --strict -R "=$requirement" "$control/Multica.app"
+          codesign --force --deep --sign - "$control/Multica.app"
+          # The updater only installs a bundle that satisfies the running app's
+          # designated requirement; an ad-hoc signed copy must fail it.
+          if codesign --verify --deep --strict -R "=$requirement" "$control/Multica.app" 2>/dev/null; then
+            echo "::error::A foreign signature satisfied the pinned designated requirement"
+            exit 1
+          fi
+          echo "Foreign-signed control rejected by: $requirement" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the signing keychain
+        if: always()
+        env:
+          KEYCHAIN: ${{ steps.keychain.outputs.keychain }}
+        run: |
+          if [[ -n "$KEYCHAIN" ]]; then security delete-keychain "$KEYCHAIN" || true; fi
+          rm -rf "$RUNNER_TEMP/fork-signing"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: fork-desktop-${{ inputs.desktop_version }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: fork-desktop-${{ steps.version.outputs.version }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
-            apps/desktop/dist/multica-desktop-${{ inputs.desktop_version }}-mac-arm64.zip
+            apps/desktop/dist/multica-desktop-${{ steps.version.outputs.version }}-mac-arm64.zip
             apps/desktop/dist/latest-mac.yml
             apps/desktop/dist/desktop-release-receipt.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Publish the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="desktop-v$DESKTOP_VERSION"
+          zip="apps/desktop/dist/multica-desktop-$DESKTOP_VERSION-mac-arm64.zip"
+          jq '{commit, version, requirement, assets}' apps/desktop/dist/desktop-release-receipt.json >> "$GITHUB_STEP_SUMMARY"
+          notes="macOS arm64 prerelease signed with the fixed Fork Desktop identity. The ZIP contains the app and matching CLI built from \`$GITHUB_SHA\`; \`latest-mac.yml\` is the update manifest read by Settings → Updates."
+          # Upload into a draft first: clients only consider published
+          # prereleases whose two assets are both uploaded.
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --prerelease \
+            --target "$GITHUB_SHA" --title "Fork Desktop $DESKTOP_VERSION (macOS arm64)" --notes "$notes" \
+            "$zip" apps/desktop/dist/latest-mac.yml
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets \
+            --jq '"\(.url)\n" + ([.assets[] | "\(.name) \(.size) \(.digest)"] | join("\n"))' >> "$GITHUB_STEP_SUMMARY"

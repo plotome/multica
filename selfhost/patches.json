@@ -374,6 +374,21 @@
       ]
     },
     {
+      "id": "telegram-delivery-ownership-errors",
+      "issue": "MYA-1901 (#55)",
+      "kind": "bugfix",
+      "reason": "Telegram delivery must distinguish a database write failure from a confirmed loss of ownership.",
+      "merge_notes": "Preserve the explicit failure result without retrying an uncertain send.",
+      "introduced_by": "7748cfe681586e035407e066cada464b462d6e00",
+      "required_files": [
+        "server/internal/integrations/telegram/delivery.go",
+        "server/internal/integrations/telegram/outbound.go"
+      ],
+      "required_tests": [
+        "TestAuditOwnershipWriteFailureIsReported"
+      ]
+    },
+    {
       "id": "launchd-agent-priority",
       "issue": "PR #63",
       "kind": "environment",

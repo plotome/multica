@@ -8,6 +8,7 @@ feature branches. A commit id is build provenance, not the owner's update UI.
 - `upstream/main`: upstream input, never a push target.
 - `origin/main`: the only selfhost integration line and source of deployment candidates.
 - `selfhost/patches.json`: accepted local capabilities which every candidate must retain.
+- `selfhost/review-paths.json`: literal path-to-capability and supporting-change registrations for fork review.
 - `Selfhost integration integrity`: ancestry, regression-test presence, and focused behavioral checks.
 
 The persistent physical worktree patch was previously deployed from a feature
@@ -32,7 +33,13 @@ Tool-result wording alone does not establish a cancellation's source.
    Any deployed commit missing from the candidate blocks promotion. Add the
    missing history through a merge; do not weaken the check to hide the omission.
    The manifest also detects omission after a bad intermediate build has already
-   replaced the previously good installation.
+   replaced the previously good installation. For a batch review, append
+   `--upstream <upstream-commit> --coverage <ledger.json>` to generate the
+   coverage ledger for HEAD and block on any unregistered fork path. Register
+   both ends of a rename and include deleted paths. The checker maps identical
+   migration renumbers by logical name. Register paths with edited SQL or
+   other nonidentical contents explicitly. Review the initial fork ledger and
+   the candidate ledger with the retained, changed and retired capabilities.
 4. The same entry point runs in CI: static patch retention plus complete daemon,
    execution-environment, repository-cache and provider regression packages with
    the race detector and real-agent CLI guard. Run additional tests warranted

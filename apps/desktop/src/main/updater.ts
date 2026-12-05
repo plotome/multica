@@ -1,4 +1,4 @@
-import { findForkDesktopFeed } from "./fork-desktop-release";
+import { findForkDesktopFeed, ForkDesktopProvider } from "./fork-desktop-release";
 import {setupCoordinatedUpdater} from "./coordinated-updater";
 import { autoUpdater, type UpdateDownloadedEvent } from "electron-updater";
 import { app, type BrowserWindow, type MessageBoxOptions, ipcMain, net } from "electron";
@@ -71,6 +71,7 @@ const INSTALL_QUIT_WATCHDOG_MS = 10_000;
 export interface UpdaterDaemonGate {
   prepare: (options: {
     interruptActiveTasks: boolean;
+    requireIdleStop?: boolean;
   }) => Promise<DaemonInstallPrep>;
   resumeAfterAbortedInstall: () => void;
   confirmInstallWhileBusy: (activeTasks: number) => Promise<boolean>;
@@ -304,7 +305,7 @@ export function setupAutoUpdater(
       if (forkFeed === "github") {
         const url = await findForkDesktopFeed((input, init) => net.fetch(input, init));
         if (!url) return null;
-        autoUpdater.setFeedURL({ provider: "generic", url, channel: "latest" });
+        autoUpdater.setFeedURL({ provider: "custom", updateProvider: ForkDesktopProvider, url, channel: "latest" });
       }
       return autoUpdater.checkForUpdates();
     })().then((result) => {
@@ -410,7 +411,9 @@ export function setupAutoUpdater(
     installFlow = (async () => {
       let install = true;
       try {
-        const prep = await daemonGate.prepare({ interruptActiveTasks: false });
+        const prep = await daemonGate.prepare({
+          interruptActiveTasks: false, ...(forkFeed === "github" ? { requireIdleStop: true } : {}),
+        });
         if (prep.kind === "busy") {
           if (forkFeed) throw new Error("The local daemon is busy");
           install = manual && await daemonGate.confirmInstallWhileBusy(prep.activeTasks);

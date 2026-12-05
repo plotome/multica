@@ -1,6 +1,43 @@
+import { GenericProvider } from "electron-updater/out/providers/GenericProvider";
+
 const repository = "plotome/multica";
 const releasesAPI = `https://api.github.com/repos/${repository}/releases`;
 const tagPattern = /^desktop-v((?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8}))$/;
+const releaseDownload = `https://github.com/${repository}/releases/download/`;
+
+export class ForkDesktopProvider extends GenericProvider {
+  private readonly version: string;
+
+  constructor(options: object, updater: ConstructorParameters<typeof GenericProvider>[1],
+    runtime: ConstructorParameters<typeof GenericProvider>[2]) {
+    const url = "url" in options && typeof options.url === "string" ? options.url : "";
+    const version = url.startsWith(releaseDownload) && url.endsWith("/")
+      ? tagPattern.exec(url.slice(releaseDownload.length, -1))?.[1]
+      : undefined;
+    if (!version) throw new Error("Invalid Fork desktop feed");
+    super({ provider: "generic", url, channel: "latest" }, updater, runtime);
+    this.version = version;
+  }
+
+  override async getLatestVersion() {
+    const metadata = await super.getLatestVersion();
+    validateForkDesktopMetadata(this.version, metadata);
+    return metadata;
+  }
+}
+
+export function validateForkDesktopMetadata(
+  version: string, metadata: Pick<Awaited<ReturnType<GenericProvider["getLatestVersion"]>>,
+    "version" | "path" | "files" | "sha512">,
+): void {
+  const zip = `multica-desktop-${version}-mac-arm64.zip`;
+  const file = metadata.files?.[0];
+  if (metadata.version !== version || metadata.path !== zip || metadata.files?.length !== 1 ||
+      file?.url !== zip || typeof file.size !== "number" || !Number.isSafeInteger(file.size) || file.size <= 0 ||
+      !/^[A-Za-z0-9+/]{86}==$/.test(file.sha512) || metadata.sha512 !== file.sha512) {
+    throw new Error("Fork desktop update metadata does not match the pinned release asset");
+  }
+}
 
 type GitHubRelease = {
   tag_name: string;
@@ -36,5 +73,5 @@ export async function findForkDesktopFeed(fetchReleasePage: (url: string, init: 
     }
     if (!response.headers.get("link")?.includes('rel="next"')) break;
   }
-  return newest ? `https://github.com/${repository}/releases/download/${newest}/` : null;
+  return newest ? `${releaseDownload}${newest}/` : null;
 }

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { verifyFixedSignature } from "./sign-fork-desktop.mjs";
 
 export function verifyMacRelease(context, execute = execFileSync) {
   if (context.electronPlatformName !== "darwin") return;
@@ -11,6 +12,10 @@ export function verifyMacRelease(context, execute = execFileSync) {
   // afterSign runs after built-in notarization, before ZIP/DMG creation and
   // publication. Checking in the skill after upload would race CI promotion.
   const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+  if (forkRelease && process.env.MULTICA_FORK_DESKTOP_KEYCHAIN) {
+    verifyFixedSignature(app);
+    return;
+  }
   const options = { stdio: "inherit", timeout: 60_000 };
   execute("spctl", ["--assess", "--type", "execute", "--verbose", app], options);
   execute("xcrun", ["stapler", "validate", app], options);

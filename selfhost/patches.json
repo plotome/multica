@@ -417,11 +417,12 @@
       "issue": "MYA-2554 (#74)",
       "kind": "environment",
       "reason": "Air needs signed desktop updates from the fork release channel.",
-      "merge_notes": "Verify packaged assets and preserve fork release discovery.",
+      "merge_notes": "Verify packaged assets and preserve fork release discovery, the Mini-held signing identity and certificate-pinned designated requirement.",
       "introduced_by": "5a4fe86e81baadb59ec456772ff3461e90918167",
       "required_files": [
         "apps/desktop/src/main/fork-desktop-release.ts",
-        "apps/desktop/scripts/verify-fork-desktop-assets.mjs"
+        "apps/desktop/scripts/verify-fork-desktop-assets.mjs",
+        "apps/desktop/scripts/sign-fork-desktop.mjs"
       ],
       "required_tests": []
     },

@@ -277,3 +277,52 @@ func TestTaskElicitationDirectChatGrantBindsToSession(t *testing.T) {
 	}
 
 }
+
+// A pending chat approval stays listed for the session after newer runs, so the
+// owner can still answer it from the chat; strangers never see it.
+func TestChatSessionElicitationsListAcrossRuns(t *testing.T) {
+	t.Setenv("COMPUTER_USE_APPROVAL_TTL", "1h")
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	runtimeID := dbfx.Runtime(t, "elicitation-chat-list", testutil.Cols{"provider": "codex"})
+	agentID := dbfx.Agent(t, "Elicitation chat list", runtimeID)
+	session := dbfx.ChatSession(t, agentID)
+	original := dbfx.Task(t, agentID, testutil.Cols{"status": "running", "started_at": testutil.Raw("now()"), "runtime_id": runtimeID, "chat_session_id": session})
+	dbfx.Cleanup(t, `DELETE FROM task_elicitation WHERE task_id=$1`, original)
+	var created taskElicitationResponse
+	req := withURLParam(newOwnerDaemonRequest("POST", "/", map[string]any{"id": uuid.NewString(), "request": json.RawMessage(handlerApproval)}), "taskId", original)
+	testutil.Call(t, testHandler.CreateTaskElicitation, req).Want(201).JSON(&created)
+	if w := completeTaskViaHandler(t, original, "done"); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	dbfx.Task(t, agentID, testutil.Cols{"status": "completed", "runtime_id": runtimeID, "chat_session_id": session})
+
+	list := func(userID string, want int) []taskElicitationResponse {
+		t.Helper()
+		r := withURLParam(newRequest("GET", "/", nil), "sessionId", session)
+		r = r.WithContext(middleware.SetMemberContext(r.Context(), testWorkspaceID, db.Member{}))
+		if userID != "" {
+			r.Header.Set("X-User-ID", userID)
+		}
+		var out []taskElicitationResponse
+		w := testutil.Call(t, testHandler.ListChatSessionElicitations, r).Want(want)
+		if want == 200 {
+			w.JSON(&out)
+		}
+		return out
+	}
+	got := list("", 200)
+	if len(got) != 1 || got[0].ID != created.ID || got[0].TaskID != original {
+		t.Fatalf("pending chat approval not listed for the session: %+v", got)
+	}
+	list(uuid.NewString(), 403)
+	machine := withURLParam(newRequest("GET", "/", nil), "sessionId", session)
+	machine.Header.Set("X-Actor-Source", "task_token")
+	testutil.Call(t, testHandler.ListChatSessionElicitations, machine).Want(403)
+
+	testutil.Call(t, testHandler.RespondTaskElicitation, approvalHumanRequest(original, created.ID, "decline")).Want(200)
+	if got := list("", 200); len(got) != 0 {
+		t.Fatalf("answered approval still listed: %+v", got)
+	}
+}

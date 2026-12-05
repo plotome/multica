@@ -3599,6 +3599,11 @@ export class ApiClient {
     return parseWithFallback(raw, taskElicitationListSchema, [], { endpoint: "GET /api/tasks/:id/elicitations" });
   }
 
+  async listChatSessionElicitations(sessionId: string): Promise<TaskElicitation[]> {
+    const raw = await this.fetch<unknown>(`/api/chat/sessions/${sessionId}/elicitations`);
+    return parseWithFallback(raw, taskElicitationListSchema, [], { endpoint: "GET /api/chat/sessions/:id/elicitations" });
+  }
+
   async respondTaskElicitation(taskId: string, id: string, choice: ElicitationChoice): Promise<void> {
     await this.fetch(`/api/tasks/${taskId}/elicitations/${id}/respond`, { method: "POST", body: JSON.stringify({ choice }) });
   }

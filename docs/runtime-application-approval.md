@@ -17,8 +17,10 @@ request IDs, app, original request and expiry. This is separate from the MCP
 cancellation reply: MCP elicitation only accepts its protocol-defined response
 shapes. In an issue run the agent uses the existing owner decision card and wait
 ledger, then ends its turn. A direct chat has no issue: the agent asks the owner
-in the chat, the chat shows the same approval panel under its newest finished
-run, and the owner's next message starts the run that consumes the grant.
+in the chat; the chat page and the floating chat list every pending request of
+the session (`GET /api/chat/sessions/{id}/elicitations`, creator and device
+owner only), re-read whenever a newer reply lands, and the owner's next message
+starts the run that consumes the grant.
 A run with neither an issue nor a chat session is rejected with 409. It
 must not poll, retry the tool or substitute another app. Expired and denied
 records produce `computer_use_approval_expired` / `computer_use_approval_denied`.

@@ -20,6 +20,7 @@ type taskElicitationResponse struct {
 	Approval  *protocol.ApplicationApprovalRequired `json:"approval,omitempty"`
 	ExpiresAt *time.Time                            `json:"expires_at,omitempty"`
 	IssueID   string                                `json:"issue_id,omitempty"`
+	TaskID    string                                `json:"task_id,omitempty"`
 }
 
 func elicitationResponse(e db.TaskElicitation) taskElicitationResponse {
@@ -286,4 +287,35 @@ func (h *Handler) RespondTaskElicitation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// ListChatSessionElicitations lists a direct chat's pending application
+// approvals across all of its runs, so a request stays answerable after the
+// owner sends another message. Only the chat's creator sees the session, and
+// only requests from runtimes that user owns are returned.
+func (h *Handler) ListChatSessionElicitations(w http.ResponseWriter, r *http.Request) {
+	if isMachineCredentialActor(r) {
+		writeError(w, 403, "application approvals require the human device owner")
+		return
+	}
+	userID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	session, ok := h.gatePublicChatSessionForUser(w, r, userID, ctxWorkspaceID(r.Context()), chi.URLParam(r, "sessionId"))
+	if !ok {
+		return
+	}
+	rows, err := h.Queries.ListChatSessionElicitations(r.Context(), db.ListChatSessionElicitationsParams{ChatSessionID: session.ID, WorkspaceID: session.WorkspaceID, OwnerID: parseUUID(userID)})
+	if err != nil {
+		writeError(w, 500, "failed to list approvals")
+		return
+	}
+	out := make([]taskElicitationResponse, 0, len(rows))
+	for _, e := range rows {
+		item := elicitationResponse(e)
+		item.TaskID = uuidToString(e.TaskID)
+		out = append(out, item)
+	}
+	writeJSON(w, 200, out)
 }

@@ -137,6 +137,11 @@ vi.mock("../common/app-requests", () => ({
 vi.mock("../common/app-requests", () => ({
   ChatAppRequests: () => null,
 }));
+vi.mock("../common/task-transcript/task-approval-panel", () => ({
+  ChatApprovalPanel: ({ sessionId }: { sessionId: string | null }) => (
+    <div data-testid="chat-approval" data-session={sessionId ?? ""} />
+  ),
+}));
 vi.mock("./components/archived-agent-banner", () => ({
   ArchivedAgentBanner: () => null,
 }));
@@ -334,6 +339,15 @@ beforeEach(() => {
   mockArchiveOutcome.current = { moved: false };
   mockHasMessages.current = false;
   mockCurrentSession.current = null;
+});
+
+// MYA-2806: the full chat page, not only the floating window, must show a
+// direct chat's pending application approvals.
+describe("ChatPage application approvals", () => {
+  it("renders the approval panel for the active session", () => {
+    renderPage("session=session-1");
+    expect(screen.getByTestId("chat-approval")).toHaveAttribute("data-session", "session-1");
+  });
 });
 
 describe("ChatPage URL synchronization", () => {

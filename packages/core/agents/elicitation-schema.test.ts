@@ -8,6 +8,10 @@ it("accepts a browser-origin approval without an app target", () => {
   const origin = { ...approval, request: { ...approval.request, _meta: { connector_id: "browser-use", tool_name: "access_browser_origin", origin: "https://multica.ploto.cc" } } };
   expect(taskElicitationListSchema.parse([origin])[0]?.request._meta.origin).toBe("https://multica.ploto.cc");
 });
+it("keeps the originating run of a chat-session approval", () => {
+  const id = "017fa8d2-51b5-4337-a440-1d024349c106";
+  expect(taskElicitationListSchema.parse([{ ...approval, task_id: id }])[0]?.task_id).toBe(id);
+});
 describe("approval API compatibility", () => {
   it("defaults unoffered persistence to no persistent choices", () => {
     expect(taskElicitationListSchema.parse([approval])[0]?.request._meta.persist).toEqual([]);

@@ -37,8 +37,8 @@ vi.mock("./chat-message-list", () => ({
 }));
 
 vi.mock("../../common/task-transcript/task-approval-panel", () => ({
-  TaskApprovalPanel: ({ taskId, active, poll }: { taskId: string; active: boolean; poll?: boolean }) => (
-    <div data-testid="approval" data-task={taskId} data-active={active} data-poll={String(poll)} />
+  ChatApprovalPanel: ({ sessionId, latestTaskId }: { sessionId: string | null; latestTaskId: string | null }) => (
+    <div data-testid="approval" data-session={sessionId ?? ""} data-task={latestTaskId ?? ""} />
   ),
 }));
 
@@ -187,10 +187,10 @@ describe("floating chat message lifetime", () => {
   });
 });
 
-// MYA-2806: a direct chat has no issue, so its deferred application approval
-// is answered in the chat itself, for the newest finished run only.
+// MYA-2806: a direct chat has no issue, so its deferred application approvals
+// are answered in the chat itself, re-read whenever a newer reply lands.
 describe("direct chat application approval", () => {
-  it("reads approvals of the newest assistant run once, without polling", () => {
+  it("lists the session's approvals keyed by the newest assistant run", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(chatKeys.messagesPage("session-1"), pages([
       { ...message("old reply"), role: "assistant", task_id: "task-1" },
@@ -207,12 +207,7 @@ describe("direct chat application approval", () => {
       </QueryClientProvider>,
     );
     const panel = screen.getByTestId("approval");
+    expect(panel).toHaveAttribute("data-session", "session-1");
     expect(panel).toHaveAttribute("data-task", "task-2");
-    expect(panel).toHaveAttribute("data-poll", "false");
-  });
-
-  it("renders no approval reader before any assistant run", () => {
-    renderWindow(true);
-    expect(screen.queryByTestId("approval")).toBeNull();
   });
 });

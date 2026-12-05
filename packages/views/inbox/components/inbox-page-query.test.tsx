@@ -418,3 +418,4 @@ it("lets the open notification go once its issue is deleted, rather than keep it
   await waitFor(() => expect(screen.queryByTestId("detail")).not.toBeInTheDocument());
   expect(replace).toHaveBeenLastCalledWith("/acme/inbox");
 });
+

@@ -1,13 +1,14 @@
 # Fork update transaction core
 
-The `fork-update` CLI currently verifies signed candidates, prepares an
-unapproved local operation receipt, and inspects it. It does **not** install,
-publish, enable a feed, or replace the packaged Desktop manual-update guard.
-The install API is exercised with isolated disk fixtures, not live hosts.
+The coordinated Fork update path includes a signed catalog publisher, an
+authenticated rollout ledger, a host-local worker that delegates to release
+adapters, and Desktop approval and status UI. See the
+[coordinated update deployment contract](../selfhost/docs/coordinated-updates.md)
+for supervisor bootstrap and recovery requirements.
 
 ## Trust contract
 
-A locally pinned Ed25519 public key, exact channel and HTTPS artifact origin
+A locally pinned Ed25519 public key, exact channel and artifact origin
 are required. A feed cannot supply its own trust root. The envelope contains
 base64 `payload` and `signature`; the signature covers the decoded payload bytes.
 Payload schema 1 carries a monotonically increasing `sequence` and the complete
@@ -22,18 +23,26 @@ Signed sequence ordering does not itself prove source ancestry. The publisher
 must retain the existing selfhost integration and merged-source gates.
 
 `VerifyArtifact` validates already-opened bytes. `DownloadArtifact` enforces the
-pinned HTTPS origin, refuses redirects and exposes only verified cache entries.
+pinned origin, refuses redirects and exposes only verified cache entries.
+Remote origins require HTTPS. An explicitly pinned loopback HTTP origin is
+supported for local selfhost deployments.
 Release adapters must also verify before extraction and reuse existing archive,
-codesign and provenance checks.
-No signing key or private deployment information belongs in this repository.
+codesign and provenance checks. Signing keys stay outside the repository.
 
 ## Local commands
 
-Run `multica fork-update <verify|plan|status> --help` for flags. `verify` and
-`plan` require an explicit catalog file, pinned public key file, channel and
-origin. `plan` additionally requires the installed inventory and a new receipt
-path. `status` reads that receipt and includes a computed `complete` boolean.
-There is deliberately no CLI install command at this stage.
+Run `multica fork-update --help` for available commands.
+
+- `verify` and `plan` require an explicit catalog file, pinned public key file,
+  channel and origin. `plan` also takes the installed inventory and writes an
+  unapproved receipt. `status` reads that receipt and reports whether all
+  targets are complete.
+- `keygen` creates a local channel key pair. `publish` signs a complete
+  candidate inventory and requires a clean checkout and full selfhost gate
+  evidence for that exact source. The normal channel requires source merged
+  into `origin/main`. Unmerged packages are restricted to `selfhost-test`.
+- `worker` reconciles one tick under an explicit host policy. The external
+  supervisor invokes it to prepare artifacts and reconcile approved operations.
 
 ## Durable lifecycle boundary
 
@@ -63,30 +72,9 @@ empty inventories, partial success and rolled-back targets cannot be complete.
 - Run under a durable process supervisor outside the daemon/app it replaces.
   Never clear task environment variables to bypass managed-task protection.
 
-## Integration checkpoint
+## Coordinated rollout
 
-The proposed UI extends Desktop Settings → Updates with one candidate action
-and per-component results. Existing checks/preparation and native update entry
-points should be reused. The short-lived runtime CLI update store is unsuitable
-as the durable cross-host approval ledger: it expires pending requests after
-120 seconds and retains requests for only five minutes.
-
-The second checkpoint below adds the native authenticated PostgreSQL ledger,
-consumer library, artifact downloader and renderer settings panel. Still required
-before end-to-end acceptance: a supervised host-local consumer, automatic private
-catalog publication/checking, concrete release-tool adapters, preload/main
-lifecycle wiring, source/publisher gates, and real consumer verification. These are
-implementation work, not tasks for an operator to execute by hand.
-
-The packaged manual guard and its accepted manifest capability remain in effect
-until those integrations pass. At that cutover, replace the guard, manual-mode
-copy and `manual-desktop-maintenance` acceptance together with trusted-channel
-and coordinated-upgrade tests. Removing only the guard or manifest entry is not
-a valid migration. No current operation receipt claims a deployed upgrade.
-
-## Implemented second checkpoint (not an installable candidate)
-
-`Artifact.component_versions` now enumerates every expected component of an
+`Artifact.component_versions` enumerates every expected component of an
 update unit. An observation must include a timestamp, nonempty actual version
 and the expected full source revision for every running component. Desktop
 contains Desktop/CLI/daemon; server-web contains server/web; cli-daemon contains
@@ -107,10 +95,10 @@ redirects and only exposes an atomic cache entry after length and digest checks.
 Preparation never approves installation. The install boundary revalidates a
 prepared cache. A control outage does not interrupt a previously started local
 operation, including worker restart; cached approval cannot begin a new offline
-installation. Results remain in the journal for later delivery. This is a library
-integration, not an installed service: no production driver or supervisor exists
-yet. Its network and PostgreSQL tests use fixture authentication and disk
-installations, not production package switches.
+installation. Results remain in the journal for later delivery. The worker
+delegates installation and verification to a pinned release adapter. If an
+installation fails after switching packages, the worker can recover a verified,
+compatible baseline locally even while the approval API is unavailable.
 
 Failed operations retain `operation`, `failure_stage`, and `resume_phase`.
 Retry restores that checkpoint and increments the attempt; it never turns a
@@ -131,19 +119,22 @@ gate, verify its exact managed service PID, and keep the lease until all host
 units have passed runtime verification. The simpler `stop --when-idle` API alone
 does not protect a host whose launchd job has KeepAlive enabled.
 
-Desktop's existing manual-mode settings tab now mounts the coordinated update
-panel through the native authenticated API client and TanStack Query. It shows
-actual observations separately from target component versions, target-specific
-retry/rollback, failure stages and logs. This does not enable packaged app
-installation. Automatic notifications/polling, main/preload lifecycle handoff,
-private catalog publishing, real release adapters and an external supervised
-consumer are still required. The existing manual-update guard remains until
-those integrations and their replacement acceptance checks pass together.
+## Desktop delivery and acceptance
 
-One deployment choice remains open: when the Mini backend is itself the
-approval API, an unsuccessful backend switch also removes the remote retry UI.
-The final adapter must either restore a proven, schema-compatible backend
-baseline locally before reporting failure, or preserve a separately supervised
-control endpoint. A database-wide restore is not an automatic fallback; it
-requires the repository's explicit production-data authorization. No production
-controller/proxy, daemon or app was switched by this checkpoint.
+Packaged Desktop builds with a configured coordinated update policy expose
+discovery, owner approval and per-target status in Settings → Updates. The
+renderer, preload and main process connect that UI to the authenticated control
+API and the host-local worker. Status reports observed component versions,
+failure stages, and available retry and rollback actions.
+
+The macOS arm64 Fork Release updater is a separate Desktop delivery path. Builds
+configured for that channel discover updates from Fork GitHub Releases and gate
+installation on atomic idle shutdown of the local daemon. Other packaged builds
+keep manual maintenance available when no coordinated updater is configured.
+
+The coordinated path has passed isolated checks for authenticated backend
+restart and baseline recovery. The separate Fork Release path has completed
+an in-app update and restart on an installed macOS arm64 Desktop. Full
+coordinated acceptance still requires an end-to-end rollout with independently
+supervised workers on the target hosts and verification of the running server,
+web, CLI, daemon and Desktop components.

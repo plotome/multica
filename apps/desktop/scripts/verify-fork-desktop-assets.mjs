@@ -76,7 +76,9 @@ try {
   requireMatch(cli.build_commit === commit && cli.os === "darwin" && cli.arch === "arm64", "Bundled CLI differs");
   requireMatch(!fixed || cli.version.replace(/^v/, "") === version, "Fixed Desktop and bundled CLI versions differ");
   const requirement = spawnSync("codesign", ["-d", "-r-", app], { encoding: "utf8" });
-  requireMatch(requirement.status === 0 && requirement.stderr.includes("designated => "), "Missing designated requirement");
+  const designated = `${requirement.stdout}\n${requirement.stderr}`
+    .match(/^(?:# )?designated => (.+)$/m)?.[1];
+  requireMatch(requirement.status === 0 && designated, "Missing designated requirement");
   const assets = {};
   for (const name of [zipName, metadataName]) {
     const path = join(dist, name);
@@ -84,7 +86,7 @@ try {
   }
   await writeFile(join(dist, "desktop-release-receipt.json"), JSON.stringify({
     commit, version, ...(fixed ? { signature } : { team }), cli,
-    requirement: requirement.stderr.split("designated => ")[1].trim(), assets,
+    requirement: designated, assets,
   }, null, 2) + "\n");
 } finally {
   await rm(staging, { recursive: true, force: true });

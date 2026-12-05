@@ -16,6 +16,8 @@ const ctx = vi.hoisted(() => ({
     updateInfo: { version: "0.3.18" },
     isUpdateAvailable: false,
   })),
+  setFeedURL: vi.fn(),
+  fetch: vi.fn(),
   downloadUpdate: vi.fn(),
   quitAndInstall: vi.fn(),
   getVersion: vi.fn(() => "0.3.17"),
@@ -43,6 +45,7 @@ vi.mock("electron-updater", () => {
       return autoUpdater;
     }),
     checkForUpdates: ctx.checkForUpdates,
+    setFeedURL: ctx.setFeedURL,
     downloadUpdate: ctx.downloadUpdate,
     quitAndInstall: ctx.quitAndInstall,
   };
@@ -53,6 +56,7 @@ vi.mock("electron", () => ({
   app: {
     get isPackaged() { return ctx.isPackaged; },
     getVersion: ctx.getVersion,
+    getAppPath: () => ctx.userDataPath,
     getPath: vi.fn(() => ctx.userDataPath),
     on: vi.fn((event: string, handler: Handler) => {
       const handlers = ctx.appHandlers.get(event) ?? [];
@@ -65,6 +69,7 @@ vi.mock("electron", () => ({
   ipcMain: {
     handle: ctx.ipcHandle,
   },
+  net: { fetch: ctx.fetch },
 }));
 
 import { autoUpdater } from "electron-updater";
@@ -237,6 +242,38 @@ describe("setupAutoUpdater", () => {
 
     await vi.advanceTimersByTimeAsync(5_000);
     expect(ctx.checkForUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it("pins the packaged Fork feed and requires atomic idle shutdown before installation", async () => {
+    ctx.isPackaged = true;
+    vi.stubGlobal("process", { ...process, arch: "arm64" });
+    writeFileSync(join(ctx.userDataPath, "package.json"), JSON.stringify({ forkNativeUpdate: "github" }));
+    ctx.fetch.mockResolvedValueOnce(Response.json([{
+      tag_name: "desktop-v0.14.2", draft: false, prerelease: true,
+      assets: ["latest-mac.yml", "multica-desktop-0.14.2-mac-arm64.zip"]
+        .map(name => ({ name, state: "uploaded" })),
+    }]));
+    const daemonGate = {
+      prepare: vi.fn(async () => ({ kind: "busy", activeTasks: 1 } as const)),
+      resumeAfterAbortedInstall: vi.fn(),
+      confirmInstallWhileBusy: vi.fn(),
+    };
+    try {
+      setupAutoUpdater(() => [], { platform: "darwin", daemonGate });
+      await invokeIpc("updater:check");
+      expect(ctx.setFeedURL).toHaveBeenCalledWith(expect.objectContaining({
+        provider: "custom", url: "https://github.com/plotome/multica/releases/download/desktop-v0.14.2/",
+      }));
+      expect(autoUpdater.allowDowngrade).toBe(false);
+      expect(autoUpdater.autoInstallOnAppQuit).toBe(false);
+      emitUpdater("update-downloaded", { version: "0.14.2" });
+      await expect(invokeIpc("updater:install")).rejects.toThrow("local daemon is busy");
+      expect(daemonGate.prepare).toHaveBeenCalledWith({ interruptActiveTasks: false, requireIdleStop: true });
+      expect(daemonGate.resumeAfterAbortedInstall).toHaveBeenCalledOnce();
+      expect(ctx.quitAndInstall).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("skips startup and periodic checks when automatic updates are disabled", async () => {

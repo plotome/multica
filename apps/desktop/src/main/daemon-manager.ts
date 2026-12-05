@@ -1092,7 +1092,7 @@ async function lifecycleBlockedByForeignDaemon(): Promise<boolean> {
 }
 
 async function stopDaemon(
-  options: { force?: boolean; signal?: AbortSignal } = {},
+  options: { force?: boolean; signal?: AbortSignal; idleTarget?: { profile: string; commit: string } } = {},
 ): Promise<{ success: boolean; error?: string }> {
   const { signal } = options;
   if (signal?.aborted) return { success: true };
@@ -1110,6 +1110,9 @@ async function stopDaemon(
 
   const active = await ensureActiveProfile();
   if (!active) return { success: true };
+  if (options.idleTarget && active.name !== options.idleTarget.profile) {
+    return { success: false, error: "The active profile changed before idle shutdown" };
+  }
   // A queued update stop can expire while resolving the CLI/profile/preflight.
   if (signal?.aborted) return { success: true };
   currentState = "stopping";
@@ -1119,6 +1122,7 @@ async function stopDaemon(
   sendStatus({ state: "stopping" });
 
   const args = ["daemon", "stop", ...(options.force ? ["--force"] : []), ...profileArgs(active.name)];
+  if (options.idleTarget) args.push("--when-idle", "--expected-commit", options.idleTarget.commit);
 
   return new Promise((resolve) => {
     // The CLI's forced stop includes the existing 40s shutdown budget.
@@ -1422,15 +1426,21 @@ function stopLogTail(): void {
 
 export function prepareDaemonForUpdateInstall(options: {
   interruptActiveTasks: boolean;
+  requireIdleStop?: boolean;
 }): Promise<DaemonInstallPrep> {
   desiredRunningBeforeUpdateStop ??= desiredDaemonRunning;
   setDesiredDaemonRunning(false);
   stopPolling();
+  let target: { profile: string; commit: string } | undefined;
   return prepareDaemonForInstall({
     probe: async () => {
       const active = await ensureActiveProfile();
       if (!active) return null;
       const health = await fetchProfileHealth(active);
+      if (options.requireIdleStop && health?.profile === active.name &&
+          health.cli_commit && /^[a-f0-9]{40}$/.test(health.cli_commit)) {
+        target ??= { profile: active.name, commit: health.cli_commit };
+      }
       return {
         alive: daemonStatusAlive(health?.status),
         pid: health?.pid,
@@ -1439,7 +1449,8 @@ export function prepareDaemonForUpdateInstall(options: {
       };
     },
     stop: async (signal) => {
-      const result = await lifecycleOperations.runForeground(() => stopDaemon({ signal }));
+      if (options.requireIdleStop && !target) throw new Error("Missing daemon identity for idle shutdown");
+      const result = await lifecycleOperations.runForeground(() => stopDaemon({ signal, idleTarget: target }));
       if (!result.success) throw new Error(result.error ?? "daemon stop failed");
     },
     processExists: daemonProcessExists,

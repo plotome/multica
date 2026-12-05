@@ -19,7 +19,7 @@ export function verifyFixedSignature(app) {
       !/^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*\bruntime\b/m.test(info)) {
     throw new Error("Fork Desktop must use its pinned designated requirement and hardened runtime");
   }
-  const entitlements = execFileSync(codesign, ["-d", "--entitlements", "-", app], {
+  const entitlements = execFileSync(codesign, ["-d", "--entitlements", ":-", app], {
     ...options, stdio: ["ignore", "pipe", "ignore"],
   });
   if (!/<key>com\.apple\.security\.cs\.disable-library-validation<\/key>\s*<true\s*\/>/.test(entitlements)) {

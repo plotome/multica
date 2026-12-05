@@ -71,6 +71,7 @@ const INSTALL_QUIT_WATCHDOG_MS = 10_000;
 export interface UpdaterDaemonGate {
   prepare: (options: {
     interruptActiveTasks: boolean;
+    requireIdleStop?: boolean;
   }) => Promise<DaemonInstallPrep>;
   resumeAfterAbortedInstall: () => void;
   confirmInstallWhileBusy: (activeTasks: number) => Promise<boolean>;
@@ -410,7 +411,9 @@ export function setupAutoUpdater(
     installFlow = (async () => {
       let install = true;
       try {
-        const prep = await daemonGate.prepare({ interruptActiveTasks: false });
+        const prep = await daemonGate.prepare({
+          interruptActiveTasks: false, ...(forkFeed === "github" ? { requireIdleStop: true } : {}),
+        });
         if (prep.kind === "busy") {
           if (forkFeed) throw new Error("The local daemon is busy");
           install = manual && await daemonGate.confirmInstallWhileBusy(prep.activeTasks);

@@ -453,7 +453,9 @@ function main() {
   }
 
   const disableMacNotarize = !process.env.APPLE_TEAM_ID;
-  if (disableMacNotarize) {
+  if (fixedKeychain) {
+    console.log("[package] signing with the pinned local Fork identity without notarization");
+  } else if (disableMacNotarize) {
     console.warn(
       "[package] APPLE_TEAM_ID not set — skipping notarization (local dev build). " +
         "Set APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID for a release build.",

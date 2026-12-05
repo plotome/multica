@@ -278,6 +278,15 @@ jobs:
           } | security -i > /dev/null
           rm -f "$dir/identity.p12"
           chmod 600 "$keychain"
+          # codesign resolves --keychain identities through the user search list.
+          existing=()
+          while IFS= read -r item; do existing+=("$item"); done < <(security list-keychains -d user | sed 's/^ *"//; s/"$//')
+          security list-keychains -d user -s "$keychain" "${existing[@]}"
+          # The self-signed leaf is untrusted, so only the unfiltered listing shows it.
+          if ! security find-identity -p codesigning "$keychain" | grep -q 9F026094B83C25E9F2374BCC8A90EEA3EEC4741B; then
+            echo "::error::The imported identity does not match the pinned signing certificate"
+            exit 1
+          fi
           echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
       - name: Build, sign and verify the arm64 ZIP
         env:

@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { verifyFixedSignature } from "./sign-fork-desktop.mjs";
 
 const require = createRequire(import.meta.url);
 const { load } = createRequire(require.resolve("electron-updater"))("js-yaml");
@@ -20,10 +21,11 @@ async function digest(path, algorithm, encoding) {
 }
 
 const [directory, version, commit, team] = process.argv.slice(2);
+const fixed = team === "fixed";
 requireMatch(
   directory && /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/.test(version) &&
-  /^[a-f0-9]{40}$/.test(commit) && /^[A-Z0-9]{10}$/.test(team),
-  "Expected output directory, Desktop version, full source commit and Apple team ID",
+  /^[a-f0-9]{40}$/.test(commit) && (fixed || /^[A-Z0-9]{10}$/.test(team)),
+  "Expected output directory, Desktop version, full source commit and a signing policy",
 );
 const dist = resolve(directory);
 const metadataName = "latest-mac.yml";
@@ -47,13 +49,16 @@ try {
   run("/usr/bin/ditto", "-x", "-k", zip, staging);
   const app = join(staging, "Multica.app");
   run("codesign", "--verify", "--deep", "--strict", app);
-  run("spctl", "--assess", "--type", "execute", app);
-  run("xcrun", "stapler", "validate", app);
+  const signature = fixed ? verifyFixedSignature(app) : null;
+  if (!fixed) {
+    run("spctl", "--assess", "--type", "execute", app);
+    run("xcrun", "stapler", "validate", app);
+  }
   // codesign writes its display output to stderr.
   const details = spawnSync("codesign", ["-dv", "--verbose=4", app], { encoding: "utf8" });
-  requireMatch(details.status === 0 &&
+  requireMatch(fixed || (details.status === 0 &&
     details.stderr.split("\n").includes(`TeamIdentifier=${team}`) &&
-    details.stderr.includes("Authority=Developer ID Application:"),
+    details.stderr.includes("Authority=Developer ID Application:")),
   "ZIP App must use the configured Developer ID Application team");
   const asar = join(app, "Contents/Resources/app.asar");
   const release = JSON.parse(await readFile(join(app, "Contents/Resources/app.asar.unpacked/resources/desktop-release.json"), "utf8"));
@@ -69,6 +74,7 @@ try {
   );
   const cli = JSON.parse(run(join(app, "Contents/Resources/app.asar.unpacked/resources/bin/multica"), "version", "--output", "json"));
   requireMatch(cli.build_commit === commit && cli.os === "darwin" && cli.arch === "arm64", "Bundled CLI differs");
+  requireMatch(!fixed || cli.version.replace(/^v/, "") === version, "Fixed Desktop and bundled CLI versions differ");
   const requirement = spawnSync("codesign", ["-d", "-r-", app], { encoding: "utf8" });
   requireMatch(requirement.status === 0 && requirement.stderr.includes("designated => "), "Missing designated requirement");
   const assets = {};
@@ -77,7 +83,8 @@ try {
     assets[name] = { bytes: (await stat(path)).size, sha256: await digest(path, "sha256", "hex") };
   }
   await writeFile(join(dist, "desktop-release-receipt.json"), JSON.stringify({
-    commit, version, team, cli, requirement: requirement.stderr.split("designated => ")[1].trim(), assets,
+    commit, version, ...(fixed ? { signature } : { team }), cli,
+    requirement: requirement.stderr.split("designated => ")[1].trim(), assets,
   }, null, 2) + "\n");
 } finally {
   await rm(staging, { recursive: true, force: true });

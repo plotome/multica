@@ -102,7 +102,14 @@ async function exists(p) {
 }
 
 if (hasGo()) {
-  const version = deriveVersion() || "dev";
+  const releaseVersion = process.env.MULTICA_FORK_DESKTOP_KEYCHAIN &&
+    process.env.MULTICA_FORK_DESKTOP_VERSION;
+  if (releaseVersion && !/^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/.test(releaseVersion)) {
+    throw new Error("Invalid Fork desktop release version");
+  }
+  // The offline bridge installer requires matching Desktop and CLI versions.
+  // The CLI still reports the original full source commit independently.
+  const version = releaseVersion || deriveVersion() || "dev";
   const commit = git("rev-parse", "--short", "HEAD") || "unknown";
   const buildCommit = git("rev-parse", "HEAD") || "unknown";
   const date = new Date().toISOString().replace(/\.\d+Z$/, "Z");

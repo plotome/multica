@@ -379,9 +379,21 @@ function main() {
   const buildMatrix = resolveBuildMatrix(parsed);
   const forkVersion = process.env.MULTICA_FORK_DESKTOP_VERSION;
   const releaseArgs = forkDesktopReleaseArgs(parsed, forkVersion);
+  const fixedKeychain = process.env.MULTICA_FORK_DESKTOP_KEYCHAIN;
+  if (fixedKeychain && (!forkVersion || process.platform !== "darwin" || process.env.APPLE_TEAM_ID)) {
+    throw new Error("The local Fork signing keychain requires a dedicated macOS release build");
+  }
   if (forkVersion && (buildMatrix.length !== 1 || buildMatrix[0].platform !== "mac" ||
-      buildMatrix[0].arch !== "arm64" || !process.env.APPLE_TEAM_ID)) {
-    throw new Error("A Fork desktop release requires an arm64 Mac build and notarization identity");
+      buildMatrix[0].arch !== "arm64" || (!fixedKeychain && !process.env.APPLE_TEAM_ID))) {
+    throw new Error("A Fork desktop release requires arm64 and an explicit signing policy");
+  }
+  if (forkVersion && execFileSync("git", ["status", "--porcelain"], {
+    cwd: desktopRoot, encoding: "utf8",
+  }).trim()) {
+    throw new Error("A Fork desktop release requires a clean source tree");
+  }
+  if (fixedKeychain) {
+    releaseArgs.push("-c.mac.sign=./scripts/sign-fork-desktop.mjs");
   }
 
   console.log(
@@ -523,6 +535,12 @@ function main() {
     if (result.status !== 0) {
       process.exit(result.status ?? 1);
     }
+  }
+  if (fixedKeychain) {
+    execFileSync("node", [
+      resolve(here, "verify-fork-desktop-assets.mjs"), distDir, forkVersion,
+      git(["rev-parse", "HEAD"], desktopRoot), "fixed",
+    ], { stdio: "inherit", cwd: desktopRoot });
   }
 }
 

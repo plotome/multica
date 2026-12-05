@@ -1,4 +1,4 @@
-import { findForkDesktopFeed } from "./fork-desktop-release";
+import { findForkDesktopFeed, ForkDesktopProvider } from "./fork-desktop-release";
 import {setupCoordinatedUpdater} from "./coordinated-updater";
 import { autoUpdater, type UpdateDownloadedEvent } from "electron-updater";
 import { app, type BrowserWindow, type MessageBoxOptions, ipcMain, net } from "electron";
@@ -304,7 +304,7 @@ export function setupAutoUpdater(
       if (forkFeed === "github") {
         const url = await findForkDesktopFeed((input, init) => net.fetch(input, init));
         if (!url) return null;
-        autoUpdater.setFeedURL({ provider: "generic", url, channel: "latest" });
+        autoUpdater.setFeedURL({ provider: "custom", updateProvider: ForkDesktopProvider, url, channel: "latest" });
       }
       return autoUpdater.checkForUpdates();
     })().then((result) => {

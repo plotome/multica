@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
-import { findForkDesktopFeed } from "./fork-desktop-release";
+import { findForkDesktopFeed, validateForkDesktopMetadata } from "./fork-desktop-release";
 
 function desktop(version: string) {
   return {
@@ -36,4 +36,15 @@ it("returns no feed for the current CLI-only catalog and reports network errors"
   expect(await findForkDesktopFeed(async () => Response.json([cli]))).toBeNull();
   await expect(findForkDesktopFeed(async () => new Response(null, { status: 403 })))
     .rejects.toThrow("403");
+});
+
+it("binds the manifest version, architecture, path and checksum to the selected tag", () => {
+  const sha512 = "A".repeat(86) + "==";
+  const zip = "multica-desktop-0.14.2-mac-arm64.zip";
+  const metadata = { version: "0.14.2", path: zip, sha512, files: [{ url: zip, size: 123, sha512 }] };
+  expect(() => validateForkDesktopMetadata("0.14.2", metadata)).not.toThrow();
+  expect(() => validateForkDesktopMetadata("0.14.1", metadata)).toThrow();
+  for (const url of [`https://other.example/${zip}`, `../${zip}`, zip.replace("arm64", "x64")]) {
+    expect(() => validateForkDesktopMetadata("0.14.2", { ...metadata, files: [{ ...metadata.files[0], url }] })).toThrow();
+  }
 });

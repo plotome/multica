@@ -27,8 +27,7 @@ pinned origin, refuses redirects and exposes only verified cache entries.
 Remote origins require HTTPS. An explicitly pinned loopback HTTP origin is
 supported for local selfhost deployments.
 Release adapters must also verify before extraction and reuse existing archive,
-codesign and provenance checks.
-No signing key or private deployment information belongs in this repository.
+codesign and provenance checks. Signing keys stay outside the repository.
 
 ## Local commands
 
@@ -75,7 +74,7 @@ empty inventories, partial success and rolled-back targets cannot be complete.
 
 ## Coordinated rollout
 
-`Artifact.component_versions` now enumerates every expected component of an
+`Artifact.component_versions` enumerates every expected component of an
 update unit. An observation must include a timestamp, nonempty actual version
 and the expected full source revision for every running component. Desktop
 contains Desktop/CLI/daemon; server-web contains server/web; cli-daemon contains
@@ -133,10 +132,9 @@ configured for that channel discover updates from Fork GitHub Releases and gate
 installation on atomic idle shutdown of the local daemon. Other packaged builds
 keep manual maintenance available when no coordinated updater is configured.
 
-The coordinated path has automated and isolated acceptance evidence, including
-authenticated backend restart and baseline recovery. The signed Desktop release
-path has separate package and signature rehearsal evidence. Full coordinated
-acceptance still requires the independently supervised workers on their target
-hosts and an end-to-end rollout that verifies the running server, web, CLI,
-daemon and Desktop components. Isolated checks and a successful Desktop-only
-update do not establish that all targets upgraded together.
+The coordinated path has passed isolated checks for authenticated backend
+restart and baseline recovery. The separate Fork Release path has completed
+an in-app update and restart on an installed macOS arm64 Desktop. Full
+coordinated acceptance still requires an end-to-end rollout with independently
+supervised workers on the target hosts and verification of the running server,
+web, CLI, daemon and Desktop components.

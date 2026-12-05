@@ -16,6 +16,8 @@ import { useRegenerateChatQuickActions } from "@multica/core/chat/mutations";
 import { useQuickActionsPendingTimeout } from "@multica/core/chat/use-quick-actions-pending-timeout";
 import { useQuickActionsFailureToast } from "./components/use-quick-actions-failure-toast";
 import { useQuery } from "@tanstack/react-query";
+import { ChatApprovalPanel } from "../common/task-transcript/task-approval-panel";
+import { latestAssistantTaskId } from "./lib/latest-assistant-task";
 import type { Agent, ChatSession } from "@multica/core/types";
 import { CollectionPageState } from "../layout/collection-page";
 import { CollapsedNavTrigger, PageHeader } from "../layout/page-header";
@@ -467,6 +469,8 @@ export function ChatPage() {
       <CollapsibleSlot slotKey="chat-status-banner" visible={statusBanner !== null}>
         {statusBanner}
       </CollapsibleSlot>
+
+      <ChatApprovalPanel sessionId={c.activeSessionId} latestTaskId={latestAssistantTaskId(c.messages)} />
 
       <div className="px-4">
         <ChatAppRequests sessionId={c.activeSessionId} />

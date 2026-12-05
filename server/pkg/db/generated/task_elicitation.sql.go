@@ -209,6 +209,53 @@ func (q *Queries) GetTaskElicitation(ctx context.Context, arg GetTaskElicitation
 	return i, err
 }
 
+const listChatSessionElicitations = `-- name: ListChatSessionElicitations :many
+SELECT e.id, e.task_id, e.workspace_id, e.request, e.response, e.status, e.created_at, e.expires_at, e.consumed_by, e.consumed_at FROM task_elicitation e
+JOIN agent_task_queue t ON t.id=e.task_id
+JOIN agent_runtime r ON r.id=t.runtime_id
+WHERE t.chat_session_id= $1 AND t.issue_id IS NULL
+AND e.workspace_id= $2 AND r.workspace_id= $2 AND r.owner_id= $3
+AND e.status='pending' AND e.expires_at>now()
+ORDER BY e.created_at
+`
+
+type ListChatSessionElicitationsParams struct {
+	ChatSessionID pgtype.UUID `json:"chat_session_id"`
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	OwnerID       pgtype.UUID `json:"owner_id"`
+}
+
+func (q *Queries) ListChatSessionElicitations(ctx context.Context, arg ListChatSessionElicitationsParams) ([]TaskElicitation, error) {
+	rows, err := q.db.Query(ctx, listChatSessionElicitations, arg.ChatSessionID, arg.WorkspaceID, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TaskElicitation{}
+	for rows.Next() {
+		var i TaskElicitation
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskID,
+			&i.WorkspaceID,
+			&i.Request,
+			&i.Response,
+			&i.Status,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.ConsumedBy,
+			&i.ConsumedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskElicitations = `-- name: ListTaskElicitations :many
 SELECT e.id, e.task_id, e.workspace_id, e.request, e.response, e.status, e.created_at, e.expires_at, e.consumed_by, e.consumed_at FROM task_elicitation e JOIN agent_task_queue t ON t.id=e.task_id
 WHERE e.task_id= $1 AND e.workspace_id= $2 AND e.status='pending' AND e.expires_at>now()

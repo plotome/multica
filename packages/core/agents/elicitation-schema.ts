@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const taskElicitationSchema = z.object({
   id: z.string().uuid(),
+  // Present on chat-session listings, where requests come from several runs.
+  task_id: z.string().uuid().optional(),
   status: z.literal("pending"),
   expires_at: z.string().datetime({ offset: true }).nullish(),
   request: z.object({

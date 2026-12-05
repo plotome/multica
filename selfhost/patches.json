@@ -90,12 +90,13 @@
         "TestCodexNativeElicitationExplicitChoices",
         "TestCodexNativeElicitationDeferredStates",
         "TestCodexPendingElicitationSurvivesAcceptedTurnWatchdogs",
-        "TestTaskElicitationDirectChatGrantBindsToSession"
+        "TestTaskElicitationDirectChatGrantBindsToSession",
+        "TestChatSessionElicitationsListAcrossRuns"
       ],
       "issue": "MYA-1161, MYA-1964, MYA-2806 (#21, #23, #57)",
       "kind": "feature",
       "reason": "A device owner must be able to answer native application approval requests for the originating turn.",
-      "merge_notes": "Keep deferred delivery, owner authorization, cancellation and single-use consumption. Direct chats bind grants to the chat session and are answered in the chat's approval panel."
+      "merge_notes": "Keep deferred delivery, owner authorization, cancellation and single-use consumption. Direct chats bind grants to the chat session; the chat page and floating chat list the session's pending approvals across runs."
     },
     {
       "id": "persistent-conversation-worktrees",

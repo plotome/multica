@@ -70,3 +70,12 @@ DELETE FROM task_elicitation WHERE task_id=ANY(@task_ids::uuid[]) AND expires_at
 
 -- name: DeleteTaskElicitations :exec
 DELETE FROM task_elicitation WHERE task_id= ANY(@task_ids::uuid[]);
+
+-- name: ListChatSessionElicitations :many
+SELECT e.* FROM task_elicitation e
+JOIN agent_task_queue t ON t.id=e.task_id
+JOIN agent_runtime r ON r.id=t.runtime_id
+WHERE t.chat_session_id= @chat_session_id AND t.issue_id IS NULL
+AND e.workspace_id= @workspace_id AND r.workspace_id= @workspace_id AND r.owner_id= @owner_id
+AND e.status='pending' AND e.expires_at>now()
+ORDER BY e.created_at;

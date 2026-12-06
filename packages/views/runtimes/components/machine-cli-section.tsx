@@ -64,6 +64,7 @@ export function MachineCliSection({
   );
 
   if (!machineHasCliInfo(machine, updateRuntime)) return null;
+  const capabilities = updateRuntime?.metadata.capabilities;
 
   if (machine.mode !== "local") {
     return <span className="font-mono">CLI {machine.cliVersion}</span>;
@@ -74,6 +75,7 @@ export function MachineCliSection({
       runtimeId={updateRuntime?.id ?? null}
       currentVersion={machine.cliVersion}
       isOnline={updateRuntime?.status === "online"}
+      supportsForkUpdate={Array.isArray(capabilities) && capabilities.includes("fork-release-update-v1")}
       launchedBy={machine.launchedBy}
     />
   );

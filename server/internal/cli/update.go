@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,6 +33,9 @@ import (
 const ChecksumManifestName = "checksums.txt"
 
 const defaultReleaseAPIBaseURL = "https://api.github.com"
+const forkReleaseRepository = "plotome/multica"
+const forkReleaseAPIPath = "/repos/" + forkReleaseRepository + "/releases"
+const forkReleaseDownloadBase = "https://github.com/" + forkReleaseRepository + "/releases/download"
 
 // MULTICA_RELEASE_API_BASE_URL points at a GitHub Releases API-compatible
 // mirror. MULTICA_RELEASE_DOWNLOAD_BASE_URL points at an artifact mirror
@@ -55,7 +59,11 @@ func releaseDownloadBaseURL() string {
 func releaseAssetDownloadURL(assetName, targetVersion, fallback string) string {
 	base := releaseDownloadBaseURL()
 	if base == "" {
-		return fallback
+		// An explicitly configured API mirror can supply its own asset URLs.
+		if releaseAPIBaseURL() != defaultReleaseAPIBaseURL {
+			return fallback
+		}
+		base = forkReleaseDownloadBase
 	}
 	return fmt.Sprintf("%s/%s/%s", base, url.PathEscape(normalizeReleaseTag(targetVersion)), url.PathEscape(assetName))
 }
@@ -254,7 +262,7 @@ func verifyAssetSHA256(data []byte, expectedHex, assetName string) error {
 
 func fetchReleaseByTag(tag string) (*GitHubRelease, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, releaseAPIBaseURL()+"/repos/multica-ai/multica/releases/tags/"+url.PathEscape(tag), nil)
+	req, err := http.NewRequest(http.MethodGet, releaseAPIBaseURL()+forkReleaseAPIPath+"/tags/"+url.PathEscape(tag), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +288,7 @@ func fetchReleaseByTag(tag string) (*GitHubRelease, error) {
 // FetchLatestRelease fetches the latest release tag from the multica GitHub repo.
 func FetchLatestRelease() (*GitHubRelease, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, releaseAPIBaseURL()+"/repos/multica-ai/multica/releases/latest", nil)
+	req, err := http.NewRequest(http.MethodGet, releaseAPIBaseURL()+forkReleaseAPIPath+"/latest", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -346,15 +354,9 @@ func GetBrewPrefix() string {
 	return strings.TrimSpace(string(out))
 }
 
-// UpdateViaBrew runs `brew upgrade multica-ai/tap/multica`.
-// Returns the combined output and any error.
+// UpdateViaBrew refuses to replace the Fork with the upstream formula.
 func UpdateViaBrew() (string, error) {
-	cmd := exec.Command("brew", "upgrade", "multica-ai/tap/multica")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return string(out), fmt.Errorf("brew upgrade failed: %w", err)
-	}
-	return string(out), nil
+	return "", errors.New("Fork updates require a standalone binary from the Fork release")
 }
 
 func updateDownloadTimeoutOrDefault(timeout time.Duration) time.Duration {
@@ -400,9 +402,15 @@ func UpdateViaDownloadWithTimeout(targetVersion string, downloadTimeout time.Dur
 	}
 
 	tag := normalizeReleaseTag(targetVersion)
+	if !IsReleaseVersion(tag) {
+		return "", fmt.Errorf("expected a stable Fork CLI release version")
+	}
 	release, err := fetchReleaseByTag(tag)
 	if err != nil {
 		return "", fmt.Errorf("fetch release metadata: %w", err)
+	}
+	if release.TagName != tag {
+		return "", fmt.Errorf("release metadata does not match the requested Fork tag")
 	}
 	asset, err := findReleaseAsset(release.Assets, tag, runtime.GOOS, runtime.GOARCH)
 	if err != nil {

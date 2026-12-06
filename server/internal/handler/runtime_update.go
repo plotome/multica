@@ -13,6 +13,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 // CLI update request store
@@ -394,6 +395,11 @@ func (h *Handler) InitiateUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TargetVersion == "" {
 		writeError(w, http.StatusBadRequest, "target_version is required")
+		return
+	}
+
+	if !runtimeHasCapability(rt.Metadata, protocol.DaemonCapabilityForkReleaseUpdateV1) {
+		writeError(w, http.StatusConflict, "runtime needs a Fork CLI that supports Fork release updates")
 		return
 	}
 

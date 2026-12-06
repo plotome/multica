@@ -35,6 +35,7 @@ func TestInitiateUpdate_InfrastructureErrorIsNotAConflict(t *testing.T) {
 	// Shape mirrors RedisUpdateStore.Create wrapping a dial failure.
 	infraErr := errors.New("reserve active update: dial tcp 10.1.2.3:6379: connect: connection refused")
 
+	advertiseForkUpdate(t, testRuntimeID)
 	original := testHandler.UpdateStore
 	testHandler.UpdateStore = &failingUpdateStore{createErr: infraErr}
 	t.Cleanup(func() { testHandler.UpdateStore = original })
@@ -64,6 +65,7 @@ func TestInitiateUpdate_InProgressStillConflicts(t *testing.T) {
 		t.Skip("database not available")
 	}
 
+	advertiseForkUpdate(t, testRuntimeID)
 	original := testHandler.UpdateStore
 	testHandler.UpdateStore = &failingUpdateStore{createErr: errUpdateInProgress}
 	t.Cleanup(func() { testHandler.UpdateStore = original })

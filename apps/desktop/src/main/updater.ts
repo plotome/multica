@@ -216,6 +216,10 @@ function sendToLiveRenderer(
   }
 }
 
+function isIsolatedForkApp(name: string): boolean {
+  return /^MulticaIsolated[A-Za-z0-9]+$/.test(name);
+}
+
 // The release build embeds this key in the signed app.asar package metadata.
 export function resolveForkNativeUpdateURL(
   value: unknown,
@@ -227,7 +231,7 @@ export function resolveForkNativeUpdateURL(
     if (url.username || url.password || url.search || url.hash ||
         !url.pathname.endsWith("/")) return null;
       // Existing packaged test isolation has its own app identity and profile.
-    if (/^MulticaIsolated[A-Za-z0-9]+$/.test(appName) &&
+    if (isIsolatedForkApp(appName) &&
         url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port) {
       return url.href;
     }
@@ -254,7 +258,10 @@ export function setupAutoUpdater(
   options: SetupAutoUpdaterOptions = {},
 ): void {
   const platform = options.platform ?? process.platform;
-  if (app.isPackaged && setupCoordinatedUpdater(
+  const forkFeed = packagedForkFeed(platform);
+  // Only separately packaged isolation apps can retain the experimental
+  // coordinator. A regular Desktop always owns its local update lifecycle.
+  if (app.isPackaged && !forkFeed && isIsolatedForkApp(app.getName()) && setupCoordinatedUpdater(
     getMainWindows,
     options.coordinatedQuit ?? (async () => { throw new Error("Coordinated quit gate is unavailable"); }),
   )) {
@@ -262,7 +269,6 @@ export function setupAutoUpdater(
     autoUpdater.autoInstallOnAppQuit = false;
     return;
   }
-  const forkFeed = packagedForkFeed(platform);
   // Packaged Fork builds are maintained with verified offline bundles. Never
   // consume an upstream feed or a cached pending installer, even on app quit.
   if (app.isPackaged && !forkFeed) {

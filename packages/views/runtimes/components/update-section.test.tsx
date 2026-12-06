@@ -25,6 +25,7 @@ function renderSection(props: {
   runtimeId: string | null;
   launchedBy?: string | null;
   currentVersion?: string;
+  supportsForkUpdate?: boolean;
 }) {
   return render(
     <I18nProvider locale="en" resources={TEST_RESOURCES}>
@@ -32,6 +33,7 @@ function renderSection(props: {
         runtimeId={props.runtimeId}
         currentVersion={props.currentVersion ?? "v0.4.0"}
         isOnline
+        supportsForkUpdate={props.supportsForkUpdate ?? true}
         launchedBy={props.launchedBy}
       />
     </I18nProvider>,
@@ -236,6 +238,17 @@ describe("UpdateSection queued updates", () => {
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });
 
+  it("only offers a Fork update to a compatible daemon", async () => {
+    renderSection({ runtimeId: "legacy", supportsForkUpdate: false });
+
+    await screen.findByText("v0.5.0");
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.github.com/repos/plotome/multica/releases/latest",
+      expect.anything(),
+    );
+    expect(screen.queryByRole("button", { name: "Update" })).not.toBeInTheDocument();
+  });
+
   it("queues an update clicked while busy", async () => {
     vi.mocked(api.initiateUpdate).mockResolvedValue(update({ status: "pending" }));
 
@@ -272,7 +285,7 @@ describe("UpdateSection queued updates", () => {
 
     view.rerender(
       <I18nProvider locale="en" resources={TEST_RESOURCES}>
-        <UpdateSection runtimeId="runtime-2" currentVersion="v0.4.0" isOnline />
+        <UpdateSection runtimeId="runtime-2" currentVersion="v0.4.0" isOnline supportsForkUpdate />
       </I18nProvider>,
     );
 

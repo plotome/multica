@@ -234,19 +234,26 @@ func TestQueuedUpdateThroughHandlers(t *testing.T) {
 	testHandler.UpdateStore = NewInMemoryUpdateStore()
 	t.Cleanup(func() { testHandler.UpdateStore = original })
 
-	runtimes := make([]string, 2)
-	for i, provider := range []string{"queue_test_claude", "queue_test_codex"} {
+	runtimes := make([]string, 3)
+	for i, provider := range []string{"queue_test_claude", "queue_test_codex", "queue_test_other_machine"} {
+		daemonID := "queue-test-daemon"
+		if i == 2 {
+			daemonID = "queue-test-other-daemon"
+		}
 		if err := testPool.QueryRow(ctx, `
 			INSERT INTO agent_runtime (workspace_id, daemon_id, name, runtime_mode, provider, status, device_info, metadata, owner_id, last_seen_at)
-			VALUES ($1, 'queue-test-daemon', $2, 'local', $2, 'online', 'queue test', '{}'::jsonb, $3, now())
+			VALUES ($1, $4, $2, 'local', $2, 'online', 'queue test', '{}'::jsonb, $3, now())
 			RETURNING id
-		`, testWorkspaceID, provider, testUserID).Scan(&runtimes[i]); err != nil {
+		`, testWorkspaceID, provider, testUserID, daemonID).Scan(&runtimes[i]); err != nil {
 			t.Fatalf("create runtime: %v", err)
 		}
 		id := runtimes[i]
 		t.Cleanup(func() { testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, id) })
 	}
-	rtA, rtB := runtimes[0], runtimes[1]
+	rtA, rtB, otherMachine := runtimes[0], runtimes[1], runtimes[2]
+	advertiseForkUpdate(t, rtA)
+	advertiseForkUpdate(t, rtB)
+	advertiseForkUpdate(t, otherMachine)
 
 	call := func(fn http.HandlerFunc, method, path string, body any, params ...string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -261,8 +268,21 @@ func TestQueuedUpdateThroughHandlers(t *testing.T) {
 		t.Fatalf("initiate: %d %s", w.Code, w.Body.String())
 	}
 
-	// The heartbeat offers it as deferrable to a daemon that can hold it.
-	ack, _, err := testHandler.processHeartbeat(ctx, rtA, protocol.DaemonHeartbeatRequestPayload{RuntimeID: rtA, SupportsQueuedUpdate: true})
+	// A legacy daemon cannot consume this even if the request was queued
+	// before it reconnected, and a different runtime cannot pop the target.
+	for _, req := range []protocol.DaemonHeartbeatRequestPayload{
+		{RuntimeID: rtA, SupportsQueuedUpdate: true},
+		{RuntimeID: rtB, SupportsQueuedUpdate: true, SupportsForkReleaseUpdate: true},
+		{RuntimeID: otherMachine, SupportsQueuedUpdate: true, SupportsForkReleaseUpdate: true},
+	} {
+		ack, _, err := testHandler.processHeartbeat(ctx, req.RuntimeID, req)
+		if err != nil || ack.PendingUpdate != nil {
+			t.Fatalf("unexpected update offer: %+v, %v", ack, err)
+		}
+	}
+
+	// The heartbeat offers it as deferrable to the compatible target.
+	ack, _, err := testHandler.processHeartbeat(ctx, rtA, protocol.DaemonHeartbeatRequestPayload{RuntimeID: rtA, SupportsQueuedUpdate: true, SupportsForkReleaseUpdate: true})
 	if err != nil || ack.PendingUpdate == nil || ack.PendingUpdate.ID != created.ID || !ack.PendingUpdate.Deferrable {
 		t.Fatalf("heartbeat offer = %+v, %v", ack, err)
 	}

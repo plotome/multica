@@ -6,7 +6,35 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
+
+func advertiseForkUpdate(t *testing.T, runtimeID string) {
+	t.Helper()
+	var previous []byte
+	if err := testPool.QueryRow(context.Background(), `
+		SELECT metadata FROM agent_runtime WHERE id = $1
+	`, runtimeID).Scan(&previous); err != nil {
+		t.Fatalf("read runtime metadata: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := testPool.Exec(context.Background(), `
+			UPDATE agent_runtime SET metadata = $2::jsonb WHERE id = $1
+		`, runtimeID, previous); err != nil {
+			t.Errorf("restore runtime metadata: %v", err)
+		}
+	})
+	metadata, err := json.Marshal(map[string][]string{"capabilities": {protocol.DaemonCapabilityForkReleaseUpdateV1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = testPool.Exec(context.Background(), `
+		UPDATE agent_runtime SET metadata = coalesce(metadata, '{}'::jsonb) || $2::jsonb WHERE id = $1
+	`, runtimeID, metadata); err != nil {
+		t.Fatalf("set Fork update capability: %v", err)
+	}
+}
 
 func setRuntimeTestMemberRole(t *testing.T, userID, role string) {
 	t.Helper()
@@ -36,8 +64,10 @@ func TestInitiateUpdateRequiresRuntimeManager(t *testing.T) {
 		name       string
 		actor      string
 		wantStatus int
+		legacy     bool
 	}{
 		{name: "runtime owner", actor: "runtime_owner", wantStatus: http.StatusOK},
+		{name: "legacy daemon", actor: "runtime_owner", wantStatus: http.StatusConflict, legacy: true},
 		{name: "workspace admin on another private runtime", actor: "workspace_admin", wantStatus: http.StatusNotFound},
 		{name: "plain member on another private runtime", actor: "plain_member", wantStatus: http.StatusNotFound},
 	}
@@ -45,6 +75,9 @@ func TestInitiateUpdateRequiresRuntimeManager(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			runtimeID, runtimeOwnerID, plainMemberID := runtimeVisibilityFixture(t)
+			if !tc.legacy {
+				advertiseForkUpdate(t, runtimeID)
+			}
 			actorID := runtimeOwnerID
 			switch tc.actor {
 			case "workspace_admin":
@@ -142,6 +175,7 @@ func TestGetUpdateAllowsInitiatorAfterAdminDemotionOnPublicRuntime(t *testing.T)
 	}
 	promoteRuntimeTestMemberToAdmin(t, adminID)
 
+	advertiseForkUpdate(t, runtimeID)
 	initRecorder := httptest.NewRecorder()
 	initRequest := withURLParam(
 		newRequestAs(adminID, http.MethodPost, "/api/runtimes/"+runtimeID+"/update", map[string]any{

@@ -133,7 +133,13 @@ jobs:
       - name: Prepare fork-only release configuration
         # Reuse upstream archives/checksums, but never write its Homebrew tap.
         # Keep generated configuration outside the checkout (GoReleaser requires clean Git).
-        run: sed '/^brews:/,$d' .goreleaser.yml > "$RUNNER_TEMP/goreleaser-fork.yml"
+        # Fork Desktop uses its own prerelease tags. The complete stable CLI
+        # release is the one independently managed daemons discover.
+        run: |
+          sed '/^brews:/,$d' .goreleaser.yml > "$RUNNER_TEMP/goreleaser-fork.yml"
+          if [[ "${{ needs.verify.outputs.is_stable }}" == "true" ]]; then
+            sed -i 's/^  make_latest: false$/  make_latest: true/' "$RUNNER_TEMP/goreleaser-fork.yml"
+          fi
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"

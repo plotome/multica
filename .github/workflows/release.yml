@@ -7,6 +7,16 @@ on:
       # tags broadly at the trigger layer, then enforce strict semver below.
       - "v*.*.*"
       - "!v*-dirty*"
+  workflow_dispatch:
+    inputs:
+      recovery_tag:
+        description: Existing Fork release tag to recover
+        required: true
+        type: string
+      recovery_sha:
+        description: Full commit already pinned by the release tag
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -15,27 +25,67 @@ permissions:
 # Deleting and recreating a tag can enqueue multiple runs for the same ref.
 # Serialize them so publishers never race while replacing same-name assets.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && 'refs/tags/v0.14.5' || github.ref }}
   cancel-in-progress: false
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: multica_multica_ci
+          POSTGRES_USER: multica
+          POSTGRES_PASSWORD: multica
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U multica -d multica_multica_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://multica:multica@localhost:5432/multica_multica_ci?sslmode=disable
+      REDIS_TEST_URL: redis://localhost:6379/1
+      GOFLAGS: -count=1
     outputs:
       tag_name: ${{ steps.release_meta.outputs.tag_name }}
       is_stable: ${{ steps.release_meta.outputs.is_stable }}
+      source_sha: ${{ steps.release_meta.outputs.source_sha }}
+      source_short_sha: ${{ steps.release_meta.outputs.source_short_sha }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Validate tag name
+      - name: Resolve release source
         id: release_meta
         shell: bash
+        env:
+          RECOVERY_TAG: ${{ inputs.recovery_tag }}
+          RECOVERY_SHA: ${{ inputs.recovery_sha }}
         run: |
-          tag="${GITHUB_REF_NAME}"
-          echo "Triggered by tag: $tag"
+          tag="$GITHUB_REF_NAME"
+          sha="$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$GITHUB_REPOSITORY" != plotome/multica || "$GITHUB_REPOSITORY_ID" != 1337459851 ||
+                  "$GITHUB_REF" != refs/heads/main || "$RECOVERY_TAG" != v0.14.5 ||
+                  "$RECOVERY_SHA" != 93dc57d4eb51e0f1451bebf54d6ebd55bc942926 ]]; then
+              echo "::error::Recovery requires plotome/multica main and the pinned v0.14.5 tag and commit."
+              exit 1
+            fi
+            tag="$RECOVERY_TAG"
+            sha="$RECOVERY_SHA"
+          fi
+          echo "Release source: $tag at $sha"
           if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Release tags must look like vX.Y.Z or vX.Y.Z-suffix; got '$tag'."
             exit 1
@@ -45,10 +95,43 @@ jobs:
             exit 1
           fi
           echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "source_short_sha=${sha:0:7}" >> "$GITHUB_OUTPUT"
           if [[ "$tag" == *-* ]]; then
             echo "is_stable=false" >> "$GITHUB_OUTPUT"
           else
             echo "is_stable=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release_meta.outputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the release tag points at the checked source
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.release_meta.outputs.tag_name }}
+          RELEASE_SHA: ${{ steps.release_meta.outputs.source_sha }}
+        run: |
+          actual=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          if [[ "$actual" != "$RELEASE_SHA" || "$(git rev-parse HEAD)" != "$RELEASE_SHA" ]]; then
+            echo "::error::Release tag or checkout does not match the expected source commit."
+            exit 1
+          fi
+
+      - name: Require an unpublished release for recovery
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release_meta.outputs.tag_name }}
+        run: |
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fx -- "$RELEASE_TAG" <<< "$published"; then
+            echo "::error::A release for $RELEASE_TAG already exists. Inspect the existing run and artifacts."
+            exit 1
           fi
 
       - name: Setup Go
@@ -66,18 +149,22 @@ jobs:
       - name: Verify Go test wrapper
         run: bash scripts/test-go.test.sh
 
+      - name: Run migrations
+        working-directory: server
+        run: go run ./cmd/migrate up
+
       - name: Run tests
         run: bash scripts/test-go.sh --race
 
       - name: Scan Go vulnerabilities
         # Fail closed unless an administrator scopes the documented emergency
         # override to this exact tag. See .github/RELEASING.md.
-        if: ${{ vars.ALLOW_VULN_BYPASS_FOR_TAG != github.ref_name }}
+        if: ${{ github.event_name == 'workflow_dispatch' || vars.ALLOW_VULN_BYPASS_FOR_TAG != github.ref_name }}
         working-directory: server
         run: go tool govulncheck ./...
 
       - name: Record emergency vulnerability-scan bypass
-        if: ${{ vars.ALLOW_VULN_BYPASS_FOR_TAG == github.ref_name }}
+        if: ${{ github.event_name == 'push' && vars.ALLOW_VULN_BYPASS_FOR_TAG == github.ref_name }}
         run: echo "::warning::govulncheck was explicitly skipped for ${GITHUB_REF_NAME}; see .github/RELEASING.md"
 
   release:
@@ -123,13 +210,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.verify.outputs.source_sha }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26.x"
           cache-dependency-path: server/go.sum
       - name: Verify retained selfhost patches
         run: python3 scripts/check-selfhost-patches.py
+      - name: Verify the tag again before publishing
+        env:
+          RELEASE_TAG: ${{ needs.verify.outputs.tag_name }}
+          RELEASE_SHA: ${{ needs.verify.outputs.source_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_SHA"
       - name: Prepare fork-only release configuration
         # Reuse upstream archives/checksums, but never write its Homebrew tap.
         # Keep generated configuration outside the checkout (GoReleaser requires clean Git).
@@ -146,6 +242,7 @@ jobs:
           args: release --clean --config ${{ runner.temp }}/goreleaser-fork.yml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ needs.verify.outputs.tag_name }}
 
   # Multi-arch images are built natively per platform on dedicated runners
   # (amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm) and merged into a
@@ -170,6 +267,9 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Compute backend image labels
         id: meta
@@ -177,6 +277,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/multica-backend
           labels: |
+            org.opencontainers.image.revision=${{ needs.verify.outputs.source_sha }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.tag_name }}
             org.opencontainers.image.title=Multica Backend
             org.opencontainers.image.description=Multica self-hosted backend
 
@@ -203,7 +305,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=release-backend-${{ env.PLATFORM_PAIR }}
           build-args: |
             VERSION=${{ needs.verify.outputs.tag_name }}
-            COMMIT=${{ github.sha }}
+            COMMIT=${{ needs.verify.outputs.source_sha }}
           outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/multica-backend,push-by-digest=true,name-canonical=true,push=true
 
       - name: Export digest
@@ -247,7 +349,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable=${{ needs.verify.outputs.is_stable == 'true' }}
             type=raw,value=${{ needs.verify.outputs.tag_name }}
-            type=sha,prefix=sha-
+            type=raw,value=sha-${{ needs.verify.outputs.source_short_sha }}
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -266,7 +368,7 @@ jobs:
       - name: Inspect image
         run: |
           docker buildx imagetools inspect \
-            ghcr.io/${{ github.repository_owner }}/multica-backend:${{ steps.meta.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/multica-backend:${{ needs.verify.outputs.tag_name }}
 
   docker-web-build:
     needs: verify
@@ -287,6 +389,9 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Compute web image labels
         id: meta
@@ -294,6 +399,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/multica-web
           labels: |
+            org.opencontainers.image.revision=${{ needs.verify.outputs.source_sha }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.tag_name }}
             org.opencontainers.image.title=Multica Web
             org.opencontainers.image.description=Multica self-hosted web frontend
 
@@ -321,6 +428,7 @@ jobs:
           build-args: |
             REMOTE_API_URL=http://backend:8080
             NEXT_PUBLIC_APP_VERSION=${{ needs.verify.outputs.tag_name }}
+            COMMIT=${{ needs.verify.outputs.source_sha }}
           outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/multica-web,push-by-digest=true,name-canonical=true,push=true
 
       - name: Export digest
@@ -364,7 +472,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable=${{ needs.verify.outputs.is_stable == 'true' }}
             type=raw,value=${{ needs.verify.outputs.tag_name }}
-            type=sha,prefix=sha-
+            type=raw,value=sha-${{ needs.verify.outputs.source_short_sha }}
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -383,7 +491,7 @@ jobs:
       - name: Inspect image
         run: |
           docker buildx imagetools inspect \
-            ghcr.io/${{ github.repository_owner }}/multica-web:${{ steps.meta.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/multica-web:${{ needs.verify.outputs.tag_name }}
 
   docker-collab-build:
     needs: verify
@@ -404,6 +512,9 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Compute collab image labels
         id: meta
@@ -411,6 +522,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/multica-collab
           labels: |
+            org.opencontainers.image.revision=${{ needs.verify.outputs.source_sha }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.tag_name }}
             org.opencontainers.image.title=Multica Collab
             org.opencontainers.image.description=Multica live co-editing service for Workspace Docs
 
@@ -478,7 +591,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable=${{ needs.verify.outputs.is_stable == 'true' }}
             type=raw,value=${{ needs.verify.outputs.tag_name }}
-            type=sha,prefix=sha-
+            type=raw,value=sha-${{ needs.verify.outputs.source_short_sha }}
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -497,7 +610,7 @@ jobs:
       - name: Inspect image
         run: |
           docker buildx imagetools inspect \
-            ghcr.io/${{ github.repository_owner }}/multica-collab:${{ steps.meta.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/multica-collab:${{ needs.verify.outputs.tag_name }}
 
   helm-chart:
     # The chart's collab image defaults to the same tag, so it waits for it too.

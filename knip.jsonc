@@ -39,11 +39,12 @@
       // header) rather than by a package script, so nothing imports it.
       // bundle-cli.node-test.mjs is run the same way. test/electron-guard.ts
       // is the `electron` alias target in vitest.config.ts, a path string
-      // knip does not follow.
+      // knip does not follow. The signed package invokes its verifier in a subprocess.
       "entry": [
         "eslint.config.mjs",
         "src/main/*.node-test.mjs",
         "scripts/*.node-test.mjs",
+        "scripts/verify-fork-desktop-assets.mjs",
         "test/electron-guard.ts"
       ],
       // Consumed by `extends` in tsconfig.node.json / tsconfig.web.json.

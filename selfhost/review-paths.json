@@ -125,6 +125,10 @@
     "packages/core/api/fork-update-schema.ts",
     "packages/core/realtime/use-realtime-sync.ts",
     "packages/core/types/events.ts",
+    "packages/views/runtimes/components/machine-cli-section.test.tsx",
+    "packages/views/runtimes/components/machine-cli-section.tsx",
+    "packages/views/runtimes/components/update-section.test.tsx",
+    "packages/views/runtimes/components/update-section.tsx",
     "scripts/test-device-maintenance.sh",
     "selfhost/device-maintenance.md",
     "selfhost/docs/coordinated-updates.md",
@@ -139,6 +143,8 @@
     "server/cmd/server/legacy_exit_native_test.go",
     "server/cmd/server/private_project_routes_test.go",
     "server/cmd/server/router.go",
+    "server/internal/daemon/client.go",
+    "server/internal/daemon/client_test.go",
     "server/internal/daemon/config.go",
     "server/internal/daemon/config_test.go",
     "server/internal/daemon/daemon.go",
@@ -152,6 +158,7 @@
     "server/internal/daemon/processtree/group_other_unix.go",
     "server/internal/daemon/update_maintenance.go",
     "server/internal/daemon/update_maintenance_test.go",
+    "server/internal/daemon/wakeup.go",
     "server/internal/devicemaintenance/consumer_integration_test.go",
     "server/internal/devicemaintenance/http.go",
     "server/internal/devicemaintenance/store.go",
@@ -181,11 +188,16 @@
     "server/internal/forkupdate/rollout_test.go",
     "server/internal/forkupdate/verified_driver.go",
     "server/internal/forkupdate/worker.go",
+    "server/internal/handler/daemon.go",
     "server/internal/handler/device_maintenance.go",
     "server/internal/handler/device_maintenance_test.go",
     "server/internal/handler/fork_update.go",
     "server/internal/handler/fork_update_test.go",
     "server/internal/handler/private_project_test.go",
+    "server/internal/handler/runtime_update.go",
+    "server/internal/handler/runtime_update_authorization_test.go",
+    "server/internal/handler/runtime_update_error_classification_test.go",
+    "server/internal/handler/runtime_update_queue_test.go",
     "server/internal/handler/workspace.go",
     "server/internal/handler/workspace_delete_manifest_test.go",
     "server/internal/handler/workspace_device_maintenance_test.go",
@@ -193,7 +205,8 @@
     "server/pkg/agent/agent.go",
     "server/pkg/db/queries/issue.sql",
     "server/pkg/db/queries/workspace_delete.sql",
-    "server/pkg/protocol/events.go"
+    "server/pkg/protocol/events.go",
+    "server/pkg/protocol/messages.go"
   ],
   "default-chat-project": [
     "apps/docs/content/docs/chat.fr.mdx",
@@ -379,7 +392,10 @@
     "server/pkg/protocol/events.go"
   ],
   "fork-cli-archives": [
-    "apps/desktop/scripts/bundle-cli.mjs"
+    "apps/desktop/scripts/bundle-cli.mjs",
+    "server/cmd/multica/cmd_update.go",
+    "server/internal/cli/update.go",
+    "server/internal/cli/update_source_test.go"
   ],
   "formatting": [
     "apps/docs/content/docs/providers.mdx",

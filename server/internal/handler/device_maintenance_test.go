@@ -3,9 +3,11 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -24,6 +26,14 @@ func TestDeviceMaintenanceRoutesFenceActualClaims(t *testing.T) {
 	agent := dbfx.Agent(t, "maintenance "+device, rt)
 	issue := dbfx.Issue(t, "maintenance "+device)
 	id := dbfx.Task(t, agent, testutil.Cols{"runtime_id": rt, "issue_id": issue})
+	lostClaim := dbfx.Task(t, agent, testutil.Cols{
+		"runtime_id": rt, "issue_id": dbfx.Issue(t, "lost claim "+device), "status": "dispatched",
+		"dispatched_at": testutil.Raw("now()"), "first_dispatched_at": testutil.Raw("now()"),
+	})
+	var originalDispatch time.Time
+	if err := testPool.QueryRow(ctx, `SELECT dispatched_at FROM agent_task_queue WHERE id=$1`, lostClaim).Scan(&originalDispatch); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		testPool.Exec(ctx, `DELETE FROM device_maintenance WHERE daemon_id=$1`, device)
 		testPool.Exec(ctx, `DELETE FROM device_maintenance_event WHERE daemon_id=$1`, device)
@@ -56,6 +66,23 @@ func TestDeviceMaintenanceRoutesFenceActualClaims(t *testing.T) {
 	if !state.Frozen || !state.DatabaseFence || state.LocalDrained {
 		t.Fatal(state)
 	}
+	// A lost response can request immediate redelivery, but it cannot mint a
+	// new claim generation once the device is frozen.
+	recoverBody := map[string]any{"daemon_id": device, "runtime_ids": []string{rt}, "max_tasks": 2, "held_task_ids": []string{}}
+	w = httptest.NewRecorder()
+	testHandler.ClaimTasksByRuntime(w, newOwnerDaemonRequest("POST", "/api/daemon/tasks/claim", recoverBody))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("frozen device claim recovery: expected 500, got %d: %s", w.Code, w.Body.String())
+	}
+	var dispatchAfterRecovery time.Time
+	if err := testPool.QueryRow(ctx, `SELECT dispatched_at FROM agent_task_queue WHERE id=$1`, lostClaim).Scan(&dispatchAfterRecovery); err != nil {
+		t.Fatal(err)
+	}
+	if !dispatchAfterRecovery.Equal(originalDispatch) {
+		t.Fatal("claim recovery advanced the dispatch generation while the device was frozen")
+	}
+	dbfx.Exec(t, `DELETE FROM agent_task_queue WHERE id=$1`, lostClaim)
+
 	assertQueued := func() {
 		t.Helper()
 		var status string

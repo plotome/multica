@@ -244,6 +244,26 @@ describe("setupAutoUpdater", () => {
     expect(ctx.checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a signed GitHub build in coordinated mode even when its policy is invalid", async () => {
+    ctx.isPackaged = true;
+    vi.stubGlobal("process", { ...process, arch: "arm64" });
+    writeFileSync(join(ctx.userDataPath, "package.json"), JSON.stringify({ forkNativeUpdate: "github" }));
+    writeFileSync(join(ctx.userDataPath, "fork-update-control.json"), "{}", { mode: 0o600 });
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    try {
+      setupAutoUpdater(() => [], { platform: "darwin" });
+      expect(ctx.ipcHandlers.has("updater:fork-check")).toBe(true);
+      await expect(invokeIpc("updater:get-preferences")).rejects.toThrow("Invalid coordinated update policy");
+      expect(() => ctx.ipcHandlers.get("updater:install")!()).toThrow("coordinated update plan");
+      expect(ctx.handlers.size).toBe(0);
+      expect(autoUpdater.autoDownload).toBe(false);
+      expect(autoUpdater.autoInstallOnAppQuit).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("pins the packaged Fork feed and requires atomic idle shutdown before installation", async () => {
     ctx.isPackaged = true;
     vi.stubGlobal("process", { ...process, arch: "arm64" });

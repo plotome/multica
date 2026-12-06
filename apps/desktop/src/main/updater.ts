@@ -254,8 +254,15 @@ export function setupAutoUpdater(
   options: SetupAutoUpdaterOptions = {},
 ): void {
   const platform = options.platform ?? process.platform;
+  if (app.isPackaged && setupCoordinatedUpdater(
+    getMainWindows,
+    options.coordinatedQuit ?? (async () => { throw new Error("Coordinated quit gate is unavailable"); }),
+  )) {
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = false;
+    return;
+  }
   const forkFeed = packagedForkFeed(platform);
-  if(!forkFeed && app.isPackaged && setupCoordinatedUpdater(getMainWindows,options.coordinatedQuit??(async()=>{throw new Error("Coordinated quit gate is unavailable")})))return;
   // Packaged Fork builds are maintained with verified offline bundles. Never
   // consume an upstream feed or a cached pending installer, even on app quit.
   if (app.isPackaged && !forkFeed) {

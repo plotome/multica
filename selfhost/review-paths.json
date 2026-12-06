@@ -8,6 +8,7 @@
     "apps/desktop/scripts/verify-mac-release.test.mjs",
     "apps/desktop/src/main/fork-desktop-release.test.ts",
     "apps/desktop/src/main/fork-desktop-release.ts",
+    "knip.jsonc",
     "packages/views/settings/components/updates-settings-tab.tsx"
   ],
   "air-desktop-mainline-build": [
@@ -334,10 +335,14 @@
     "packages/core/api/client.ts",
     "packages/core/realtime/use-realtime-sync.ts",
     "packages/core/types/events.ts",
+    "packages/views/chat/chat-page.test.tsx",
+    "packages/views/chat/chat-page.tsx",
     "packages/views/chat/components/chat-window-messages.test.tsx",
     "packages/views/chat/components/chat-window-messages.tsx",
+    "packages/views/chat/lib/latest-assistant-task.ts",
     "packages/views/common/task-transcript/agent-transcript-dialog.test.tsx",
     "packages/views/common/task-transcript/agent-transcript-dialog.tsx",
+    "packages/views/common/task-transcript/chat-approval-panel.test.tsx",
     "packages/views/common/task-transcript/task-approval-panel.test.tsx",
     "packages/views/common/task-transcript/task-approval-panel.tsx",
     "server/cmd/multica/cmd_application_approval.go",

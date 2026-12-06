@@ -205,6 +205,7 @@ func daemonHTTPClientCapabilities() string {
 
 func daemonCommonCapabilities() []string {
 	return []string{
+		protocol.DaemonCapabilityForkReleaseUpdateV1,
 		protocol.DaemonCapabilityForceRecheckV1,
 		protocol.DaemonCapabilitySkillBundlesV1,
 		protocol.DaemonCapabilityCoalescedCommentsV1,
@@ -900,9 +901,10 @@ type (
 func (c *Client) SendHeartbeat(ctx context.Context, runtimeID string) (*HeartbeatResponse, error) {
 	var resp HeartbeatResponse
 	if err := c.postJSON(ctx, "/api/daemon/heartbeat", map[string]any{
-		"runtime_id":             runtimeID,
-		"supports_batch_import":  true,
-		"supports_queued_update": true,
+		"runtime_id":                   runtimeID,
+		"supports_batch_import":        true,
+		"supports_queued_update":       true,
+		"supports_fork_release_update": true,
 	}, &resp); err != nil {
 		return nil, err
 	}

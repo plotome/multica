@@ -14,7 +14,7 @@ func TestReleaseSourceDefaultsToGitHub(t *testing.T) {
 	if got := releaseAPIBaseURL(); got != defaultReleaseAPIBaseURL {
 		t.Fatalf("release API base URL = %q, want %q", got, defaultReleaseAPIBaseURL)
 	}
-	if got := releaseAssetDownloadURL("archive.tar.gz", "v1.2.3", "https://github.example/archive.tar.gz"); got != "https://github.example/archive.tar.gz" {
+	if got := releaseAssetDownloadURL("archive.tar.gz", "v1.2.3", "https://github.example/archive.tar.gz"); got != "https://github.com/plotome/multica/releases/download/v1.2.3/archive.tar.gz" {
 		t.Fatalf("fallback download URL = %q", got)
 	}
 }
@@ -33,7 +33,7 @@ func TestReleaseSourceOverridesGitHub(t *testing.T) {
 
 func TestFetchLatestReleaseUsesConfiguredAPI(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/repos/multica-ai/multica/releases/latest" {
+		if r.URL.Path != "/repos/plotome/multica/releases/latest" {
 			http.NotFound(w, r)
 			return
 		}
@@ -49,5 +49,20 @@ func TestFetchLatestReleaseUsesConfiguredAPI(t *testing.T) {
 	}
 	if got.TagName != "v9.8.7" {
 		t.Fatalf("release tag = %q, want v9.8.7", got.TagName)
+	}
+}
+
+func TestFetchSpecificReleaseUsesForkRepository(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/plotome/multica/releases/tags/v0.14.5" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(GitHubRelease{TagName: "v0.14.5"})
+	}))
+	defer server.Close()
+	t.Setenv(releaseAPIBaseURLEnv, server.URL)
+	if got, err := fetchReleaseByTag("v0.14.5"); err != nil || got.TagName != "v0.14.5" {
+		t.Fatalf("fetchReleaseByTag = %#v, %v", got, err)
 	}
 }

@@ -56,6 +56,7 @@ vi.mock("electron", () => ({
   app: {
     get isPackaged() { return ctx.isPackaged; },
     getVersion: ctx.getVersion,
+    getName: () => "Multica",
     getAppPath: () => ctx.userDataPath,
     getPath: vi.fn(() => ctx.userDataPath),
     on: vi.fn((event: string, handler: Handler) => {
@@ -244,21 +245,47 @@ describe("setupAutoUpdater", () => {
     expect(ctx.checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a signed GitHub build in coordinated mode even when its policy is invalid", async () => {
+  it.each([false, true])("uses the signed local updater with legacy policy valid=%s", async (valid) => {
     ctx.isPackaged = true;
     vi.stubGlobal("process", { ...process, arch: "arm64" });
     writeFileSync(join(ctx.userDataPath, "package.json"), JSON.stringify({ forkNativeUpdate: "github" }));
-    writeFileSync(join(ctx.userDataPath, "fork-update-control.json"), "{}", { mode: 0o600 });
-    autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    const worker = join(ctx.userDataPath, "worker.json");
+    writeFileSync(worker, JSON.stringify({ automatic_checks: true }), { mode: 0o600 });
+    const policy = JSON.stringify(valid ? {
+      profile: "legacy",
+      worker_config: worker,
+      launchd_label: "com.ploto.multica.updater.abc123",
+      socket: join(ctx.userDataPath, "control.sock"),
+      secret_file: join(ctx.userDataPath, "secret"),
+      request_limit_bytes: 2048,
+      request_timeout_ms: 1000,
+    } : {});
+    const policyPath = join(ctx.userDataPath, "fork-update-control.json");
+    writeFileSync(policyPath, policy, { mode: 0o600 });
+    ctx.fetch.mockResolvedValueOnce(Response.json([{
+      tag_name: "desktop-v0.14.4", draft: false, prerelease: true,
+      assets: ["latest-mac.yml", "multica-desktop-0.14.4-mac-arm64.zip"]
+        .map(name => ({ name, state: "uploaded" })),
+    }]));
+    const daemonGate = {
+      prepare: vi.fn(async () => ({ kind: "ready" } as const)),
+      resumeAfterAbortedInstall: vi.fn(),
+      confirmInstallWhileBusy: vi.fn(),
+    };
+    const coordinatedQuit = vi.fn(async () => {});
     try {
-      setupAutoUpdater(() => [], { platform: "darwin" });
-      expect(ctx.ipcHandlers.has("updater:fork-check")).toBe(true);
-      await expect(invokeIpc("updater:get-preferences")).rejects.toThrow("Invalid coordinated update policy");
-      expect(() => ctx.ipcHandlers.get("updater:install")!()).toThrow("coordinated update plan");
-      expect(ctx.handlers.size).toBe(0);
-      expect(autoUpdater.autoDownload).toBe(false);
-      expect(autoUpdater.autoInstallOnAppQuit).toBe(false);
+      setupAutoUpdater(() => [], { platform: "darwin", daemonGate, coordinatedQuit });
+      expect(ctx.ipcHandlers.has("updater:fork-check")).toBe(false);
+      await invokeIpc("updater:check");
+      expect(ctx.setFeedURL).toHaveBeenCalledWith(expect.objectContaining({
+        url: "https://github.com/plotome/multica/releases/download/desktop-v0.14.4/",
+      }));
+      emitUpdater("update-downloaded", { version: "0.14.4" });
+      await invokeIpc("updater:install");
+      expect(daemonGate.prepare).toHaveBeenCalledExactlyOnceWith({ interruptActiveTasks: false, requireIdleStop: true });
+      expect(ctx.quitAndInstall).toHaveBeenCalledExactlyOnceWith(false, true);
+      expect(coordinatedQuit).not.toHaveBeenCalled();
+      expect(readFileSync(policyPath, "utf8")).toBe(policy);
     } finally {
       vi.unstubAllGlobals();
     }

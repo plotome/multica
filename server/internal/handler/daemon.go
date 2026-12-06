@@ -1883,27 +1883,31 @@ func (h *Handler) processHeartbeat(ctx context.Context, runtimeID string, req pr
 		ServerCapabilities: []string{protocol.DaemonCapabilityRPCV1},
 	}
 
-	probeUpdateCtx, cancelProbeUpdate := context.WithTimeout(ctx, heartbeatHasPendingTimeout)
-	hasUpdate, probeUpdateErr := h.UpdateStore.HasPending(probeUpdateCtx, runtimeID)
-	cancelProbeUpdate()
-	switch {
-	case probeUpdateErr == nil && hasUpdate:
-		pending, popUpdateErr := h.UpdateStore.PopPending(ctx, runtimeID, req.SupportsQueuedUpdate)
-		if popUpdateErr != nil {
-			slog.Warn("update PopPending failed", "error", popUpdateErr, "runtime_id", runtimeID)
-		} else if pending != nil {
-			ack.PendingUpdate = &protocol.DaemonHeartbeatPendingUpdate{
-				ID:            pending.ID,
-				TargetVersion: pending.TargetVersion,
-				Deferrable:    offerDeferrable(pending, req.SupportsQueuedUpdate),
+	// Older daemons could retrieve the same version from the upstream source.
+	if req.SupportsForkReleaseUpdate {
+		probeUpdateCtx, cancelProbeUpdate := context.WithTimeout(ctx, heartbeatHasPendingTimeout)
+		hasUpdate, probeUpdateErr := h.UpdateStore.HasPending(probeUpdateCtx, runtimeID)
+		cancelProbeUpdate()
+		switch {
+		case probeUpdateErr == nil && hasUpdate:
+			pending, popUpdateErr := h.UpdateStore.PopPending(ctx, runtimeID, req.SupportsQueuedUpdate)
+			if popUpdateErr != nil {
+				slog.Warn("update PopPending failed", "error", popUpdateErr, "runtime_id", runtimeID)
+			} else if pending != nil {
+				ack.PendingUpdate = &protocol.DaemonHeartbeatPendingUpdate{
+					ID:            pending.ID,
+					TargetVersion: pending.TargetVersion,
+					Deferrable:    offerDeferrable(pending, req.SupportsQueuedUpdate),
+				}
+			}
+		case probeUpdateErr != nil:
+			if errors.Is(probeUpdateErr, context.DeadlineExceeded) || errors.Is(probeUpdateErr, context.Canceled) {
+				slog.Warn("update HasPending timed out", "runtime_id", runtimeID)
+			} else {
+				slog.Warn("update HasPending failed", "error", probeUpdateErr, "runtime_id", runtimeID)
 			}
 		}
-	case probeUpdateErr != nil:
-		if errors.Is(probeUpdateErr, context.DeadlineExceeded) || errors.Is(probeUpdateErr, context.Canceled) {
-			slog.Warn("update HasPending timed out", "runtime_id", runtimeID)
-		} else {
-			slog.Warn("update HasPending failed", "error", probeUpdateErr, "runtime_id", runtimeID)
-		}
+
 	}
 
 	// Probe then claim the model list queue. Same pattern as the local-skill
@@ -6329,11 +6333,11 @@ func (h *Handler) ReportTaskMessages(w http.ResponseWriter, r *http.Request) {
 			// in order, so the conversion is checked by the compiler and breaks
 			// loudly if the query ever stops returning the whole row.
 			h.Bus.Publish(events.Event{
-				Type:               protocol.EventTaskMessage,
-				WorkspaceID:        workspaceID,
-				ActorType:          "system",
-				TaskID:             taskID,
-				ChatSessionID:      chatSessionID,
+				Type:                  protocol.EventTaskMessage,
+				WorkspaceID:           workspaceID,
+				ActorType:             "system",
+				TaskID:                taskID,
+				ChatSessionID:         chatSessionID,
 				ChatSessionOwnerID:    scope.ChatSessionOwnerID,
 				Payload:               taskMessageToPayload(db.TaskMessage(m), taskID, uuidToString(task.IssueID)),
 				ToolDetailsRestricted: audience.restricted,

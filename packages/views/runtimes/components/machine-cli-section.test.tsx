@@ -10,7 +10,7 @@ const mockUpdateSection = vi.hoisted(() => vi.fn());
 vi.mock("./update-section", () => ({
   UpdateSection: (props: Record<string, unknown>) => {
     mockUpdateSection(props);
-    return props.runtimeId ? (
+    return props.runtimeId && props.supportsForkUpdate ? (
       <button type="button">Update</button>
     ) : (
       <span>CLI status</span>
@@ -31,7 +31,7 @@ function runtime(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
     launch_header: "",
     status: "online",
     device_info: "dev.local",
-    metadata: { cli_version: "0.3.17" },
+    metadata: { cli_version: "0.3.17", capabilities: ["fork-release-update-v1"] },
     owner_id: "user-1",
     visibility: "private",
     last_seen_at: "2026-07-15T00:00:00Z",
@@ -82,6 +82,7 @@ describe("MachineCliSection", () => {
       metadata: {
         cli_version: "0.3.17",
         launched_by: "desktop",
+        capabilities: ["fork-release-update-v1"],
       },
     });
     const otherUsers = runtime({ id: "other-user", owner_id: "user-2" });
@@ -99,6 +100,7 @@ describe("MachineCliSection", () => {
       runtimeId: "online-owned",
       currentVersion: "0.3.17",
       isOnline: true,
+      supportsForkUpdate: true,
       launchedBy: "desktop",
     });
   });
@@ -129,6 +131,7 @@ describe("MachineCliSection", () => {
       runtimeId: null,
       currentVersion: "0.3.17",
       isOnline: false,
+      supportsForkUpdate: false,
       launchedBy: null,
     });
   });
@@ -159,6 +162,7 @@ describe("MachineCliSection", () => {
       runtimeId: "online-other-user",
       currentVersion: "0.3.17",
       isOnline: true,
+      supportsForkUpdate: true,
       launchedBy: null,
     });
   });
@@ -185,6 +189,7 @@ describe("MachineCliSection", () => {
       runtimeId: null,
       currentVersion: "0.3.17",
       isOnline: false,
+      supportsForkUpdate: false,
       launchedBy: null,
     });
   });
@@ -213,6 +218,7 @@ describe("MachineCliSection", () => {
       runtimeId: null,
       currentVersion: "0.3.17",
       isOnline: false,
+      supportsForkUpdate: false,
       launchedBy: "desktop",
     });
   });

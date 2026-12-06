@@ -14,7 +14,7 @@ import type { RuntimeUpdate, RuntimeUpdateStatus } from "@multica/core/types";
 import { useT } from "../../i18n";
 
 const GITHUB_RELEASES_URL =
-  "https://api.github.com/repos/multica-ai/multica/releases/latest";
+  "https://api.github.com/repos/plotome/multica/releases/latest";
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 let cachedLatestVersion: string | null = null;
@@ -122,6 +122,7 @@ interface UpdateSectionProps {
   runtimeId: string | null;
   currentVersion: string | null;
   isOnline: boolean;
+  supportsForkUpdate: boolean;
   /**
    * Non-null when the daemon process was spawned by a managed launcher
    * (e.g. "desktop" for the Electron app). In that case the CLI binary
@@ -135,6 +136,7 @@ export function UpdateSection({
   runtimeId,
   currentVersion,
   isOnline,
+  supportsForkUpdate,
   launchedBy,
 }: UpdateSectionProps) {
   const { t } = useT("runtimes");
@@ -324,7 +326,7 @@ export function UpdateSection({
               </span>
             )}
 
-            {hasUpdate && runtimeId && isOnline && !status && (
+            {hasUpdate && runtimeId && isOnline && supportsForkUpdate && !status && (
               <Button
                 variant="outline"
                 size="xs"

@@ -3,6 +3,7 @@ package protocol
 import "encoding/json"
 
 const (
+	DaemonCapabilityForkReleaseUpdateV1 = "fork-release-update-v1"
 	DaemonCapabilitySkillBundlesV1      = "skill-bundles-v1"
 	DaemonCapabilityCoalescedCommentsV1 = "coalesced-comments-v1"
 	// DaemonCapabilityLocalWorktreeV1 advertises that the daemon implements
@@ -518,7 +519,8 @@ type DaemonHeartbeatRequestPayload struct {
 	SupportsBatchImport bool   `json:"supports_batch_import,omitempty"`
 	// SupportsQueuedUpdate: the daemon can hold a deferrable update while
 	// busy and install it once idle (see DaemonHeartbeatPendingUpdate).
-	SupportsQueuedUpdate bool `json:"supports_queued_update,omitempty"`
+	SupportsQueuedUpdate      bool `json:"supports_queued_update,omitempty"`
+	SupportsForkReleaseUpdate bool `json:"supports_fork_release_update,omitempty"`
 }
 
 // DaemonHeartbeatAckPayload is the server's reply to DaemonHeartbeatRequestPayload.

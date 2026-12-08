@@ -1122,6 +1122,7 @@
     "decline": "Recusar",
     "cancel": "Cancelar solicitação",
     "details": "Solicitação original",
+    "chat_load_error": "Não foi possível carregar as aprovações de aplicativos.",
     "load_error": "Não foi possível carregar as aprovações de aplicativos. Reabra a execução para tentar novamente.",
     "response_error": "Não foi possível salvar a resposta. Atualize a solicitação e tente novamente."
   }

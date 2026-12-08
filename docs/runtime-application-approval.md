@@ -19,8 +19,11 @@ shapes. In an issue run the agent uses the existing owner decision card and wait
 ledger, then ends its turn. A direct chat has no issue: the agent asks the owner
 in the chat; the chat page and the floating chat list every pending request of
 the session (`GET /api/chat/sessions/{id}/elicitations`, creator and device
-owner only), re-read whenever a newer reply lands, and the owner's next message
-starts the run that consumes the grant.
+owner only) and re-read whenever a newer reply lands. When the owner answers
+in chat, the server atomically saves the choice, posts a receipt naming the
+target and scope, and queues a follow-up run. A repeated click creates no
+additional receipt or run. The follow-up can consume an accepted grant or
+report the refusal.
 A run with neither an issue nor a chat session is rejected with 409. It
 must not poll, retry the tool or substitute another app. Expired and denied
 records produce `computer_use_approval_expired` / `computer_use_approval_denied`.

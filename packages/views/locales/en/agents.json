@@ -1063,6 +1063,7 @@
     "decline": "Decline",
     "cancel": "Cancel request",
     "details": "Original request",
+    "chat_load_error": "Could not load application approvals.",
     "load_error": "Could not load application approvals. Reopen the run to retry.",
     "response_error": "The response could not be saved. Refresh the request and try again."
   },

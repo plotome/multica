@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/middleware"
@@ -274,10 +275,45 @@ func (h *Handler) RespondTaskElicitation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ownerID := requestUserID(r)
-	if req.Receipt != nil && ownerID == os.Getenv("COMPUTER_USE_CARD_SERVICE_USER_ID") {
+	cardRelay := req.Receipt != nil && ownerID == os.Getenv("COMPUTER_USE_CARD_SERVICE_USER_ID")
+	if cardRelay {
 		ownerID = req.Receipt.OwnerID
 	}
-	_, err = h.Queries.RespondTaskElicitation(r.Context(), db.RespondTaskElicitationParams{ID: id, TaskID: task.ID, WorkspaceID: ws, OwnerID: parseUUID(ownerID), Response: response})
+	params := db.RespondTaskElicitationParams{ID: id, TaskID: task.ID, WorkspaceID: ws, OwnerID: parseUUID(ownerID), Response: response}
+	if task.ChatSessionID.Valid && !task.IssueID.Valid && !cardRelay {
+		sessionID := uuidToString(task.ChatSessionID)
+		workspaceID := uuidToString(ws)
+		session, ok := h.gatePublicChatSessionForUser(w, r, ownerID, workspaceID, sessionID)
+		if !ok {
+			return
+		}
+		agent, lookupErr := h.Queries.GetAgent(r.Context(), session.AgentID)
+		if lookupErr != nil {
+			writeError(w, 500, "failed to load chat agent")
+			return
+		}
+		if !h.canInvokeAgent(r.Context(), agent, "member", ownerID, ownerID, workspaceID) {
+			h.writeDispatchBlocked(w, http.StatusForbidden, ReasonInvocationNotAllowed)
+			return
+		}
+		parsed, parseErr := protocol.ParseMCPElicitation(e.Request)
+		if parseErr != nil {
+			writeError(w, 500, "invalid stored approval")
+			return
+		}
+		actions := map[string]string{
+			"once": "Allowed once", "session": "Allowed for this session",
+			"always": "Always allowed", "decline": "Declined", "cancel": "Cancelled",
+		}
+		content := fmt.Sprintf("%s — %s.", actions[req.Choice], parsed.Resource())
+		sent, sendErr := h.TaskService.RespondDirectChatApproval(r.Context(), session, agent, params, content)
+		err = sendErr
+		if err == nil {
+			h.publishChat(protocol.EventChatMessage, workspaceID, "member", ownerID, sessionID, protocol.ChatMessagePayload{ChatSessionID: sessionID, MessageID: uuidToString(sent.Message.ID), Role: "user", Content: content, TaskID: uuidToString(sent.Task.ID), CreatedAt: timestampToString(sent.Message.CreatedAt)})
+		}
+	} else {
+		_, err = h.Queries.RespondTaskElicitation(r.Context(), params)
+	}
 	if err != nil {
 		if isNotFound(err) {
 			writeError(w, 409, "approval is no longer active")

@@ -11,6 +11,7 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -264,7 +265,33 @@ func TestTaskElicitationDirectChatGrantBindsToSession(t *testing.T) {
 	stranger := approvalHumanRequest(original, first.ID, "once")
 	stranger.Header.Set("X-User-ID", uuid.NewString())
 	testutil.Call(t, testHandler.RespondTaskElicitation, stranger).Want(404)
-	testutil.Call(t, testHandler.RespondTaskElicitation, approvalHumanRequest(original, first.ID, "once")).Want(200)
+	// Two clicks race for the same pending row. Exactly one may commit
+	// a receipt and a new task, even when the original run is terminal.
+	start := make(chan struct{})
+	codes := make(chan int, 2)
+	for range 2 {
+		req := approvalHumanRequest(original, first.ID, "once")
+		go func() {
+			<-start
+			rec := httptest.NewRecorder()
+			testHandler.RespondTaskElicitation(rec, req)
+			codes <- rec.Code
+		}()
+	}
+	close(start)
+	counts := map[int]int{}
+	counts[<-codes]++
+	counts[<-codes]++
+	if counts[200] != 1 || counts[409] != 1 {
+		t.Fatalf("response codes: %v", counts)
+	}
+	var receipts, continuations int
+	err := testPool.QueryRow(t.Context(), `SELECT
+      (SELECT count(*) FROM chat_message WHERE chat_session_id=$1 AND role='user' AND content LIKE '%fixture.app%'),
+      (SELECT count(*) FROM agent_task_queue WHERE chat_session_id=$1 AND id<>$2)`, session, original).Scan(&receipts, &continuations)
+	if err != nil || receipts != 1 || continuations != 1 {
+		t.Fatalf("receipts=%d continuations=%d err=%v", receipts, continuations, err)
+	}
 
 	otherSession := chatTask(dbfx.ChatSession(t, agentID))
 	if result := create(otherSession, 201); result.Approval == nil || len(result.Response) != 0 {

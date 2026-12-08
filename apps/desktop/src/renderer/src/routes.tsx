@@ -20,6 +20,7 @@ import { IssuesPage } from "@multica/views/issues/components";
 import { ProjectsPage } from "@multica/views/projects/components";
 import { DashboardPage } from "@multica/views/dashboard";
 import { AutopilotsPage } from "@multica/views/autopilots/components";
+import { CreativePage } from "@multica/views/creative";
 import { MyIssuesPage } from "@multica/views/my-issues";
 import { SkillsPage } from "@multica/views/skills";
 import { AppsPage } from "@multica/views/apps";
@@ -150,6 +151,7 @@ export const appRoutes: RouteObject[] = [
           { path: "projects/:id", element: <ProjectDetailPage /> },
           { path: "autopilots", element: <AutopilotsPage /> },
           { path: "autopilots/:id", element: <AutopilotDetailPage /> },
+          { path: "creative", element: <CreativePage /> },
           {
             path: "my-issues",
             element: (

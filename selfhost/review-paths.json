@@ -376,6 +376,7 @@
     "server/internal/handler/task_elicitation_test.go",
     "server/internal/handler/workspace.go",
     "server/internal/handler/workspace_delete_manifest_test.go",
+    "server/internal/service/chat_submission.go",
     "server/internal/service/task.go",
     "server/pkg/agent/agent.go",
     "server/pkg/agent/codex_elicitation.go",

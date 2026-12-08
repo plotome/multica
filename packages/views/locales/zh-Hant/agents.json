@@ -1032,6 +1032,7 @@
     "decline": "拒絕",
     "cancel": "取消請求",
     "details": "原始請求",
+    "chat_load_error": "無法載入應用程式授權。",
     "load_error": "無法載入應用程式授權。請重新開啟執行記錄後重試。",
     "response_error": "授權選擇未儲存。請重新整理請求後重試。"
   },

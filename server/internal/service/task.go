@@ -2521,7 +2521,15 @@ func (s *TaskService) SendDirectChatMessage(
 	uploaderID pgtype.UUID,
 	steer ...bool,
 ) (*DirectChatSendResult, error) {
-	return s.sendDirectChatMessage(ctx, session, agent, initiatorUserID, content, attachmentIDs, uploaderType, uploaderID, nil, len(steer) > 0 && steer[0])
+	return s.sendDirectChatMessage(ctx, session, agent, initiatorUserID, content, attachmentIDs, uploaderType, uploaderID, nil, nil, len(steer) > 0 && steer[0])
+}
+
+// RespondDirectChatApproval records the choice, receipt and continuation together.
+func (s *TaskService) RespondDirectChatApproval(ctx context.Context, session db.ChatSession, agent db.Agent, params db.RespondTaskElicitationParams, receipt string) (*DirectChatSendResult, error) {
+	if s.TxStarter == nil {
+		return nil, errors.New("chat approval requires a transaction")
+	}
+	return s.sendDirectChatMessage(ctx, session, agent, params.OwnerID, receipt, nil, "member", params.OwnerID, nil, &params, false)
 }
 
 func (s *TaskService) sendDirectChatMessage(
@@ -2534,6 +2542,7 @@ func (s *TaskService) sendDirectChatMessage(
 	uploaderType string,
 	uploaderID pgtype.UUID,
 	submission *chatSubmission,
+	approval *db.RespondTaskElicitationParams,
 	steer bool,
 ) (*DirectChatSendResult, error) {
 	// Build the per-task Composio overlay before the transaction — it can do
@@ -2601,6 +2610,12 @@ func (s *TaskService) sendDirectChatMessage(
 		}
 		if !carrier.RuntimeID.Valid {
 			return ErrChatTaskAgentNoRuntime
+		}
+
+		if approval != nil {
+			if _, err := qtx.RespondTaskElicitation(ctx, *approval); err != nil {
+				return fmt.Errorf("record chat approval: %w", err)
+			}
 		}
 
 		// The database status of every newly-created task is "queued" until a

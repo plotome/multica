@@ -1063,6 +1063,7 @@
     "decline": "Refuser",
     "cancel": "Annuler la demande",
     "details": "Demande originale",
+    "chat_load_error": "Impossible de charger les autorisations.",
     "load_error": "Impossible de charger les autorisations. Rouvrez l’exécution pour réessayer.",
     "response_error": "La réponse n’a pas été enregistrée. Actualisez la demande et réessayez."
   },

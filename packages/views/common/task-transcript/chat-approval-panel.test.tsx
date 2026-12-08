@@ -27,6 +27,20 @@ describe("direct chat approval panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
     await waitFor(() => expect(api.respondTaskElicitation).toHaveBeenCalledWith(pendingOnOlderRun.task_id, pendingOnOlderRun.id, "once"));
   });
+  it("shows the target and one refusal action", async () => {
+    renderPanel("run");
+    expect(await screen.findByText("com.apple.finder")).toBeVisible();
+    expect(screen.queryByText(/lcu/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Decline" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Cancel request" })).toBeNull();
+  });
+  it("announces failures loading the session", async () => {
+    vi.mocked(api.listChatSessionElicitations).mockRejectedValueOnce(new Error("offline"));
+    renderPanel("run");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load application approvals");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Allow once" })).toBeVisible();
+  });
   it("re-reads when a newer reply lands instead of polling", async () => {
     const { rerender } = renderPanel("run-1");
     await screen.findByText("Allow Computer Use to use Finder?");

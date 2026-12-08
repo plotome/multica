@@ -1032,6 +1032,7 @@
     "decline": "拒绝",
     "cancel": "取消请求",
     "details": "原始请求",
+    "chat_load_error": "无法加载应用授权。",
     "load_error": "无法加载应用授权。请重新打开运行记录重试。",
     "response_error": "授权选择未保存。请刷新请求后重试。"
   },

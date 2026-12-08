@@ -1038,6 +1038,7 @@
     "decline": "Rechazar",
     "cancel": "Cancelar solicitud",
     "details": "Solicitud original",
+    "chat_load_error": "No se pudieron cargar las aprobaciones de aplicaciones.",
     "load_error": "No se pudieron cargar las aprobaciones de aplicaciones. Vuelve a abrir la ejecución para intentarlo de nuevo.",
     "response_error": "No se pudo guardar la respuesta. Actualiza la solicitud e inténtalo de nuevo."
   },

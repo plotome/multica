@@ -66,21 +66,17 @@ and daemon change; fixtures do not prove Air desktop acceptance.
 
 ## Approval-surface isolation
 
-Requests to control Multica Desktop, Obsidian, common Web browsers, terminals
-and dedicated agent hosts are rejected before presenting choices. This prevents
-native CUA from clicking its own approval in those apps, including when a Web
-browser is not an ancestor of the daemon. Keep LCU's native host guard enabled;
-never set `LCU_ALLOW_AGENT_HOST_APPROVAL=1`.
+Multica does not maintain a custom server-side application blocklist in
+`ParseMCPElicitation`; application-level blocking is delegated to LCU and the
+native CUA runtime's own host guard (which blocks terminals, the native host
+app, notification center and ancestor host processes while allowing browsers,
+editors and Multica Desktop through explicit owner approval). Keep LCU's native
+host guard enabled; never set `LCU_ALLOW_AGENT_HOST_APPROVAL=1`.
 
-For this candidate, review approvals only in Multica Desktop or a protected
-Chrome/Safari/Firefox/Edge/Brave/Vivaldi/Opera/Arc browser. Do not approve a new
-unlisted browser or app containing approval controls. Browser-connector and
-audio approval modes are unsupported and fail closed. Existing external grants
-must be reviewed before activation. This is not OS-level isolation against an
-agent with independent shell/accessibility automation; actual consumer testing
-must establish the intended input boundary. A separate approval device is the
-stronger deployment option when the execution environment can control the
-operator's desktop independently.
+Other unsupported approval modes still fail closed. When approving Multica
+Desktop or a Web browser on the same machine that displays owner approvals,
+prefer single-use grants or a separate approval device so an active run cannot
+click unrelated approval controls on the operator's behalf.
 
 ## Host Codex runtime config
 

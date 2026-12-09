@@ -43,9 +43,6 @@ func ParseMCPElicitation(raw json.RawMessage) (MCPElicitation, error) {
 		if strings.TrimSpace(p.Meta.ToolParams.App) == "" || p.Meta.Origin != "" {
 			return p, fmt.Errorf("unsupported native application approval")
 		}
-		if isApplicationApprovalSurface(p.Meta.ToolParams.App) {
-			return p, fmt.Errorf("computer use cannot control an application that can display agent approvals: %s", p.Meta.ToolParams.App)
-		}
 	case "browser-use":
 		if p.Meta.ToolName != "access_browser_origin" || p.Meta.ToolParams.App != "" || !validBrowserOrigin(p.Meta.Origin) || len(p.Meta.Persist) != 0 {
 			return p, fmt.Errorf("unsupported browser-origin approval")
@@ -111,22 +108,4 @@ func ElicitationResponse(raw json.RawMessage, choice string) (json.RawMessage, e
 		}
 	}
 	return nil, fmt.Errorf("approval choice is not offered by this request")
-}
-
-// These hosts can display this run's own approval controls. Parent-process
-// detection alone is insufficient: the Web browser need not host the daemon.
-// This is defense in depth, not an OS-wide input isolation boundary. Operators
-// must use a listed approval host and keep LCU's own host guard enabled.
-func isApplicationApprovalSurface(app string) bool {
-	id := strings.ToLower(strings.TrimSpace(app))
-	for _, prefix := range []string{"com.google.chrome", "com.microsoft.edgemac", "org.mozilla.firefox", "com.brave.browser", "com.vivaldi.vivaldi", "com.operasoftware.opera", "com.apple.safari", "company.thebrowser.browser"} {
-		if strings.HasPrefix(id, prefix) {
-			return true
-		}
-	}
-	switch id {
-	case "ai.multica.desktop", "md.obsidian", "com.anthropic.claudefordesktop", "com.anthropic.claude-code", "com.openai.codex", "com.apple.terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.warp-stable", "dev.warp.warp-preview", "com.github.wez.wezterm", "org.alacritty", "net.kovidgoyal.kitty", "co.zeit.hyper", "com.microsoft.vscode", "com.todesktop.230313mzl4w4u92", "dev.zed.zed":
-		return true
-	}
-	return false
 }

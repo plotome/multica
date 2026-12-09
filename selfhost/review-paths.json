@@ -503,6 +503,14 @@
     "server/migrations/775_verification_code_hash_and_lockout.up.sql",
     "server/migrations/777_agent_secret_sealed_columns.down.sql",
     "server/migrations/778_data_encryption_key.down.sql",
+    "server/migrations/779_comment_pinned_at.up.sql",
+    "server/migrations/781_comment_pinned_at_validate.down.sql",
+    "server/migrations/781_comment_pinned_at_validate.up.sql",
+    "server/migrations/783_project_folder_parent.up.sql",
+    "server/migrations/796_comment_pinned_at.up.sql",
+    "server/migrations/798_comment_pinned_at_validate.down.sql",
+    "server/migrations/798_comment_pinned_at_validate.up.sql",
+    "server/migrations/800_project_folder_parent.up.sql",
     "server/pkg/db/queries/data_encryption_key.sql"
   ],
   "mini-selfhost-build": [

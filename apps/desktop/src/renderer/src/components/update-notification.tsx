@@ -131,9 +131,12 @@ export function UpdateNotification() {
   );
 
   useEffect(() => {
+    const updater = window.updater;
+    if (!updater) return;
+
     let active = true;
     const refresh = () => {
-      void window.updater
+      void updater
         .getPreferences?.()
         .then((p) => {
           if (active && p.mode === "coordinated")
@@ -142,7 +145,7 @@ export function UpdateNotification() {
         .catch(() => {});
     };
     refresh();
-    const dispose = window.updater.onForkCheck?.(refresh);
+    const dispose = updater.onForkCheck?.(refresh);
     return () => {
       active = false;
       dispose?.();

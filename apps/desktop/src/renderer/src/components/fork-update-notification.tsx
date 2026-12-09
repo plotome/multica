@@ -38,7 +38,7 @@ export function ForkUpdateNotification({
   return (
     <aside
       aria-label={text.title}
-      className="fixed bottom-4 right-4 z-50 w-80 rounded-lg border border-border bg-background p-4 shadow-lg"
+      className="fixed bottom-4 right-4 z-50 w-80 rounded-lg border border-border bg-background p-4 shadow-floating"
     >
       <p className="text-body font-medium">{text.title}</p>
       <p className="mt-2 text-caption text-muted-foreground">

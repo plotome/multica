@@ -91,7 +91,6 @@ func TestNativeElicitationWithRuntimeToolMetadata(t *testing.T) {
 	}
 	for _, bad := range []string{
 		strings.Replace(raw, `"app":"fixture"`, `"app":""`, 1),
-		strings.Replace(raw, `"app":"fixture"`, `"app":"ai.multica.desktop"`, 1),
 		strings.Replace(raw, `"tool_name":"get_app_state"`, `"tool_name":"get_app_state","origin":"https://example.com"`, 1),
 	} {
 		if _, err := ParseMCPElicitation(json.RawMessage(bad)); err == nil {
@@ -100,14 +99,28 @@ func TestNativeElicitationWithRuntimeToolMetadata(t *testing.T) {
 	}
 }
 
-func TestElicitationCannotControlApprovalSurfaces(t *testing.T) {
-	for _, app := range []string{"ai.multica.desktop", "com.google.Chrome", "com.apple.Safari", "org.mozilla.firefox", "com.microsoft.edgemac", "md.obsidian", "com.apple.Terminal", "com.anthropic.claudefordesktop"} {
+func TestElicitationAllowsAppsPreviouslyBlockedByCustomSurfaceList(t *testing.T) {
+	for _, app := range []string{
+		"ai.multica.desktop",
+		"com.google.Chrome",
+		"com.apple.Safari",
+		"org.mozilla.firefox",
+		"com.microsoft.edgemac",
+		"md.obsidian",
+		"com.microsoft.vscode",
+		"com.todesktop.230313mzl4w4u92",
+		"dev.zed.zed",
+	} {
 		raw := json.RawMessage(strings.Replace(nativeApproval, `"app":"fixture"`, `"app":"`+app+`"`, 1))
-		if _, err := ParseMCPElicitation(raw); err == nil {
-			t.Fatalf("approval host accepted: %s", app)
+		p, err := ParseMCPElicitation(raw)
+		if err != nil {
+			t.Fatalf("app rejected by protocol parser: %s: %v", app, err)
 		}
-		if _, err := ElicitationResponse(raw, "once"); err == nil {
-			t.Fatalf("approval host granted: %s", app)
+		if p.SubjectKey() != "app:"+app || p.Resource() != app {
+			t.Fatalf("unexpected subject/resource for %s: %+v", app, p)
+		}
+		if _, err := ElicitationResponse(raw, "once"); err != nil {
+			t.Fatalf("app grant response rejected: %s: %v", app, err)
 		}
 	}
 }

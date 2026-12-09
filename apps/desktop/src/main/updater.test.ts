@@ -216,7 +216,7 @@ describe("setupAutoUpdater", () => {
 
   it("keeps packaged Fork builds offline and rejects every installation entry point", async () => {
     ctx.isPackaged = true;
-    setupAutoUpdater(() => []);
+    const controller = setupAutoUpdater(() => []);
     await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
     expect(autoUpdater.autoDownload).toBe(false);
     expect(autoUpdater.autoInstallOnAppQuit).toBe(false);
@@ -226,6 +226,9 @@ describe("setupAutoUpdater", () => {
       expect(() => ctx.ipcHandlers.get(channel)!()).toThrow("manual updates");
     }
     expect(() => ctx.ipcHandlers.get("updater:set-automatic-updates")!(null, true)).toThrow("manual updates");
+    expect(await controller.checkForUpdates()).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(controller.getDownloadState()).toEqual({ status: "idle" });
+    await controller.installUpdate();
     expect(ctx.checkForUpdates).not.toHaveBeenCalled();
     expect(ctx.downloadUpdate).not.toHaveBeenCalled();
     expect(ctx.quitAndInstall).not.toHaveBeenCalled();

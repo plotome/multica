@@ -1,2 +1,0 @@
-ALTER TABLE doc DROP COLUMN IF EXISTS position;
-ALTER TABLE doc_folder DROP COLUMN IF EXISTS position;

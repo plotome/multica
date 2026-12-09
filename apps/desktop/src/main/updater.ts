@@ -81,6 +81,13 @@ export interface SetupAutoUpdaterOptions {
  coordinatedQuit?: (profile:string,lease:string,digest:string)=>Promise<void>;
   daemonGate?: UpdaterDaemonGate;
   platform?: NodeJS.Platform;
+  onDownloadStateChange?: (state: UpdaterDownloadState) => void;
+}
+
+export interface AutoUpdaterController {
+  checkForUpdates: () => Promise<ManualUpdateCheckResult>;
+  installUpdate: () => Promise<void>;
+  getDownloadState: () => UpdaterDownloadState;
 }
 
 const BUSY_INSTALL_COPY: Record<
@@ -256,9 +263,14 @@ function packagedForkFeed(platform: NodeJS.Platform): "github" | URL | null {
 export function setupAutoUpdater(
   getMainWindows: () => readonly BrowserWindow[],
   options: SetupAutoUpdaterOptions = {},
-): void {
+): AutoUpdaterController {
   const platform = options.platform ?? process.platform;
   const forkFeed = packagedForkFeed(platform);
+  const unavailable = (message: string): AutoUpdaterController => ({
+    checkForUpdates: async () => ({ ok: false, error: message, reason: "unavailable" }),
+    installUpdate: async () => {},
+    getDownloadState: () => ({ status: "idle" }),
+  });
   // Only separately packaged isolation apps can retain the experimental
   // coordinator. A regular Desktop always owns its local update lifecycle.
   if (app.isPackaged && !forkFeed && isIsolatedForkApp(app.getName()) && setupCoordinatedUpdater(
@@ -267,7 +279,7 @@ export function setupAutoUpdater(
   )) {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false;
-    return;
+    return unavailable("Use the coordinated update controls in Settings.");
   }
   // Packaged Fork builds are maintained with verified offline bundles. Never
   // consume an upstream feed or a cached pending installer, even on app quit.
@@ -285,7 +297,7 @@ export function setupAutoUpdater(
     for (const channel of ["updater:download", "updater:install"]) {
       ipcMain.handle(channel, () => { throw new Error(message); });
     }
-    return;
+    return unavailable(message);
   }
   if (forkFeed) {
     if (forkFeed !== "github") {
@@ -303,6 +315,7 @@ export function setupAutoUpdater(
   let downloadState: UpdaterDownloadState = { status: "idle" };
   const setDownloadState = (state: UpdaterDownloadState) => {
     downloadState = state;
+    options.onDownloadStateChange?.(state);
     broadcast("updater:download-state", state);
   };
   const reportDownloadFailure = (err: unknown) => {
@@ -506,7 +519,7 @@ export function setupAutoUpdater(
     return autoUpdater.downloadUpdate();
   });
 
-  ipcMain.handle("updater:install", async () => {
+  const installUpdate = async () => {
     if (forkFeed && (!updateReadyToInstall || !daemonGate)) {
       throw new Error("A downloaded update and local daemon gate are required");
     }
@@ -515,7 +528,9 @@ export function setupAutoUpdater(
       return;
     }
     await installWithDaemonGate(true);
-  });
+  };
+
+  ipcMain.handle("updater:install", installUpdate);
 
   ipcMain.handle(
     "updater:get-preferences",
@@ -553,7 +568,7 @@ export function setupAutoUpdater(
     },
   );
 
-  ipcMain.handle("updater:check", async (): Promise<ManualUpdateCheckResult> => {
+  const runManualUpdateCheck = async (): Promise<ManualUpdateCheckResult> => {
     try {
       const result = (await checkForUpdatesOnce()) as
         | { updateInfo: { version: string }; isUpdateAvailable?: boolean }
@@ -580,10 +595,18 @@ export function setupAutoUpdater(
         reason: classifyUpdaterError(err),
       };
     }
-  });
+  };
+
+  ipcMain.handle("updater:check", runManualUpdateCheck);
 
   // Initial check shortly after startup so we don't block boot, plus a
   // background poll for long-running sessions. Both are torn down when the
   // user disables automatic updates and re-armed when they turn them back on.
   scheduleBackgroundChecks();
+
+  return {
+    checkForUpdates: runManualUpdateCheck,
+    installUpdate,
+    getDownloadState: () => downloadState,
+  };
 }

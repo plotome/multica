@@ -230,6 +230,8 @@ var issueListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List issues in the workspace",
 	Long: "List issues in the workspace.\n\n" +
+		"Includes every lifecycle category by default. Use --open for unfinished\n" +
+		"issues. To find issues about a topic, use `multica issue search`.\n\n" +
 		"--property filters by a custom property, one member per flag. \"Name=Value\" is\n" +
 		"equality; the value is an option name or id (select, multi_select), true or\n" +
 		"false (checkbox), a member name, email or id (actor types), one list entry\n" +
@@ -553,6 +555,9 @@ var issueSearchCmd = &cobra.Command{
 	Long: "Search issues in the current workspace. The query matches issue titles,\n" +
 		"descriptions, and comment bodies, so a conclusion that only lives in a\n" +
 		"comment thread is still findable.\n\n" +
+		"Done and cancelled issues are left out unless you pass --include-closed;\n" +
+		"with it, cancelled issues rank below live ones unless the query is their\n" +
+		"exact title or identifier.\n\n" +
 		"A bare number or an identifier-shaped query (\"412\", \"AGE-412\") matches\n" +
 		"the issue with that number. The prefix is not validated, and number\n" +
 		"matches rank first, so pasting an identifier from another tracker can\n" +
@@ -1231,6 +1236,9 @@ func printIssuePullRequestsResult(cmd *cobra.Command, result map[string]any) err
 	if autoComplete, ok := result["auto_complete"].(map[string]any); ok {
 		printIssuePRAutoComplete(autoComplete)
 	}
+	if autoLink, ok := result["auto_link"].(map[string]any); ok {
+		printIssuePRAutoLink(autoLink)
+	}
 	return nil
 }
 
@@ -1854,13 +1862,15 @@ func runIssueCreate(cmd *cobra.Command, _ []string) error {
 	var createProperties map[string]json.RawMessage
 	if len(propertyFlags) > 0 {
 		var config struct {
-			IssueCreatePropertiesSupported bool `json:"issue_create_properties_supported"`
+			IssueCreatePropertiesSupported bool   `json:"issue_create_properties_supported"`
+			ServerVersion                  string `json:"server_version"`
 		}
 		if err := client.GetJSON(ctx, "/api/config", &config); err != nil {
 			return fmt.Errorf("check issue-create property support: %w", err)
 		}
 		if !config.IssueCreatePropertiesSupported {
-			return errors.New("this server version does not support atomic custom properties on issue creation; update the server before using --property")
+			return fmt.Errorf("this server version does not support atomic custom properties on issue creation%s; update the server before using --property",
+				cli.ServerVersionDetail(config.ServerVersion, cli.ClientVersion))
 		}
 		createProperties, err = buildIssueCreateProperties(ctx, client, propertyFlags)
 		if err != nil {
@@ -3086,6 +3096,7 @@ func runIssueCommentAdd(cmd *cobra.Command, args []string) error {
 		"Deliver the file itself with `multica issue comment add <issue-id> --attachment <path>` (repeatable); a link or image whose target is that same path is rewritten to the uploaded file and renders in place. Otherwise drop the link."); err != nil {
 		return err
 	}
+	warnBareCommentMentions(os.Stderr, content)
 
 	client, err := newAPIClient(cmd)
 	if err != nil {
@@ -3203,6 +3214,7 @@ func finishIssueCommentAdd(cmd *cobra.Command, issueDisplay string, steerTargets
 	} else {
 		fmt.Fprintf(os.Stderr, "Comment added to issue %s.\n", issueDisplay)
 		reportSteerOutcomes(os.Stderr, steerTargets, result)
+		reportBlockedMentions(os.Stderr, steerTargets, result)
 	}
 
 	output, _ := cmd.Flags().GetString("output")
@@ -4460,13 +4472,15 @@ func applyIssueBlockerFlags(ctx context.Context, client *cli.APIClient, cmd *cob
 		return nil
 	}
 	var capabilities struct {
-		IssueBlockersSupported bool `json:"issue_blockers_supported"`
+		IssueBlockersSupported bool   `json:"issue_blockers_supported"`
+		ServerVersion          string `json:"server_version"`
 	}
 	if err := client.GetJSON(ctx, "/api/config", &capabilities); err != nil {
 		return fmt.Errorf("check blocker support: %w", err)
 	}
 	if !capabilities.IssueBlockersSupported {
-		return errors.New("this server does not support issue blockers; update the server before using --blocked-by or --remove-blocked-by")
+		return fmt.Errorf("this server does not support issue blockers%s; update the server before using --blocked-by or --remove-blocked-by",
+			cli.ServerVersionDetail(capabilities.ServerVersion, cli.ClientVersion))
 	}
 
 	for _, flag := range []string{"blocked-by", "remove-blocked-by"} {

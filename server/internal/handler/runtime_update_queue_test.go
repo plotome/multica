@@ -275,14 +275,14 @@ func TestQueuedUpdateThroughHandlers(t *testing.T) {
 		{RuntimeID: rtB, SupportsQueuedUpdate: true, SupportsForkReleaseUpdate: true},
 		{RuntimeID: otherMachine, SupportsQueuedUpdate: true, SupportsForkReleaseUpdate: true},
 	} {
-		ack, _, err := testHandler.processHeartbeat(ctx, req.RuntimeID, req)
+		ack, _, err := testHandler.processHeartbeat(ctx, req.RuntimeID, req, nil)
 		if err != nil || ack.PendingUpdate != nil {
 			t.Fatalf("unexpected update offer: %+v, %v", ack, err)
 		}
 	}
 
 	// The heartbeat offers it as deferrable to the compatible target.
-	ack, _, err := testHandler.processHeartbeat(ctx, rtA, protocol.DaemonHeartbeatRequestPayload{RuntimeID: rtA, SupportsQueuedUpdate: true, SupportsForkReleaseUpdate: true})
+	ack, _, err := testHandler.processHeartbeat(ctx, rtA, protocol.DaemonHeartbeatRequestPayload{RuntimeID: rtA, SupportsQueuedUpdate: true, SupportsForkReleaseUpdate: true}, nil)
 	if err != nil || ack.PendingUpdate == nil || ack.PendingUpdate.ID != created.ID || !ack.PendingUpdate.Deferrable {
 		t.Fatalf("heartbeat offer = %+v, %v", ack, err)
 	}

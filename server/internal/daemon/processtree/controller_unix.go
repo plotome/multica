@@ -96,10 +96,14 @@ func finishGroup(pid int, signal func(int, syscall.Signal) error) error {
 	// members are found by a /proc scan, and one forked after that scan is
 	// only reached by a later pass. SIGKILL is harmless to zombies, and an
 	// empty group still answers ESRCH.
+	retrySig := syscall.Signal(0)
+	if runtime.GOOS == "linux" {
+		retrySig = syscall.SIGKILL
+	}
 	deadline := time.Now().Add(processTreeFinishTimeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
-		lastErr = signal(-pid, syscall.SIGKILL)
+		lastErr = signal(-pid, retrySig)
 		if groupHasFinished(pid, lastErr) {
 			return nil
 		}

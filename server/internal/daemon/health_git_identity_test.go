@@ -215,7 +215,7 @@ func TestConfigureCodexTaskShellEnvironment_AllowsDaemonManagedGHToken(t *testin
 		"MULTICA_TOKEN": "mat_task",
 		"GH_TOKEN":      "ghs_managed_bot",
 	}
-	if err := configureCodexTaskShellEnvironment("codex", codexHome, inherited, agentEnv, nil, discardLogger(), "GH_TOKEN"); err != nil {
+	if err := configureCodexTaskShellEnvironment("codex", codexHome, inherited, agentEnv, nil, nil, discardLogger(), "GH_TOKEN"); err != nil {
 		t.Fatalf("configureCodexTaskShellEnvironment: %v", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(codexHome, "config.toml"))
@@ -228,7 +228,7 @@ func TestConfigureCodexTaskShellEnvironment_AllowsDaemonManagedGHToken(t *testin
 
 	// Without daemonManagedEnvKeys, inherited host GH_TOKEN must still be dropped.
 	codexHomeHost := t.TempDir()
-	if err := configureCodexTaskShellEnvironment("codex", codexHomeHost, inherited, map[string]string{"MULTICA_TOKEN": "mat_task"}, nil, discardLogger()); err != nil {
+	if err := configureCodexTaskShellEnvironment("codex", codexHomeHost, inherited, map[string]string{"MULTICA_TOKEN": "mat_task"}, nil, nil, discardLogger()); err != nil {
 		t.Fatalf("configureCodexTaskShellEnvironment host: %v", err)
 	}
 	rawHost, err := os.ReadFile(filepath.Join(codexHomeHost, "config.toml"))

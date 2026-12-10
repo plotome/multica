@@ -422,6 +422,7 @@
     "server/internal/daemon/execenv/execenv.go",
     "server/internal/daemon/gc.go",
     "server/internal/daemon/gc_test.go",
+    "server/internal/daemon/health_git_identity_test.go",
     "server/internal/handler/private_project_test.go",
     "server/pkg/agent/agent.go",
     "server/pkg/protocol/events.go"
@@ -529,6 +530,7 @@
     "server/internal/daemon/execenv/execenv.go",
     "server/internal/daemon/gc.go",
     "server/internal/daemon/gc_test.go",
+    "server/internal/daemon/health_git_identity_test.go",
     "server/internal/handler/private_project_test.go",
     "server/pkg/agent/agent.go",
     "server/pkg/agent/codex.go",

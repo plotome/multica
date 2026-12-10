@@ -140,6 +140,20 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"824_mcp_call_log_ws_created_idx":                           "idx_mcp_call_log_ws_created",
+	"823_mcp_call_log_created_at_idx":                           "idx_mcp_call_log_created_at",
+	"822_mcp_call_log_ws_user_created_idx":                      "idx_mcp_call_log_ws_user_created",
+	"819_mcp_oauth_auth_code_expires_idx":                       "idx_mcp_oauth_auth_code_expires",
+	"818_mcp_oauth_token_workspace_idx":                         "idx_mcp_oauth_token_workspace",
+	"817_mcp_oauth_grant_workspace_idx":                         "idx_mcp_oauth_grant_workspace",
+	"816_mcp_oauth_grant_user_idx":                              "idx_mcp_oauth_grant_user",
+	"815_mcp_oauth_token_grant_idx":                             "idx_mcp_oauth_token_grant",
+	"814_mcp_oauth_token_hash_idx":                              "uq_mcp_oauth_token_hash",
+	"810_doc_folder_owner_idx":                                  "doc_folder_owner_private_idx",
+	"809_doc_owner_idx":                                         "doc_owner_private_idx",
+	"806_agent_task_queue_agent_active_index":                   "idx_agent_task_queue_agent_active",
+	"805_issue_notify_cursor_workspace_idx":                     "idx_issue_notify_cursor_workspace_id",
+	"804_issue_notify_cursor_pending_idx":                       "idx_issue_notify_cursor_pending_since",
 	"801_project_folder_parent_name_idx":                        "uq_project_folder_parent_name",
 	"797_comment_issue_pinned_idx":                              "comment_issue_pinned_idx",
 	"795_chat_pinned_agent_user_idx":                            "idx_chat_pinned_agent_user",

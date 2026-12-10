@@ -287,7 +287,7 @@ func TestDaemonWSHeartbeat_PipelinedProbesFindQueuedWork(t *testing.T) {
 		t.Fatalf("create local skill import request: %v", err)
 	}
 
-	ack, err := h.HandleDaemonWSHeartbeat(ctx, freshOnlineLeaseIdentity(runtimeID), runtimeID, protocol.DaemonHeartbeatRequestPayload{RuntimeID: runtimeID})
+	ack, err := h.HandleDaemonWSHeartbeat(ctx, freshOnlineLeaseIdentity(runtimeID), runtimeID, protocol.DaemonHeartbeatRequestPayload{RuntimeID: runtimeID, SupportsForkReleaseUpdate: true})
 	if err != nil {
 		t.Fatalf("HandleDaemonWSHeartbeat: %v", err)
 	}

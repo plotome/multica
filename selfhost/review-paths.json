@@ -194,6 +194,7 @@
     "server/internal/handler/fork_update.go",
     "server/internal/handler/fork_update_test.go",
     "server/internal/handler/private_project_test.go",
+    "server/internal/handler/heartbeat_redis_pipeline_test.go",
     "server/internal/handler/runtime_update.go",
     "server/internal/handler/runtime_update_authorization_test.go",
     "server/internal/handler/runtime_update_error_classification_test.go",

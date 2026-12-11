@@ -54,6 +54,7 @@ import { useAppForeground } from "../common/use-app-foreground";
 import { useRowMenu } from "../common/point-menu";
 import { useT } from "../i18n";
 import { AppLink, useIntentNavigate, useNavigation } from "../navigation";
+import { CreativeRailLink } from "../creative/creative-rail-link";
 import { AccountMenu } from "./account-menu";
 import { useAppShell } from "./app-shell-context";
 import { NewIssueButton, SearchButton } from "./global-actions";
@@ -500,6 +501,7 @@ export function AppRail({
           </SortableContext>
         </DndContext>
       )}
+      {!guest && <CreativeRailLink />}
       <div className="mt-auto flex flex-col items-center gap-1 pt-2">
         {footerSlot}
         <HelpLauncher />

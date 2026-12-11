@@ -305,6 +305,11 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "workspaces",
   "teams",
 
+  // Same-origin embedded apps
+  // `/creative/` serves the creative studio that the workspace `creative` page
+  // embeds, beside the web app on the same origin.
+  "creative",
+
   // API / integration prefixes
   // `api` above already covers `/api/*`; these guard against future top-level
   // API alias routes (e.g. `/v1`, `/graphql`) and against accidental workspace

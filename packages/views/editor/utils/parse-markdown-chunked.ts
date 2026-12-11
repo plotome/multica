@@ -1,5 +1,6 @@
 import type { JSONContent } from "@tiptap/core";
 import { findBlockCodeRanges } from "@multica/ui/markdown/linkify";
+import { hasReferenceDefinitions } from "./markdown-source-blocks";
 
 /**
  * Above this source size, ContentEditor parses markdown in chunks instead of in
@@ -38,6 +39,10 @@ export function parseMarkdownChunked(
   markdown: string,
   chunkSize = MARKDOWN_CHUNK_SIZE,
 ): JSONContent {
+  // A link definition serves the whole document, so a chunk without it would
+  // read its references as text and the next save would drop their URLs.
+  if (hasReferenceDefinitions(markdown)) return manager.parse(markdown);
+
   const lines = markdown.split("\n");
   const chunks: string[] = [];
   let current: string[] = [];

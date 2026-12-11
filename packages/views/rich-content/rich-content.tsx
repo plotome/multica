@@ -68,6 +68,7 @@ import {
   type WorkspaceEntityRef,
 } from "../editor/utils/link-handler";
 import { preprocessMarkdown } from "../editor/utils/preprocess";
+import { inlineMathToRemark } from "../editor/utils/inline-math";
 import { highlightToHtml } from "../editor/utils/highlight-markdown";
 import { AttachmentDownloadProvider } from "../editor/attachment-download-context";
 import { useOpenAttachmentLink } from "../editor/use-open-attachment-link";
@@ -685,7 +686,7 @@ const renderedMarkdown = new Map<string, RenderedMarkdown>();
 
 function renderMarkdown(content: string, cdnDomain: string): RenderedMarkdown {
   const processed = highlightToHtml(
-    preprocessMarkdown(content, { cdnDomain, autolinkIssueIdentifiers: true }),
+    inlineMathToRemark(preprocessMarkdown(content, { cdnDomain, autolinkIssueIdentifiers: true })),
   );
   return {
     processed,

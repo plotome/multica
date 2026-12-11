@@ -19,6 +19,7 @@ import {
   updateYFragment,
   yXmlFragmentToProseMirrorRootNode,
 } from "@tiptap/y-tiptap";
+import { installMarkdownTextEscaping } from "../utils/markdown-text-escape";
 import { preprocessMarkdown } from "../utils/preprocess";
 import {
   MARKDOWN_CHUNK_THRESHOLD,
@@ -56,10 +57,11 @@ export function createDocumentCodec(opts: { cdnDomain?: string } = {}): Document
   const extensions = createMarkdownSchemaExtensions();
   const schema = getSchema(extensions);
   const manager = new MarkdownManager({ ...MARKDOWN_OPTIONS, marked: createMarkedInstance(), extensions });
+  installMarkdownTextEscaping(manager);
   const cdnDomain = opts.cdnDomain ?? "";
 
   const parse = (markdown: string): JSONContent => {
-    const source = preprocessMarkdown(markdown, { cdnDomain });
+    const source = preprocessMarkdown(markdown, { cdnDomain, preserveSource: true });
     if (!source.trim()) return { type: "doc", content: [{ type: "paragraph" }] };
     return source.length > MARKDOWN_CHUNK_THRESHOLD
       ? parseMarkdownChunked(manager, source)

@@ -393,6 +393,10 @@
     "server/pkg/protocol/elicitation_test.go",
     "server/pkg/protocol/events.go"
   ],
+  "docs-comments-narrow-overlay": [
+    "packages/views/docs/components/doc-comments-panel.tsx",
+    "packages/views/docs/components/doc-page.tsx"
+  ],
   "fork-cli-archives": [
     "apps/desktop/scripts/bundle-cli.mjs",
     "server/cmd/multica/cmd_update.go",
@@ -460,6 +464,24 @@
     "packages/views/locales/zh-Hant/agents.json",
     "packages/views/locales/zh-Hant/settings.json",
     "packages/views/locales/zh-Hant/squads.json"
+  ],
+  "markdown-source-fidelity": [
+    "packages/views/editor/content-editor.tsx",
+    "packages/views/editor/extensions/code-block.ts",
+    "packages/views/editor/extensions/index.ts",
+    "packages/views/editor/readonly-content-math.test.tsx",
+    "packages/views/editor/schema/codec.ts",
+    "packages/views/editor/schema/index.ts",
+    "packages/views/editor/schema/markdown-fidelity.test.ts",
+    "packages/views/editor/schema/markdown-nodes.ts",
+    "packages/views/editor/schema/math.ts",
+    "packages/views/editor/utils/inline-math.test.ts",
+    "packages/views/editor/utils/inline-math.ts",
+    "packages/views/editor/utils/markdown-source-blocks.ts",
+    "packages/views/editor/utils/markdown-text-escape.ts",
+    "packages/views/editor/utils/parse-markdown-chunked.ts",
+    "packages/views/editor/utils/preprocess.ts",
+    "packages/views/rich-content/rich-content.tsx"
   ],
   "migration-compatibility": [
     "docs/agent-secret-encryption.md",

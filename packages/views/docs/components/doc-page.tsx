@@ -612,7 +612,7 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
               })}
         </div>
       )}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div className="@container/doc relative flex min-h-0 flex-1 overflow-hidden">
       <div
         ref={attachScrollRef}
         data-tab-scroll-root={restoreScroll ? "doc-body" : undefined}
@@ -793,13 +793,18 @@ function DocCommentsDrawer({
   // The doc column takes its new width in one step and only the drawer moves:
   // animating the width would lay out the whole doc on every frame. On the way
   // out the drawer leaves the flow at once and slides off above the doc.
+  // Where the two do not fit side by side it lies over the doc, full width on
+  // a phone, instead of squeezing the text into a sliver.
   return (
     <motion.div
       inert={!isPresent}
       initial={reduceMotion ? false : { x: "100%" }}
       animate={{ x: 0, transition: { duration: reduceMotion ? 0 : UI_MOTION_DURATION.fast, ease: UI_EASE_OUT } }}
       exit={{ x: "100%", transition: { duration: reduceMotion ? 0 : UI_MOTION_DURATION.micro, ease: UI_EASE_IN } }}
-      className={cn("flex h-full shrink-0", !isPresent && "absolute inset-y-0 right-0")}
+      className={cn(
+        "absolute inset-y-0 right-0 z-20 flex h-full w-full shrink-0 @md/doc:w-auto",
+        isPresent && "@3xl/doc:static",
+      )}
     >
       {children}
     </motion.div>

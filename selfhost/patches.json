@@ -484,6 +484,46 @@
         "TestIssueStatusTodoHints",
         "TestStatusHintMatrixMatchesServerTrigger"
       ]
+    },
+    {
+      "id": "markdown-source-fidelity",
+      "issue": "MYA-3172",
+      "kind": "bugfix",
+      "reason": "Saving a doc or issue from the editor rewrote or dropped frontmatter, comments, footnotes, wiki links, custom callouts, table references and images, and padded tables past the length limit.",
+      "merge_notes": "Source blocks are ordinary code blocks so older collaborating clients keep them; add no node types without a rollout plan. Re-check the replaced @tiptap/markdown method on upgrades, and drop parts upstream fixes.",
+      "introduced_by": "5f05ed9e504c609705712b0f90a6e1d5bb70263a",
+      "required_files": [
+        "packages/views/editor/schema/markdown-fidelity.test.ts",
+        "packages/views/editor/utils/markdown-source-blocks.ts",
+        "packages/views/editor/utils/inline-math.test.ts"
+      ],
+      "required_tests": [
+        {
+          "file": "packages/views/editor/schema/markdown-fidelity.test.ts",
+          "name": "resolves references in table cells and keeps their definitions"
+        },
+        {
+          "file": "packages/views/editor/schema/markdown-fidelity.test.ts",
+          "name": "leaves code alone"
+        },
+        {
+          "file": "packages/views/editor/schema/markdown-fidelity.test.ts",
+          "name": "keeps text on both sides of an image"
+        }
+      ]
+    },
+    {
+      "id": "docs-comments-narrow-overlay",
+      "issue": "MYA-3172",
+      "kind": "bugfix",
+      "reason": "On a phone the open comments panel squeezed the doc into a one-character column.",
+      "merge_notes": "Class changes only; drop when upstream overlays the panel on narrow screens.",
+      "introduced_by": "5f05ed9e504c609705712b0f90a6e1d5bb70263a",
+      "required_files": [
+        "packages/views/docs/components/doc-comments-panel.tsx",
+        "packages/views/docs/components/doc-page.tsx"
+      ],
+      "required_tests": []
     }
   ]
 }

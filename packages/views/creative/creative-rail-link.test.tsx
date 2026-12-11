@@ -1,0 +1,44 @@
+import type { ReactNode } from "react";
+import { screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { renderWithI18n } from "../test/i18n";
+import { CreativeRailLink } from "./creative-rail-link";
+
+const state = vi.hoisted(() => ({ pathname: "/acme/issues", slug: "acme" as string | null }));
+
+vi.mock("@multica/core/paths", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/paths")>()),
+  useWorkspaceSlug: () => state.slug,
+}));
+vi.mock("../navigation", () => ({
+  AppLink: ({ children, href, newTabTitle: _t, ...props }: { children: ReactNode; href: string; newTabTitle?: string } & React.ComponentProps<"a">) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+  useNavigation: () => ({ pathname: state.pathname }),
+}));
+vi.mock("@multica/ui/components/common/tooltip-hint", () => ({
+  TooltipHint: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
+describe("CreativeRailLink", () => {
+  it("links to the workspace's creative page and marks it current there", () => {
+    state.pathname = "/acme/issues";
+    const { unmount } = renderWithI18n(<CreativeRailLink />);
+    const link = screen.getByRole("link", { name: "Studio" });
+    expect(link.getAttribute("href")).toBe("/acme/creative");
+    expect(link.getAttribute("aria-current")).toBeNull();
+    unmount();
+    state.pathname = "/acme/creative";
+    renderWithI18n(<CreativeRailLink />);
+    expect(screen.getByRole("link", { name: "Studio" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("renders nothing outside a workspace", () => {
+    state.slug = null;
+    const { container } = renderWithI18n(<CreativeRailLink />);
+    expect(container.innerHTML).toBe("");
+    state.slug = "acme";
+  });
+});

@@ -297,6 +297,13 @@
       ]
     },
     {
+      "label": "Same-origin embedded apps",
+      "description": "`/creative/` serves the creative studio that the workspace `creative` page embeds, beside the web app on the same origin.",
+      "slugs": [
+        "creative"
+      ]
+    },
+    {
       "label": "API / integration prefixes",
       "description": "`api` above already covers `/api/*`; these guard against future top-level API alias routes (e.g. `/v1`, `/graphql`) and against accidental workspace slugs that read like API identifiers.",
       "slugs": [

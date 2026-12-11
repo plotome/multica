@@ -157,6 +157,19 @@ persistent-worktree idle retention, since documents have no terminal status;
 active conversation locks protect them during execution. Delivered branches
 survive checkout collection.
 
+## Creative studio entry
+
+The rail's Studio item opens `/{workspace}/creative`, which embeds the creative
+studio from `/creative/` on the web app's origin (the app URL on Desktop) in an
+iframe. The host runs `creative-bridge/v1`: after the studio posts `ready`, it
+sends `init` with the server URL, a bearer token, the resolved theme and the
+locale, to the studio's origin only, and again on every `ready` or change.
+Desktop passes its own token; the web app, which uses cookies, issues one with
+`POST /api/cli-token`. The studio may post `navigate` to open an issue or a
+project. The studio checks the protocol version and shows an upgrade prompt on
+a mismatch, so the host only changes when the version does. `creative` is a
+reserved workspace slug because `/creative/` belongs to the studio.
+
 ## Air Desktop artifact
 
 On this fork, a merged pull request to `main` triggers the Air Desktop

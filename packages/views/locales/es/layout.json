@@ -30,6 +30,7 @@
     "attachment": "Adjunto",
     "create_agent": "Crear agente",
     "unknown": "Página desconocida",
+    "creative": "Estudio creativo",
     "my_agents": "Trabajo de mis agentes",
     "doc": "Documento",
     "docFolder": "Carpeta"
@@ -107,6 +108,9 @@
     "team": "Equipo",
     "chat": "Chat",
     "autopilots": "Auto",
+    "creative": "Estudio",
+    "creative_full": "Estudio creativo",
+    "creative_token_failed": "No se pudo iniciar sesión en el estudio",
     "switch_workspace": "Cambiar de espacio de trabajo",
     "pin_workspace": "Fijar espacio de trabajo",
     "unpin_workspace": "Desfijar espacio de trabajo",

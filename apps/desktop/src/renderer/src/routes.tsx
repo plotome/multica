@@ -9,6 +9,7 @@ import { useRenderedRouteStore } from "./stores/rendered-route-store";
 // modal) already imports this barrel, so a lazy import would not split it.
 import { IssuesPage } from "@multica/views/issues/components";
 
+const CreativePage = lazy(() => import("@multica/views/creative").then((m) => ({ default: m.CreativePage })));
 const DocsHomePage = lazy(() => import("@multica/views/docs").then((m) => ({ default: m.DocsHomePage })));
 const DocRoute = lazy(() => import("./pages/doc-pages").then((m) => ({ default: m.DocRoute })));
 const DocHistoryRoute = lazy(() => import("./pages/doc-pages").then((m) => ({ default: m.DocHistoryRoute })));
@@ -122,6 +123,7 @@ export const appRoutes: RouteObject[] = [
           { path: "projects/:id", element: <ProjectDetailPage /> },
           { path: "autopilots", element: <AutopilotsPage /> },
           { path: "autopilots/:id", element: <AutopilotDetailPage /> },
+          { path: "creative", element: <CreativePage /> },
           {
             path: "my-issues",
             element: (

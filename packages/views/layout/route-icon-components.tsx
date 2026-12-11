@@ -21,6 +21,7 @@ import {
   FileArchive,
   FileAudio,
   FileVideo,
+  FilePen,
   FileQuestion,
   type IconComponent,
 } from "@multica/ui/icons";
@@ -56,6 +57,7 @@ export const ROUTE_ICON_COMPONENTS: Record<RouteIconName, IconComponent> = {
   FileArchive,
   FileAudio,
   FileVideo,
+  FilePen,
   FileQuestion,
 };
 

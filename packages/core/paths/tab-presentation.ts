@@ -55,6 +55,7 @@ export type TabLabelKey =
   | "attachment"
   | "create_agent"
   | "my_agents"
+  | "creative"
   | "unknown";
 
 /** How a tab's title should be produced. */
@@ -166,6 +167,11 @@ export function resolveTabPresentation(
       return {
         visual: { kind: "icon", icon: "Bot" },
         title: { kind: "tab", tabKey: "my_agents" },
+      };
+    case "creative":
+      return {
+        visual: { kind: "icon", icon: "FilePen" },
+        title: { kind: "tab", tabKey: "creative" },
       };
     case "issue":
       return {

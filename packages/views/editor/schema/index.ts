@@ -13,9 +13,7 @@ import Link from "@tiptap/extension-link";
 import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
-import { Table } from "@tiptap/extension-table";
 import { TaskList } from "@tiptap/extension-list";
-import { Markdown } from "@tiptap/markdown";
 import { Marked, type marked } from "marked";
 import type { AnyExtension } from "@tiptap/core";
 import { CodeBlockExtension } from "../extensions/code-block";
@@ -27,6 +25,7 @@ import { BlockMathSchema, InlineMathSchema } from "./math";
 import { ImageSchema } from "./image";
 import { SlashCommandSchema } from "./slash-command";
 import { CalloutSchema } from "./callout";
+import { CjkStrong, MarkdownParagraph, MarkdownTable, MarkdownWithEscaping } from "./markdown-nodes";
 import { ToggleContentSchema, ToggleSchema, ToggleSummarySchema } from "./toggle";
 
 export { FileCardSchema } from "./file-card";
@@ -36,6 +35,8 @@ export { ImageSchema } from "./image";
 export { SlashCommandSchema } from "./slash-command";
 export { CalloutSchema, CALLOUT_TONES, isCalloutTone, type CalloutTone } from "./callout";
 export { ToggleSchema, ToggleSummarySchema, ToggleContentSchema } from "./toggle";
+
+export { CjkStrong, MarkdownParagraph, MarkdownTable, MarkdownWithEscaping } from "./markdown-nodes";
 
 export const STARTER_KIT_OPTIONS: Partial<StarterKitOptions> = {
   // Every level Markdown can express. The Markdown parser keeps the source
@@ -88,7 +89,8 @@ export function createMarkedInstance(): typeof marked {
  *  their Markdown codecs, and no views, plugins that need a DOM, or pickers. */
 export function createMarkdownSchemaExtensions(): AnyExtension[] {
   return [
-    StarterKit.configure({ ...STARTER_KIT_OPTIONS, undoRedo: false }),
+    StarterKit.configure({ ...STARTER_KIT_OPTIONS, paragraph: false, undoRedo: false }),
+    MarkdownParagraph,
     PatchedListItem,
     PatchedOrderedList,
     TaskList,
@@ -96,7 +98,7 @@ export function createMarkdownSchemaExtensions(): AnyExtension[] {
     CodeBlockExtension,
     Link.extend({ inclusive: false }).configure({ openOnClick: false, autolink: false }),
     ImageSchema,
-    Table.configure({ resizable: false, renderWrapper: true }),
+    MarkdownTable.configure({ resizable: false, renderWrapper: true }),
     TableRow,
     TableHeader,
     TableCell,
@@ -107,7 +109,8 @@ export function createMarkdownSchemaExtensions(): AnyExtension[] {
     ToggleSchema,
     ToggleSummarySchema,
     ToggleContentSchema,
-    Markdown.configure({ ...MARKDOWN_OPTIONS, marked: createMarkedInstance() }),
+    CjkStrong,
+    MarkdownWithEscaping.configure({ ...MARKDOWN_OPTIONS, marked: createMarkedInstance() }),
     FileCardSchema,
     MentionSchema,
     SlashCommandSchema,

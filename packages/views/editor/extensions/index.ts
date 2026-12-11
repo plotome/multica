@@ -28,9 +28,7 @@ import Typography from "@tiptap/extension-typography";
 import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
-import { Table } from "@tiptap/extension-table";
 import { TaskList } from "@tiptap/extension-list";
-import { Markdown } from "@tiptap/markdown";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { CollaborationSelectionSync } from "./collaboration-selection";
@@ -40,7 +38,11 @@ import { coalesceAwarenessChanges } from "./coalesced-awareness";
 import {
   COLLAB_FIELD,
   createMarkedInstance,
+  CjkStrong,
   ImageSchema,
+  MarkdownParagraph,
+  MarkdownTable,
+  MarkdownWithEscaping,
   MARKDOWN_OPTIONS,
   STARTER_KIT_OPTIONS,
 } from "../schema";
@@ -189,10 +191,13 @@ export function createEditorExtensions(
   return [
     StarterKit.configure({
       ...STARTER_KIT_OPTIONS,
+      // MarkdownParagraph replaces it.
+      paragraph: false,
       // Yjs owns history in a collaborative document: its undo only reverts
       // this user's own changes, never a collaborator's or an agent's.
       ...(options.collaboration ? { undoRedo: false } : {}),
     }),
+    MarkdownParagraph,
     PatchedListItem,
     PatchedOrderedList,
     // Checkbox task lists: `- [ ]` / `- [x]`. TaskList + TaskItem ship their own
@@ -218,7 +223,7 @@ export function createEditorExtensions(
     // shrink below min-content, so the horizontal scrollbar lands on the
     // page-level scroll container instead of the table itself. That covers
     // renderHTML; the editor itself draws TableView, the readonly tables' frame.
-    Table.extend({
+    MarkdownTable.extend({
       addKeyboardShortcuts() {
         return {
           ...this.parent?.(),
@@ -249,7 +254,8 @@ export function createEditorExtensions(
     ToggleContentExtension,
     MoveBlockExtension,
     TaskPrefixChipExtension,
-    Markdown.configure({ ...MARKDOWN_OPTIONS, marked: createMarkedInstance() }),
+    CjkStrong,
+    MarkdownWithEscaping.configure({ ...MARKDOWN_OPTIONS, marked: createMarkedInstance() }),
     // Make Cmd+C / Cmd+X / drag write Markdown source to clipboard text/plain
     // so users can copy rich content out as the original Markdown.
     createMarkdownCopyExtension(),

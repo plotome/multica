@@ -652,6 +652,7 @@ const ContentEditor = forwardRef<ContentEditorRef, ContentEditorProps>(
         initialContent: markdown
           ? preprocessMarkdown(markdown, {
               cdnDomain: configStore.getState().cdnDomain,
+              preserveSource: true,
             })
           : "",
       };
@@ -928,6 +929,7 @@ const ContentEditor = forwardRef<ContentEditorRef, ContentEditorProps>(
         const incoming = markdown
           ? preprocessMarkdown(markdown, {
               cdnDomain: configStore.getState().cdnDomain,
+              preserveSource: true,
             })
           : "";
         const incomingNormalized = normalizeMarkdown(incoming);

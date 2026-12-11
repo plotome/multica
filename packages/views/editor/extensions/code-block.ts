@@ -5,6 +5,7 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tip
 import { ReplaceStep, replaceStep } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { createLowlight } from "lowlight";
+import { isSourceBlockLanguage } from "../utils/markdown-source-blocks";
 
 type Lowlight = ReturnType<typeof createLowlight>;
 interface HighlightSpan {
@@ -21,6 +22,8 @@ interface HastNode {
 function highlightSpans(node: PMNode, lowlight: Lowlight, defaultLanguage: string | null): HighlightSpan[] {
   const language = node.attrs.language || defaultLanguage;
   const text = node.textContent;
+  // Left plain: guessing a language would color prose at random.
+  if (isSourceBlockLanguage(language)) return [];
   const tree = language && lowlight.registered(language) ? lowlight.highlight(language, text) : lowlight.highlightAuto(text);
   const spans: HighlightSpan[] = [];
   let at = 0;
@@ -267,6 +270,7 @@ export const CodeBlockExtension = CodeBlockLowlight.extend({
   },
   renderMarkdown(node, helpers) {
     const content = helpers.renderChildren(node.content ?? []);
+    if (isSourceBlockLanguage(node.attrs?.language) && !node.attrs?.meta) return content;
     // A literal fence inside the code must not close the serialized block.
     let fenceLength = 3;
     for (const [run] of content.matchAll(/`+/g)) {

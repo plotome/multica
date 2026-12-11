@@ -4,6 +4,7 @@ import { preprocessLinks } from "@multica/ui/markdown/linkify";
 import { preprocessMentionShortcodes } from "@multica/ui/markdown/mentions";
 import { preprocessFileCards } from "@multica/ui/markdown/file-cards";
 import { preprocessIssueIdentifiers } from "@multica/ui/markdown/issue-identifiers";
+import { preserveMarkdownSource } from "./markdown-source-blocks";
 import { stripChannelMediaMarkers } from "@multica/core/types/attachment-url";
 
 /**
@@ -29,6 +30,9 @@ import { stripChannelMediaMarkers } from "@multica/core/types/attachment-url";
  * readonly renderer (which resolves the identifier to a UUID at render time)
  * passes it.
  *
+ * `preserveSource` is for the paths that load Markdown to edit and save it
+ * (see markdown-source-blocks.ts); the readonly renderer must not pass it.
+ *
  * `cdnDomain` is an explicit parameter rather than an imperative
  * `configStore.getState()` read inside this function. The CDN config arrives
  * asynchronously after auth, so a one-shot read made this transform silently
@@ -40,7 +44,7 @@ import { stripChannelMediaMarkers } from "@multica/core/types/attachment-url";
  */
 export function preprocessMarkdown(
   markdown: string,
-  opts: { cdnDomain: string; autolinkIssueIdentifiers?: boolean },
+  opts: { cdnDomain: string; autolinkIssueIdentifiers?: boolean; preserveSource?: boolean },
 ): string {
   if (!markdown) return "";
   const { cdnDomain } = opts;
@@ -49,7 +53,9 @@ export function preprocessMarkdown(
   // editable Tiptap parser or readonly renderer sees it; the ContentEditor
   // separately retains the raw controlled value as its server merge base.
   const visibleMarkdown = stripChannelMediaMarkers(markdown);
-  const step1 = preprocessMentionShortcodes(visibleMarkdown);
+  const step1 = preprocessMentionShortcodes(
+    opts.preserveSource ? preserveMarkdownSource(visibleMarkdown) : visibleMarkdown,
+  );
   const step2 = opts?.autolinkIssueIdentifiers
     ? preprocessIssueIdentifiers(step1)
     : step1;

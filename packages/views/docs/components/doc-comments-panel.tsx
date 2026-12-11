@@ -489,7 +489,7 @@ export function DocCommentsPanel({
   return (
     <aside
       aria-label={t(($) => $.comments.title)}
-      className="flex w-[360px] shrink-0 flex-col border-l bg-background"
+      className="flex w-full shrink-0 flex-col bg-background @md/doc:w-[360px] @md/doc:border-l"
     >
       <div className="flex h-11 shrink-0 items-center gap-1.5 border-b px-3">
         <MessageSquare className="size-4 text-muted-foreground" />

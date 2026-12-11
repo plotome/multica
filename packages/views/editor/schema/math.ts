@@ -3,6 +3,7 @@
  * collaboration server can parse and serialize documents in Node.
  */
 import { Node, mergeAttributes } from "@tiptap/core";
+import { matchInlineMath } from "../utils/inline-math";
 
 export const InlineMathSchema = Node.create({
   name: "inlineMath",
@@ -42,9 +43,21 @@ export const InlineMathSchema = Node.create({
     ];
   },
 
-  // Single-dollar inline math is intentionally not parsed from Markdown and has
-  // no typing input rule. Dollar amounts like `$100~$120` must stay literal;
-  // users should write explicit `$$...$$` blocks for math.
+  // `$…$` has no typing input rule, and matchInlineMath leaves dollar amounts
+  // like `$100~$120` literal.
+  markdownTokenizer: {
+    name: "inlineMath",
+    level: "inline" as const,
+    start: (src: string) => src.indexOf("$"),
+    tokenize(src: string, tokens: any[]) {
+      const match = matchInlineMath(src, String(tokens.at(-1)?.raw ?? "").slice(-1));
+      if (!match) return undefined;
+      return { type: "inlineMath", raw: match.raw, attributes: { expression: match.expression } };
+    },
+  },
+
+  parseMarkdown: (token: any, helpers: any) => helpers.createNode("inlineMath", token.attributes),
+
   renderMarkdown: (node: any) => {
     const expression = String(node.attrs?.expression ?? "");
     return `$${expression}$`;

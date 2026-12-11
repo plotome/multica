@@ -31,4 +31,10 @@ describe("dollar amounts in markdown", () => {
     const { container } = render(<Markdown>{"$$\nE = mc^2\n$$"}</Markdown>);
     expect(container.querySelector(".katex")).not.toBeNull();
   });
+
+  it("ReadonlyContent renders inline $ math", () => {
+    const { container } = render(<ReadonlyContent content="Let $E=mc^2$ hold." />);
+    expect(container.querySelector(".katex")).not.toBeNull();
+    expect(container.querySelector(".katex-display")).toBeNull();
+  });
 });

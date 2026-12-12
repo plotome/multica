@@ -696,6 +696,15 @@
     "server/cmd/multica/status_hints.go",
     "server/cmd/multica/status_hints_test.go"
   ],
+  "task-kind-runtime-brief": [
+    "docs/selfhost-updates.md",
+    "server/internal/daemon/daemon.go",
+    "server/internal/daemon/execenv/execenv.go",
+    "server/internal/daemon/execenv/runtime_config_commands_test.go",
+    "server/internal/daemon/execenv/runtime_config_sections.go",
+    "server/internal/daemon/execenv/runtime_config_slim.go",
+    "server/internal/daemon/execenv/runtime_config_slim_test.go"
+  ],
   "telegram-delivery-ownership-errors": [
     "server/internal/integrations/telegram/delivery.go",
     "server/internal/integrations/telegram/outbound.go",

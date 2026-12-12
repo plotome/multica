@@ -557,6 +557,25 @@
           "name": "keeps the studio loaded while the page is away and shows the same frame on return"
         }
       ]
+    },
+    {
+      "id": "task-kind-runtime-brief",
+      "introduced_by": "137cbfa6f5063fe1a566aab027dafd6a7c572728",
+      "required_files": [
+        "server/internal/daemon/execenv/runtime_config_slim.go",
+        "server/internal/daemon/execenv/runtime_config_slim_test.go",
+        "docs/selfhost-updates.md"
+      ],
+      "required_tests": [
+        "TestRuntimeBriefSlimLengthAndKeyRulesByKind",
+        "TestRuntimeBriefSkipsDuplicateCheckoutWhenWorktreeExists",
+        "TestRuntimeBriefPreservesProviderDifferencesAcrossKinds",
+        "TestAvailableCommandsKeepsCompressedContracts"
+      ],
+      "issue": "MYA-3077 / MYA-3215",
+      "kind": "feature",
+      "reason": "Agents receive command guidance for their task kind and avoid fetching repositories they already have as a prepared local worktree.",
+      "merge_notes": "Retire after an upstream equivalent passes the task-kind, provider, worktree, and brief-size regressions with the same inputs."
     }
   ]
 }

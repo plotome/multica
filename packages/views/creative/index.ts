@@ -1,1 +1,1 @@
-export { CreativePage } from "./creative-page";
+export { CreativePage, CreativeStudioHost } from "./creative-page";

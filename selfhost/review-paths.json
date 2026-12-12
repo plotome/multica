@@ -210,6 +210,7 @@
     "server/pkg/protocol/messages.go"
   ],
   "creative-studio-entry": [
+    "apps/desktop/src/renderer/src/components/desktop-layout.tsx",
     "apps/desktop/src/renderer/src/routes.tsx",
     "apps/web/app/[workspaceSlug]/(dashboard)/creative/page.tsx",
     "docs/selfhost-updates.md",
@@ -222,6 +223,7 @@
     "packages/views/creative/creative-rail-link.tsx",
     "packages/views/creative/index.ts",
     "packages/views/layout/app-rail.tsx",
+    "packages/views/layout/dashboard-layout.tsx",
     "packages/views/locales/en/layout.json",
     "packages/views/locales/es/layout.json",
     "packages/views/locales/fr/layout.json",

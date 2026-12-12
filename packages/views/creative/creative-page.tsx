@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { cn } from "@multica/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
@@ -23,7 +24,51 @@ function useStudioToken() {
   });
 }
 
+/**
+ * Keep-alive: the studio is a full app (≈2 MB, a document fetch, its own
+ * scroll and drafts), and both shells unmount a route on every navigation —
+ * desktop even mounts only the active tab. So the iframe lives in
+ * CreativeStudioHost, mounted once per shell beside the routed content, and the
+ * routed CreativePage only says "show it now". Leaving the page hides the
+ * studio instead of destroying it; coming back shows it as it was.
+ */
+let mountedPages = 0;
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+const isShown = () => mountedPages > 0;
+
+/** The routed page: shows the shell's studio while it is mounted. */
 export function CreativePage() {
+  useEffect(() => {
+    mountedPages += 1;
+    listeners.forEach((l) => l());
+    return () => {
+      mountedPages -= 1;
+      listeners.forEach((l) => l());
+    };
+  }, []);
+  return <div className="min-h-0 flex-1" />;
+}
+
+/**
+ * Mount once in the shell's content column (a `relative` box). Renders
+ * nothing until the studio is first opened, then keeps it alive.
+ */
+export function CreativeStudioHost() {
+  const shown = useSyncExternalStore(subscribe, isShown, () => false);
+  const [opened, setOpened] = useState(shown);
+  useEffect(() => {
+    if (shown) setOpened(true);
+  }, [shown]);
+  return opened ? <StudioFrame shown={shown} /> : null;
+}
+
+function StudioFrame({ shown }: { shown: boolean }) {
   const { t } = useT("layout");
   const locale = useLocale();
   const { resolvedTheme } = useTheme();
@@ -38,6 +83,9 @@ export function CreativePage() {
   // not the renderer's file:// origin.
   const src = navigation.getShareableUrl(CREATIVE_STUDIO_PATH);
   const studioOrigin = useMemo(() => new URL(src).origin, [src]);
+  // A string, not the navigation object: that changes on every route change,
+  // and the kept-alive studio must not be re-initialised by navigation.
+  const multicaUrl = new URL(navigation.getShareableUrl("/")).origin;
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -60,17 +108,23 @@ export function CreativePage() {
     if (!readyCount || !token.data) return;
     frame.current?.contentWindow?.postMessage(
       creativeInit({
-        multicaUrl: new URL(navigation.getShareableUrl("/")).origin,
+        multicaUrl,
         token: token.data,
         theme: resolvedTheme === "dark" ? "dark" : "light",
         locale,
       }),
       studioOrigin,
     );
-  }, [readyCount, token.data, resolvedTheme, locale, navigation, studioOrigin]);
+  }, [readyCount, token.data, resolvedTheme, locale, multicaUrl, studioOrigin]);
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    // visibility:hidden also takes the hidden studio out of focus order and
+    // the accessibility tree, without unloading it.
+    <div
+      data-testid="creative-studio-host"
+      aria-hidden={!shown}
+      className={cn("absolute inset-0 flex min-h-0 flex-col bg-page-canvas", !shown && "pointer-events-none invisible")}
+    >
       {token.isError && (
         <p role="alert" className="px-4 py-2 text-body text-destructive">
           {t(($) => $.rail.creative_token_failed)}

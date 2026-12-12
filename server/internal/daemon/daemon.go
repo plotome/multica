@@ -9631,6 +9631,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 
 	originalSkillContext := taskCtx.AgentSkills
 	taskCtx = execenv.ApplyPreparedSkillNames(taskCtx, env.PreparedSkillNames)
+	taskCtx.PreparedLocalWorktree = env.LocalWorktree != nil
 	// usesCustomProfileCommand is the same provenance the backend receives as
 	// agent.Config.BuiltinRuntime: it separates the provider's own discovered
 	// binary from an arbitrary command speaking its protocol. Reused here so

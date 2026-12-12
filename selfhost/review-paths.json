@@ -215,6 +215,9 @@
     "apps/web/app/[workspaceSlug]/(dashboard)/creative/page.tsx",
     "docs/selfhost-updates.md",
     "packages/core/paths/reserved-slugs.ts",
+    "packages/core/paths/route-icons.ts",
+    "packages/core/paths/tab-presentation.ts",
+    "packages/core/paths/tab-subject.ts",
     "packages/views/creative/bridge.test.ts",
     "packages/views/creative/bridge.ts",
     "packages/views/creative/creative-page.test.tsx",
@@ -224,6 +227,7 @@
     "packages/views/creative/index.ts",
     "packages/views/layout/app-rail.tsx",
     "packages/views/layout/dashboard-layout.tsx",
+    "packages/views/layout/route-icon-components.tsx",
     "packages/views/locales/en/layout.json",
     "packages/views/locales/es/layout.json",
     "packages/views/locales/fr/layout.json",
@@ -691,6 +695,15 @@
   "status-change-no-run-hint": [
     "server/cmd/multica/status_hints.go",
     "server/cmd/multica/status_hints_test.go"
+  ],
+  "task-kind-runtime-brief": [
+    "docs/selfhost-updates.md",
+    "server/internal/daemon/daemon.go",
+    "server/internal/daemon/execenv/execenv.go",
+    "server/internal/daemon/execenv/runtime_config_commands_test.go",
+    "server/internal/daemon/execenv/runtime_config_sections.go",
+    "server/internal/daemon/execenv/runtime_config_slim.go",
+    "server/internal/daemon/execenv/runtime_config_slim_test.go"
   ],
   "telegram-delivery-ownership-errors": [
     "server/internal/integrations/telegram/delivery.go",

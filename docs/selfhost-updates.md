@@ -170,6 +170,22 @@ project. The studio checks the protocol version and shows an upgrade prompt on
 a mismatch, so the host only changes when the version does. `creative` is a
 reserved workspace slug because `/creative/` belongs to the studio.
 
+## Runtime command brief
+
+Route command guidance by task kind. Issue runs keep the issue workflow and
+command contracts. Chat, run-only autopilots, and doc discussions get the
+commands relevant to their work. Quick-create keeps its single-create workflow.
+
+Use the execution environment's prepared worktree to decide whether checkout
+guidance is needed. For a prepared local worktree, refer to checkout only for
+additional repositories. A project resource on its own does not prove the
+worktree exists. Keep the CLI identity, authorization boundaries, wakeups,
+delivery rules, and provider lifecycle guidance.
+
+Before retiring this patch for an upstream equivalent, run the task-kind,
+provider, and worktree regression cases against the replacement. Check the
+rendered guidance and size using the same inputs.
+
 ## Air Desktop artifact
 
 On this fork, a merged pull request to `main` triggers the Air Desktop

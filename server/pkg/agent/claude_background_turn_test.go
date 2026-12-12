@@ -80,6 +80,36 @@ func TestClaudeBackgroundTurnKeepsHookInputOpen(t *testing.T) {
 			t.Fatalf("result = %+v, want the reply to the queued prompt", r)
 		}
 	})
+
+	// A background task can finish while the main turn's final model call is
+	// still in flight: task_notification and an empty background_tasks_changed
+	// arrive before the main result, and Claude Code dequeues the notification
+	// into a follow-up turn immediately after result. Closing stdin at the main
+	// result causes the follow-up turn's hook callback reply to fail with
+	// "file already closed" and fail an already-completed run.
+	t.Run("notification enqueued before main result", func(t *testing.T) {
+		r := run(t, "enqueued_before_result", "")
+		if r.Status != "completed" || r.Output != "notification turn ran its tool" {
+			t.Fatalf("result = %+v, want the queued notification turn answered", r)
+		}
+	})
+
+	// When a mid-turn task_notification was already folded into the main turn,
+	// no follow-up turn starts after result and stdin must still close cleanly
+	// rather than hanging.
+	t.Run("notification folded into main turn closes cleanly", func(t *testing.T) {
+		r := run(t, "folded_before_result", "")
+		if r.Status != "completed" || r.Output != "reply to do the work" {
+			t.Fatalf("result = %+v, want clean completion after folded notification", r)
+		}
+	})
+
+	t.Run("two notifications enqueued before main result", func(t *testing.T) {
+		r := run(t, "two_enqueued_before_result", "")
+		if r.Status != "completed" || r.Output != "notification turn ran its tool" {
+			t.Fatalf("result = %+v, want both queued notification turns answered", r)
+		}
+	})
 }
 
 // runFakeClaudeBackgroundTurn mirrors the background-task frames Claude Code
@@ -196,6 +226,15 @@ func runFakeClaudeBackgroundTurn() {
 	switch variant {
 	case "after_result", "task_outlives_turn":
 		tasks("bg1")
+	case "enqueued_before_result", "folded_before_result":
+		tasks("bg1")
+		notify("bg1")
+		tasks()
+	case "two_enqueued_before_result":
+		tasks("bg1", "bg2")
+		notify("bg1")
+		notify("bg2")
+		tasks()
 	}
 	reply := "reply to " + promptText(prompt)
 	assistant(reply)
@@ -221,6 +260,25 @@ func runFakeClaudeBackgroundTurn() {
 		notify("bg2")
 		tasks()
 		notificationTurn("2")
+	case "enqueued_before_result":
+		// Mirror Claude Code dequeuing the queued notification immediately after
+		// emitting the main turn's result.
+		time.Sleep(2 * time.Millisecond)
+		notificationTurn("1")
+	case "two_enqueued_before_result":
+		time.Sleep(2 * time.Millisecond)
+		notificationTurn("1")
+		time.Sleep(2 * time.Millisecond)
+		notificationTurn("2")
+	case "late_hook_after_eof":
+		// Wait until daemon closes stdin on result, then emit a late hook
+		// callback right before exiting (simulating a shutdown/late hook race).
+		for range frames {
+		}
+		msg := claudeSupplementHook("Stop", "")
+		msg.RequestID = "late-after-eof"
+		_ = out.Encode(msg)
+		return
 	}
 	// Like the CLI, exit once stdin reaches EOF with nothing left to run.
 	for range frames {

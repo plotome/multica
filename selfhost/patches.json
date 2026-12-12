@@ -296,12 +296,13 @@
       ],
       "required_tests": [
         "TestClaudeBackgroundTurnKeepsHookInputOpen",
-        "TestClaudeHookReplyFailureReportsRuntimeSource"
+        "TestClaudeHookReplyFailureReportsRuntimeSource",
+        "TestClaudeLateControlRequestAfterInputClosedDoesNotFailCompletedTurn"
       ],
-      "issue": "MYA-2343 (#65, #66)",
+      "issue": "MYA-2343 (#65, #66), MYA-3172",
       "kind": "bugfix",
-      "reason": "Background Claude turns need live hook input and actionable diagnostics when the reply transport fails.",
-      "merge_notes": "Preserve transport errors at the failing write and test background turn input."
+      "reason": "Background Claude turns need live hook input and actionable diagnostics when the reply transport fails, without closing stdin before queued mid-turn notifications or crashing completed turns on late post-EOF hooks.",
+      "merge_notes": "Preserve transport errors at the failing write, keep stdin open across mid-turn queued task notifications, and ignore late control_request after intentional stdin closure."
     },
     {
       "id": "persistent-worktree-clone-materialization",

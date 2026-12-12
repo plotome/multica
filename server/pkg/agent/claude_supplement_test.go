@@ -279,6 +279,71 @@ func TestClaudeHookReplyFailureReportsRuntimeSource(t *testing.T) {
 	}
 }
 
+func TestClaudeLateControlRequestAfterInputClosedDoesNotFailCompletedTurn(t *testing.T) {
+	t.Run("unit", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		pr, pw := io.Pipe()
+		_ = pr.Close()
+		turn := &claudeTurn{
+			supplements: newClaudeSupplementSession(ctx),
+			proc: &claudeProcess{
+				stdin:       pw,
+				inputWriter: &claudeInputWriter{w: pw},
+			},
+			cancel:        cancel,
+			controlErrors: make(chan error, 1),
+		}
+		turn.closeInputAfterControls()
+		turn.handleMessage(claudeSupplementHook("UserPromptSubmit", ""))
+		turn.controlWrites.Wait()
+		select {
+		case err := <-turn.controlErrors:
+			t.Fatalf("late control_request after intentional stdin close reported error: %v", err)
+		default:
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("late control_request after intentional stdin close cancelled turn: %v", ctx.Err())
+		}
+	})
+
+	t.Run("end_to_end", func(t *testing.T) {
+		self, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+		b, err := New("claude", Config{
+			ExecutablePath: self,
+			Logger:         discard,
+			Env: map[string]string{
+				"CLAUDE_FAKE_MODE":               "background_turn",
+				"CLAUDE_FAKE_BACKGROUND_VARIANT": "late_hook_after_eof",
+				"IS_SANDBOX":                     "1",
+			},
+		})
+		if err != nil {
+			t.Fatalf("New(claude): %v", err)
+		}
+		sess, err := b.Execute(context.Background(), "do the work", ExecOptions{
+			Cwd:                  t.TempDir(),
+			Model:                "claude-opus-5-5",
+			Timeout:              10 * time.Second,
+			EnableTaskSupplement: true,
+			HandshakeTimeout:     2 * time.Second,
+		})
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		for range sess.Messages {
+		}
+		r := <-sess.Result
+		if r.Status != "completed" || r.Output != "reply to do the work" || r.Error != "" {
+			t.Fatalf("result = %+v, want completed without late hook failure", r)
+		}
+	})
+}
+
 func TestClaudeSupplementWriteFailureIsNotDelivery(t *testing.T) {
 	s := activeClaudeSupplementSession(t)
 	done := queueClaudeSupplement(t, s, t.Context(), "input", 1)

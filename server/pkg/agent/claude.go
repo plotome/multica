@@ -52,6 +52,24 @@ func claudeErrorResultGrace() time.Duration {
 	return 10 * time.Second
 }
 
+// claudeNotificationSettleNanos optionally overrides, in nanoseconds, how long
+// a one-shot claude turn keeps stdin open after a result when a
+// task_notification arrived earlier and no background tasks remain. Set via
+// atomic store in tests; zero keeps the default.
+var claudeNotificationSettleNanos atomic.Int64
+
+// claudeNotificationSettle bounds the wait for Claude Code to dequeue a
+// task_notification into a follow-up turn after emitting result. Measured
+// dequeue latency in Claude Code 2.1.346 is ~1ms; if the notification was
+// already folded into the completed turn, no follow-up turn starts and stdin
+// closes once this window elapses.
+func claudeNotificationSettle() time.Duration {
+	if n := claudeNotificationSettleNanos.Load(); n > 0 {
+		return time.Duration(n)
+	}
+	return 500 * time.Millisecond
+}
+
 // claudeCommandLifecycleMinVersion is the oldest Claude Code verified to report
 // queued and started command_lifecycle events for a stream-json prompt that
 // carries a uuid, before that prompt's result. 2.1.205 reports none.
@@ -247,11 +265,13 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 		proc.setActiveTurn(nil)
 
 		turn.mu.Lock()
+		turn.stopNotificationSettleLocked()
 		turn.coalescer.flushAll()
 		sawResult := turn.sawResult
 		resultIsError := turn.resultIsError
 		terminalReasonError := turn.terminalReasonError
 		sawAsyncLaunch := turn.sawAsyncLaunch
+		hasBackgroundWork := turn.backgroundTasks > 0 || turn.pendingNotifications > 0
 		sessionID := turn.sessionID
 		lastAssistantText := turn.lastAssistantText
 		finalResultText := turn.finalResultText
@@ -290,6 +310,7 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 			!resultIsError &&
 			terminalReasonError == "" &&
 			!sawAsyncLaunch &&
+			!hasBackgroundWork &&
 			!cancelledOrTimedOut &&
 			writeErr == nil &&
 			scanErr == nil &&
@@ -441,6 +462,7 @@ type claudeTurn struct {
 	controlMu       sync.Mutex
 	pendingControls int
 	closeRequested  bool
+	inputClosed     bool
 
 	mu sync.Mutex
 	// Resuming a session can make Claude Code finish other work before the
@@ -455,15 +477,18 @@ type claudeTurn struct {
 	ownLifecycleReported bool
 	ownCommandStarted    bool
 	// A one-shot process outlives its turn while a background task it
-	// started (Monitor, run_in_background) runs, and opens a turn of its own
-	// when the task reports. That turn still sends the SDK hook callbacks; a
-	// callback that cannot be answered because stdin is closed cancels the
-	// tool call with Claude Code's "The user doesn't want to take this action"
-	// text. So stdin stays open while tasks run or a notification turn is due.
-	backgroundTasks          int
-	notificationPending      bool
-	inputCloseDeferred       bool
-	turnActive               bool
+	// started (Monitor, run_in_background, or a timed-out Bash command moved
+	// to the background) runs, and opens a turn of its own when the task
+	// reports. That turn still sends SDK hook callbacks; a callback that
+	// cannot be answered because stdin is closed either cancels tool calls or
+	// fails the completed run with "file already closed". Keep stdin open
+	// while tasks run or a task_notification may open a follow-up turn.
+	backgroundTasks       int
+	pendingNotifications  int
+	inputCloseDeferred    bool
+	notificationSettle    *time.Timer
+	notificationSettleGen uint64
+	turnActive            bool
 	lastAssistantText        string
 	finalResultText          string
 	sawResult                bool
@@ -489,6 +514,7 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 	switch msg.Type {
 	case "stream_event", "assistant", "user", "control_request":
 		t.turnActive = true
+		t.stopNotificationSettleLocked()
 	}
 	switch msg.Type {
 	case "stream_event":
@@ -555,6 +581,9 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 		// Some SDK versions identify an orphan notification by origin alone.
 		if !t.ownCommandStarted && (t.otherCommandStarted || t.ownLifecycleReported ||
 			(!t.sawResult && msg.Origin != nil && msg.Origin.Kind != "")) {
+			if msg.Origin.kind() == claudeOriginTaskNotification && t.pendingNotifications > 0 {
+				t.pendingNotifications--
+			}
 			t.mu.Unlock()
 			t.backend.cfg.Logger.Info("claude: ignoring result of a command this turn did not send",
 				"turn_command_uuid", t.commandUUID,
@@ -564,10 +593,10 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 			)
 			return
 		}
-		t.notificationPending = false
+		if msg.Origin.kind() == claudeOriginTaskNotification && t.pendingNotifications > 0 {
+			t.pendingNotifications--
+		}
 		t.turnActive = false
-		holdInput := t.backgroundTasks > 0
-		t.inputCloseDeferred = holdInput
 		t.sawResult = true
 		t.finalResultText = msg.ResultText
 		t.resultIsError = msg.IsError
@@ -602,14 +631,27 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 			}
 		}
 		failed := t.resultIsError || t.terminalReasonError != ""
+		oneShot := t.proc != nil && !t.proc.pooled
+		holdInput := oneShot && !failed && (t.backgroundTasks > 0 || t.pendingNotifications > 0)
+		t.inputCloseDeferred = holdInput
+		if holdInput {
+			if t.backgroundTasks > 0 {
+				t.stopNotificationSettleLocked()
+			} else {
+				t.armNotificationSettleLocked()
+			}
+		} else {
+			t.stopNotificationSettleLocked()
+		}
 		t.mu.Unlock()
 		t.resultOnce.Do(func() { close(t.resultCh) })
-		if !t.proc.pooled {
+		if oneShot {
 			// Keep draining stdout while accepted control replies finish
 			// writing. Once those replies drain, stdin closes; requests
 			// arriving after that cannot be answered. While background tasks
-			// run, the process will open more turns, so only supplements end.
-			if holdInput && !failed {
+			// run or a task_notification may open a follow-up turn, keep stdin
+			// open and only end supplements.
+			if holdInput {
 				t.endInitializer()
 			} else {
 				t.closeInputAfterControls()
@@ -630,13 +672,22 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 	case "control_request":
 		supplements := t.supplements
 		t.mu.Unlock()
+		t.controlMu.Lock()
+		if t.inputClosed {
+			t.controlMu.Unlock()
+			if t.backend != nil && t.backend.cfg.Logger != nil {
+				t.backend.cfg.Logger.Warn("claude: ignoring late control_request after stdin closed",
+					"request_id", msg.RequestID,
+				)
+			}
+			return
+		}
+		t.pendingControls++
+		t.controlMu.Unlock()
 		var reply func(io.Writer) error
 		if supplements != nil {
 			reply, _ = supplements.prepareHook(msg)
 		}
-		t.controlMu.Lock()
-		t.pendingControls++
-		t.controlMu.Unlock()
 		t.controlWrites.Add(1)
 		go func(msg claudeSDKMessage, reply func(io.Writer) error) {
 			defer t.controlWrites.Done()
@@ -681,17 +732,53 @@ func (o *claudeResultOrigin) kind() string {
 const (
 	claudeSubtypeBackgroundTasksChanged = "background_tasks_changed"
 	claudeSubtypeTaskNotification       = "task_notification"
+	claudeOriginTaskNotification        = "task-notification"
 )
+
+// stopNotificationSettleLocked cancels any armed post-result settle timer and
+// invalidates an in-flight callback. Called with t.mu held.
+func (t *claudeTurn) stopNotificationSettleLocked() {
+	t.notificationSettleGen++
+	if t.notificationSettle != nil {
+		t.notificationSettle.Stop()
+		t.notificationSettle = nil
+	}
+}
+
+// armNotificationSettleLocked schedules stdin closure after a brief settle
+// window if no follow-up notification turn starts. Called with t.mu held.
+func (t *claudeTurn) armNotificationSettleLocked() {
+	t.stopNotificationSettleLocked()
+	gen := t.notificationSettleGen
+	t.notificationSettle = time.AfterFunc(claudeNotificationSettle(), func() {
+		t.onNotificationSettle(gen)
+	})
+}
+
+func (t *claudeTurn) onNotificationSettle(gen uint64) {
+	t.mu.Lock()
+	if t.notificationSettleGen != gen || !t.inputCloseDeferred || t.turnActive || t.backgroundTasks > 0 {
+		t.mu.Unlock()
+		return
+	}
+	t.inputCloseDeferred = false
+	t.pendingNotifications = 0
+	t.notificationSettle = nil
+	t.mu.Unlock()
+	t.closeInputAfterControls()
+}
 
 // noteBackgroundTaskEventLocked tracks a one-shot process's background work
 // after its turn's result and reports whether stdin can close now: the
 // process is between turns, no task runs, and no notification turn is due.
-// A notification that arrives during a turn is folded into it, so the next
-// result clears notificationPending. Called with t.mu held.
+// A notification that arrives during a turn may be folded into the turn or
+// dequeued immediately after result, so pendingNotifications only decrements
+// on a task-notification result or settles via armNotificationSettleLocked.
+// Called with t.mu held.
 func (t *claudeTurn) noteBackgroundTaskEventLocked(msg claudeSDKMessage) bool {
 	switch msg.Subtype {
 	case claudeSubtypeTaskNotification:
-		t.notificationPending = true
+		t.pendingNotifications++
 	case claudeSubtypeBackgroundTasksChanged:
 		t.backgroundTasks = len(msg.Tasks)
 	default:
@@ -700,9 +787,15 @@ func (t *claudeTurn) noteBackgroundTaskEventLocked(msg claudeSDKMessage) bool {
 	if t.proc == nil || t.proc.pooled || !t.inputCloseDeferred {
 		return false
 	}
-	if t.turnActive || t.backgroundTasks > 0 || t.notificationPending {
+	if t.turnActive || t.backgroundTasks > 0 {
+		t.stopNotificationSettleLocked()
 		return false
 	}
+	if t.pendingNotifications > 0 {
+		t.armNotificationSettleLocked()
+		return false
+	}
+	t.stopNotificationSettleLocked()
 	t.inputCloseDeferred = false
 	return true
 }
@@ -731,7 +824,8 @@ func (t *claudeTurn) closeInputAfterControls() {
 	t.controlMu.Lock()
 	defer t.controlMu.Unlock()
 	t.closeRequested = true
-	if t.pendingControls == 0 {
+	if t.pendingControls == 0 && !t.inputClosed {
+		t.inputClosed = true
 		t.closeInput()
 	}
 }
@@ -740,7 +834,8 @@ func (t *claudeTurn) controlReplied() {
 	t.controlMu.Lock()
 	defer t.controlMu.Unlock()
 	t.pendingControls--
-	if t.closeRequested && t.pendingControls == 0 {
+	if t.closeRequested && t.pendingControls == 0 && !t.inputClosed {
+		t.inputClosed = true
 		t.closeInput()
 	}
 }

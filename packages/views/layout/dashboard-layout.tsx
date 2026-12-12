@@ -17,6 +17,7 @@ import { SpacePanel } from "./space-panel";
 import { WorkspacePresencePrefetch } from "./workspace-presence-prefetch";
 import { AppShellSkeleton } from "./workspace-loader";
 import { GlobalShortcuts } from "./global-shortcuts";
+import { CreativeStudioHost } from "../creative";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -79,6 +80,7 @@ export function DashboardLayout({
                   <NavigationProgress />
                   <WorkspaceTrialNotices />
                   {children}
+                  <CreativeStudioHost />
                   <ModalRegistry />
                   <SourceBackfillModal />
                   {extra}

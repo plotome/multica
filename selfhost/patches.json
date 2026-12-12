@@ -531,7 +531,7 @@
       "issue": "MYA-3037",
       "kind": "feature",
       "reason": "Authors open the creative studio from the Multica rail on web and desktop instead of a separate browser tab, signed in as themselves.",
-      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink /> after the sortable spaces. Keep creative-bridge/v1 messages and the `creative` reserved slug. Drop the patch only if the studio stops being embedded.",
+      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink /> after the sortable spaces. The iframe lives in <CreativeStudioHost />, mounted once beside the routed content in DashboardLayout (web) and next to <TabContent /> in desktop-layout.tsx, so leaving the page hides the studio instead of reloading it; CreativePage only marks it shown. Keep creative-bridge/v1 messages and the `creative` reserved slug. Drop the patch only if the studio stops being embedded.",
       "introduced_by": "517bd7c96a852c4459c8ab4e2a58aa89660ec704",
       "required_files": [
         "packages/views/creative/bridge.ts",
@@ -551,6 +551,10 @@
         {
           "file": "packages/views/creative/creative-rail-link.test.tsx",
           "name": "links to the workspace's creative page and marks it current there"
+        },
+        {
+          "file": "packages/views/creative/creative-page.test.tsx",
+          "name": "keeps the studio loaded while the page is away and shows the same frame on return"
         }
       ]
     }

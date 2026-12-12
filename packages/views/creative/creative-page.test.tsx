@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/i18n";
 import { CREATIVE_BRIDGE_PROTOCOL } from "./bridge";
-import { CreativePage } from "./creative-page";
+import { CreativePage, CreativeStudioHost } from "./creative-page";
 
 const state = vi.hoisted(() => ({
   token: null as string | null,
@@ -25,13 +25,23 @@ vi.mock("@multica/ui/components/common/theme-provider", () => ({
   useTheme: () => ({ resolvedTheme: "dark" }),
 }));
 
+function Shell({ page = true }: { page?: boolean }) {
+  return (
+    <>
+      {page && <CreativePage />}
+      <CreativeStudioHost />
+    </>
+  );
+}
+
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  renderWithI18n(
+  const wrap = (page: boolean) => (
     <QueryClientProvider client={client}>
-      <CreativePage />
-    </QueryClientProvider>,
+      <Shell page={page} />
+    </QueryClientProvider>
   );
+  const view = renderWithI18n(wrap(true));
   const frame = screen.getByTitle("Creative studio") as HTMLIFrameElement;
   const studio = frame.contentWindow!;
   const posted = vi.spyOn(studio, "postMessage").mockImplementation(() => {});
@@ -39,7 +49,7 @@ function renderPage() {
     act(() => {
       window.dispatchEvent(new MessageEvent("message", { data, source }));
     });
-  return { frame, posted, send };
+  return { frame, posted, send, setPage: (page: boolean) => view.rerender(wrap(page)) };
 }
 
 describe("CreativePage", () => {
@@ -89,6 +99,30 @@ describe("CreativePage", () => {
     send({ protocol: CREATIVE_BRIDGE_PROTOCOL, type: "navigate", target: { kind: "issue", id: "MUL-7" } });
     send({ protocol: CREATIVE_BRIDGE_PROTOCOL, type: "navigate", target: { kind: "project", id: "p-1" } });
     expect(state.push.mock.calls).toEqual([["/acme/issues/MUL-7"], ["/acme/projects/p-1"]]);
+  });
+
+  it("keeps the studio loaded while the page is away and shows the same frame on return", () => {
+    const { frame, setPage } = renderPage();
+    const host = screen.getByTestId("creative-studio-host");
+    expect(host.getAttribute("aria-hidden")).toBe("false");
+    setPage(false);
+    expect(screen.getByTestId("creative-studio-host").getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByTestId("creative-studio-host").className).toContain("invisible");
+    expect(frame.isConnected).toBe(true);
+    setPage(true);
+    expect(screen.getByTitle("Creative studio")).toBe(frame);
+    expect(screen.getByTestId("creative-studio-host").getAttribute("aria-hidden")).toBe("false");
+  });
+
+  it("loads nothing until the studio is first opened", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderWithI18n(
+      <QueryClientProvider client={client}>
+        <Shell page={false} />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByTitle("Creative studio")).toBeNull();
+    expect(state.issueCliToken).not.toHaveBeenCalled();
   });
 
   it("ignores messages that do not come from the studio frame", async () => {

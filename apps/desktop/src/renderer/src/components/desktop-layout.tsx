@@ -65,6 +65,7 @@ import { WindowOverlay } from "./window-overlay";
 import { UpdateNotification } from "./update-notification";
 import { WindowToolbar } from "./window-toolbar";
 import { useWindowChrome } from "@/hooks/use-window-chrome";
+import { CreativeStudioHost } from "@multica/views/creative";
 
 const TOP_BAR_HEIGHT_CLASS = "h-10";
 const RAIL_WIDTH = 56;
@@ -610,6 +611,8 @@ export function DesktopShell() {
                     <NavigationProgress />
                     {slug && <WorkspaceTrialNotices />}
                     <TabContent />
+                    {/* Outside TabContent so switching tabs or routes hides the studio instead of reloading it. */}
+                    {slug && <CreativeStudioHost />}
                     {slug && <FloatingChat />}
                     {slug && <StarPrompt />}
                     {slug && <WhatsNewDeck />}

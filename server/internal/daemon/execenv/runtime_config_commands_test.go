@@ -38,17 +38,17 @@ var availableCommandsKinds = map[string]TaskContextForEnv{
 
 // TestAvailableCommandsKeepsCompressedContracts pins what MUL-8292 kept when it
 // moved command detail out of the brief and into `--help` and the
-// multica-platform references. Each entry is a behaviour the agent needs at
-// the moment it reaches for the command, not something it can look up after
-// the fact; the removed parts (wakeup condition catalogue, PR snapshot
-// mechanics, actor-filter recipe) are covered where the pointer leads.
-//
-// Every kind and provider is checked: chat and autopilot carry the same
-// section but no Workflow or Comment Formatting, so a rule kept only as a
-// pointer into those sections would silently disappear there.
+// multica-platform references. Issue kinds keep the core issue-loop contracts;
+// chat and run-only autopilot carry slim command pointers and defer detailed
+// issue manuals to `--help` and the multica-platform skill.
 func TestAvailableCommandsKeepsCompressedContracts(t *testing.T) {
 	t.Parallel()
-	for kind, ctx := range availableCommandsKinds {
+	issueKinds := map[string]TaskContextForEnv{
+		"issue":        availableCommandsKinds["issue"],
+		"issue-reply":  availableCommandsKinds["issue-reply"],
+		"squad-leader": availableCommandsKinds["squad-leader"],
+	}
+	for kind, ctx := range issueKinds {
 		for _, provider := range []string{"claude", "codex"} {
 			kind, ctx, provider := kind, ctx, provider
 			t.Run(kind+"/"+provider, func(t *testing.T) {
@@ -100,6 +100,66 @@ func TestAvailableCommandsKeepsCompressedContracts(t *testing.T) {
 				} {
 					if strings.Contains(ac, banned) {
 						t.Errorf("Available Commands carries %q\n---\n%s", banned, ac)
+					}
+				}
+			})
+		}
+	}
+
+	slimKinds := map[string]struct {
+		ctx      TaskContextForEnv
+		mustHave []string
+	}{
+		"chat": {
+			ctx: availableCommandsKinds["chat"],
+			mustHave: []string{
+				"Prefer `--output json` for structured data",
+				"`multica --help`",
+				"`multica <command> --help`",
+				"`--description-file` / `--content-file` inside your working directory",
+				"`multica chat wakeup <create|list|get|update|disable|delete>`",
+				"`multica chat wakeup create --help`",
+				"`multica repo checkout <url>",
+			},
+		},
+		"chat-slack": {
+			ctx: availableCommandsKinds["chat-slack"],
+			mustHave: []string{
+				"Prefer `--output json` for structured data",
+				"`multica --help`",
+				"`multica chat wakeup create --help`",
+			},
+		},
+		"autopilot": {
+			ctx: availableCommandsKinds["autopilot"],
+			mustHave: []string{
+				"Prefer `--output json` for structured data",
+				"`multica --help`",
+				"`multica <command> --help`",
+				"only when autopilot instructions explicitly ask",
+				"`--description-file` / `--content-file` inside your working directory",
+			},
+		},
+	}
+	for kind, tc := range slimKinds {
+		for _, provider := range []string{"claude", "codex"} {
+			kind, tc, provider := kind, tc, provider
+			t.Run(kind+"/"+provider, func(t *testing.T) {
+				t.Parallel()
+				ac := availableCommandsSection(t, buildMetaSkillContent(provider, tc.ctx))
+				for _, want := range tc.mustHave {
+					if !strings.Contains(ac, want) {
+						t.Errorf("%s Available Commands missing %q\n---\n%s", kind, want, ac)
+					}
+				}
+				for _, banned := range []string{
+					"multica issue comment list <issue-id>",
+					"multica issue edit-description <id>",
+					"multica issue children <id>",
+					"--duplicate-of <original>",
+				} {
+					if strings.Contains(ac, banned) {
+						t.Errorf("%s Available Commands should defer verbose issue manual %q to --help/skill\n---\n%s", kind, banned, ac)
 					}
 				}
 			})

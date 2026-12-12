@@ -330,15 +330,29 @@ func (u antigravityStreamUsage) tokenUsage() TokenUsage {
 	}
 }
 
-func sumAntigravityStepUsage(steps map[int]TokenUsage) (TokenUsage, bool) {
+// antigravityStepKey identifies a streamed step. Step indexes are per
+// conversation, so the conversation is part of the key.
+type antigravityStepKey struct {
+	conversationID string
+	index          int
+}
+
+// sumAntigravityStepUsage totals the main conversation's streamed steps,
+// leaving out any step that belongs to a subagent conversation.
+func sumAntigravityStepUsage(steps map[antigravityStepKey]TokenUsage, subagents map[string]bool) (TokenUsage, bool) {
 	var total TokenUsage
-	for _, step := range steps {
+	counted := false
+	for key, step := range steps {
+		if subagents[key.conversationID] {
+			continue
+		}
+		counted = true
 		total.InputTokens += step.InputTokens
 		total.OutputTokens += step.OutputTokens
 		total.CacheReadTokens += step.CacheReadTokens
 		total.CacheWriteTokens += step.CacheWriteTokens
 	}
-	return total, len(steps) > 0
+	return total, counted
 }
 
 func antigravityResultStatus(status string) string {
@@ -502,7 +516,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 		var streamResultError string
 		var streamResponse string
 		var streamResultUsage *antigravityStreamUsage
-		streamStepUsage := make(map[int]TokenUsage)
+		streamStepUsage := make(map[antigravityStepKey]TokenUsage)
 		streamTools := make(map[int]antigravityToolState)
 		turn := antigravityTurn{steps: make(map[int]antigravityStepSummary)}
 		transcript := &antigravityTranscript{logPath: logPath}
@@ -577,7 +591,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 						// A step may be re-emitted as its state changes. Keying by
 						// index makes the final DONE snapshot replace, not duplicate,
 						// an earlier copy of the same step.
-						streamStepUsage[*event.StepUpdate.StepIndex] = event.StepUpdate.Usage.tokenUsage()
+						streamStepUsage[antigravityStepKey{conversationID: strings.ToLower(event.StepUpdate.ConversationID), index: *event.StepUpdate.StepIndex}] = event.StepUpdate.Usage.tokenUsage()
 					}
 				case "result":
 					if event.Result == nil {
@@ -713,7 +727,13 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 		// deduplicated step sum so resumed tasks do not persist earlier turns
 		// again. A terminal result remains the fallback for failures that emit
 		// no completed step usage.
-		usage, hasStepUsage := sumAntigravityStepUsage(streamStepUsage)
+		//
+		// Subagents run as their own conversations and are billed from their
+		// transcripts, once per step across runs. A stream step that names a
+		// subagent conversation is left to that settlement so it is never
+		// counted twice.
+		subagentUsage := collectAntigravitySubagentUsage(readAntigravityAppDataDir(logPath), sessionID, startTime, b.cfg.Logger)
+		usage, hasStepUsage := sumAntigravityStepUsage(streamStepUsage, subagentUsage.subagents)
 		if !hasStepUsage && streamResultUsage != nil {
 			usage = streamResultUsage.tokenUsage()
 		}
@@ -721,6 +741,9 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 		if usage != (TokenUsage{}) {
 			model := readAntigravitySelectedModel(logPath, streamModel, opts.Model)
 			usageByModel[model] = usage
+		}
+		for model, u := range subagentUsage.usage {
+			usageByModel = addTokenUsageByModel(usageByModel, model, u)
 		}
 
 		// agy names the conversation it was asked to resume even when that

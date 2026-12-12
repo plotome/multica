@@ -4464,13 +4464,20 @@ func codexResultUsageMap(startTime time.Time, codexHome, threadID string, resume
 	if model == "" && scanned != nil {
 		model = scanned.model
 	}
-	if usage.InputTokens == 0 && usage.OutputTokens == 0 && usage.CacheReadTokens == 0 && usage.CacheWriteTokens == 0 {
-		return nil
+	var result map[string]TokenUsage
+	if usage.InputTokens != 0 || usage.OutputTokens != 0 || usage.CacheReadTokens != 0 || usage.CacheWriteTokens != 0 {
+		if model == "" {
+			model = "unknown"
+		}
+		result = map[string]TokenUsage{model: usage}
 	}
-	if model == "" {
-		model = "unknown"
+	// Subagent threads never reach the main thread's JSON-RPC usage (their
+	// notifications are filtered by thread), so their rollouts are the only
+	// record of that spend. They are disjoint from the main thread's rollout.
+	for subModel, subUsage := range scanCodexSubagentUsage(startTime, codexHome, threadID) {
+		result = addTokenUsageByModel(result, subModel, subUsage)
 	}
-	return map[string]TokenUsage{model: usage}
+	return result
 }
 
 // findCodexSessionRollouts returns uncompressed rollout files owned by threadID
@@ -4487,25 +4494,7 @@ func findCodexSessionRollouts(root, threadID string) []string {
 		return nil
 	}
 
-	patterns := []string{
-		filepath.Join(root, "rollout-*.jsonl"),
-		filepath.Join(root, "*", "*", "*", "rollout-*.jsonl"),
-	}
-	seen := make(map[string]bool)
-	var candidates []string
-	for _, pattern := range patterns {
-		paths, err := filepath.Glob(pattern)
-		if err != nil {
-			continue
-		}
-		for _, path := range paths {
-			if seen[path] {
-				continue
-			}
-			seen[path] = true
-			candidates = append(candidates, path)
-		}
-	}
+	candidates := listCodexRollouts(root)
 
 	// Fast path for the current Codex contract. Reject a filename match if its
 	// canonical session_meta explicitly names a different thread.
@@ -4534,21 +4523,68 @@ func findCodexSessionRollouts(root, threadID string) []string {
 	return matches
 }
 
-// readCodexRolloutThreadID reads only the head of a rollout. Codex writes the
+// listCodexRollouts returns the uncompressed rollout files in both session
+// layouts supported by Codex 0.14x (flat and YYYY/MM/DD).
+func listCodexRollouts(root string) []string {
+	if root == "" {
+		return nil
+	}
+	patterns := []string{
+		filepath.Join(root, "rollout-*.jsonl"),
+		filepath.Join(root, "*", "*", "*", "rollout-*.jsonl"),
+	}
+	seen := make(map[string]bool)
+	var candidates []string
+	for _, pattern := range patterns {
+		paths, err := filepath.Glob(pattern)
+		if err != nil {
+			continue
+		}
+		for _, path := range paths {
+			if seen[path] {
+				continue
+			}
+			seen[path] = true
+			candidates = append(candidates, path)
+		}
+	}
+	return candidates
+}
+
+// codexRolloutMeta is the ownership part of a rollout's first session_meta.
+// Source is "vscode"/"exec"/... for a top-level thread and an object with a
+// "subagent" key for a thread Codex spawned itself (guardian review,
+// thread_spawn, memory consolidation, ...). ParentThreadID names the thread
+// that spawned a subagent and SessionID the root thread of its tree.
+type codexRolloutMeta struct {
+	ID             string          `json:"id"`
+	ParentThreadID string          `json:"parent_thread_id"`
+	SessionID      string          `json:"session_id"`
+	Source         json.RawMessage `json:"source"`
+}
+
+func (m codexRolloutMeta) isSubagent() bool {
+	var source map[string]json.RawMessage
+	if len(m.Source) == 0 || json.Unmarshal(m.Source, &source) != nil {
+		return false
+	}
+	_, ok := source["subagent"]
+	return ok
+}
+
+// readCodexRolloutMeta reads only the head of a rollout. Codex writes the
 // canonical session_meta first; the line cap prevents a malformed legacy file
 // without metadata from turning ownership checks into a full multi-GB scan.
-func readCodexRolloutThreadID(path string) (string, bool) {
+func readCodexRolloutMeta(path string) (codexRolloutMeta, bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", false
+		return codexRolloutMeta{}, false
 	}
 	defer f.Close()
 
 	var evt struct {
-		Type    string `json:"type"`
-		Payload *struct {
-			ID string `json:"id"`
-		} `json:"payload"`
+		Type    string            `json:"type"`
+		Payload *codexRolloutMeta `json:"payload"`
 	}
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -4557,11 +4593,17 @@ func readCodexRolloutThreadID(path string) (string, bool) {
 		if !bytesContainsStr(line, "session_meta") {
 			continue
 		}
+		evt.Payload = nil
 		if err := json.Unmarshal(line, &evt); err == nil && evt.Type == "session_meta" && evt.Payload != nil && evt.Payload.ID != "" {
-			return evt.Payload.ID, true
+			return *evt.Payload, true
 		}
 	}
-	return "", false
+	return codexRolloutMeta{}, false
+}
+
+func readCodexRolloutThreadID(path string) (string, bool) {
+	meta, ok := readCodexRolloutMeta(path)
+	return meta.ID, ok
 }
 
 // codexSessionRoot returns the Codex sessions directory. It prefers the

@@ -576,6 +576,47 @@
       "kind": "feature",
       "reason": "Agents receive command guidance for their task kind and avoid fetching repositories they already have as a prepared local worktree.",
       "merge_notes": "Retire after an upstream equivalent passes the task-kind, provider, worktree, and brief-size regressions with the same inputs."
+    },
+    {
+      "id": "codex-subagent-usage",
+      "introduced_by": "8c6052bcdee3a50cf50a204783e22de8974bdbff",
+      "required_files": [
+        "server/pkg/agent/codex_subagent_usage.go",
+        "server/pkg/agent/codex_subagent_usage_test.go"
+      ],
+      "required_tests": [
+        "TestCodexSubagentUsageBillsOnlyGrowthAfterRunStart",
+        "TestCodexSubagentUsageSplitsContinuationAcrossRuns",
+        "TestCodexSubagentUsageAttributesGrowthToModelInEffect",
+        "TestCodexSubagentUsageOwnershipAndExclusions",
+        "TestCodexResultUsageMapAddsSubagentsWithoutDoubleCountingMain",
+        "TestCodexSubagentTokenUsageNotificationIgnored"
+      ],
+      "issue": "MYA-3221",
+      "kind": "bugfix",
+      "reason": "Codex task usage includes the tokens spent by its subagent threads (guardian review, spawned workers), billed once even when a later run continues the same subagent.",
+      "merge_notes": "Subagent rollouts are owned through session_meta parent_thread_id/session_id and billed as growth of total_token_usage after the run start; codexResultUsageMap adds them to the main thread's usage. Keep subagent notifications filtered from the main thread. Retire when upstream reports subagent usage with the same ownership, continuation and per-model regressions."
+    },
+    {
+      "id": "antigravity-subagent-usage",
+      "introduced_by": "957b1a521019ada411e2d0fb807c0e862ed6f7fb",
+      "required_files": [
+        "server/pkg/agent/antigravity_subagent_usage.go",
+        "server/pkg/agent/antigravity_subagent_usage_test.go"
+      ],
+      "required_tests": [
+        "TestAntigravitySubagentUsageDedupesRewrittenSteps",
+        "TestAntigravitySubagentUsageRepeatedMessagesInOneRunBillOnce",
+        "TestAntigravitySubagentUsageContinuedAcrossRunsBillsOnlyNewSteps",
+        "TestAntigravitySubagentUsageWalksNestedSubagentsAndModels",
+        "TestAntigravitySubagentUsageDegradesOnMissingOrCorruptFiles",
+        "TestAntigravityBackendAddsSubagentUsage",
+        "TestAntigravityBackendSubagentTranscriptMissingKeepsMainResult"
+      ],
+      "issue": "MYA-3221",
+      "kind": "bugfix",
+      "reason": "Antigravity task usage includes the tokens spent by invoke_subagent conversations and their nested subagents, billed once per step across runs.",
+      "merge_notes": "Subagents are discovered from the GENERIC 'Created the following subagent' tool result in each transcript; DONE PLANNER_RESPONSE steps are billed by model, deduplicated by step index, gated by the per-main-conversation watermark under the agy app data directory and by created_at against the run start. Stream steps tagged with a subagent conversation stay excluded. Retire when agy or upstream reports subagent usage with the same continuation and nesting regressions."
     }
   ]
 }

@@ -15,6 +15,11 @@
     ".github/workflows/air-desktop.yml",
     "scripts/pack-desktop-archive.py"
   ],
+  "antigravity-subagent-usage": [
+    "server/pkg/agent/antigravity.go",
+    "server/pkg/agent/antigravity_subagent_usage.go",
+    "server/pkg/agent/antigravity_subagent_usage_test.go"
+  ],
   "authenticated-media-preview": [
     "packages/core/api/client.test.ts",
     "packages/core/api/client.ts",
@@ -44,6 +49,11 @@
   "codex-hook-trust-rehome": [
     "server/internal/daemon/execenv/codex_hook_trust.go",
     "server/internal/daemon/execenv/codex_hook_trust_test.go"
+  ],
+  "codex-subagent-usage": [
+    "server/pkg/agent/codex.go",
+    "server/pkg/agent/codex_subagent_usage.go",
+    "server/pkg/agent/codex_subagent_usage_test.go"
   ],
   "conversation-codex-homes": [
     "apps/docs/content/docs/environment-variables.fr.mdx",

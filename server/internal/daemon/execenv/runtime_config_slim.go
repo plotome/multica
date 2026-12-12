@@ -57,17 +57,20 @@ func writeCompactCommands(b *strings.Builder, ctx TaskContextForEnv, kind taskKi
 	b.WriteString("### Core\n")
 	switch kind {
 	case kindChat:
-		b.WriteString("- `multica issue <list|get|create|update|status|comment>` / `multica workspace get` — query or act on issues and workspace state; put multi-line or rich agent-authored bodies in `--description-file` / `--content-file` inside your working directory (never `/tmp` or shared paths).\n")
-		b.WriteString("- `multica chat wakeup <create|list|get|update|disable|delete>` — schedule a follow-up wakeup before replying when waiting on someone else (`multica chat wakeup create --help`).\n")
+		b.WriteString("- `multica issue <list|get|create|update|status|comment>` / `multica workspace get` — query or act on issues and workspace state.\n")
+		b.WriteString("- `multica chat wakeup create` — schedule a follow-up wakeup before replying when waiting on someone else. See `multica chat wakeup --help` and `multica chat wakeup create --help`.\n")
 	case kindAutopilotRunOnly:
-		b.WriteString("- `multica issue <list|get|create|update|status|comment>` — only when autopilot instructions explicitly ask; put multi-line or rich bodies in `--description-file` / `--content-file` inside your working directory (never `/tmp` or shared paths).\n")
+		b.WriteString("- `multica issue <list|get|create|update|status|comment>` — only when autopilot instructions explicitly ask.\n")
+	}
+	if kind == kindChat || kind == kindAutopilotRunOnly {
+		b.WriteString("- Use `--content-file` for every agent-authored issue comment, including single-line comments. Use `--description-file` for long descriptions. Keep both files inside your working directory (never `/tmp` or shared paths).\n")
 	}
 
 	if ctx.DocsEnabled {
 		b.WriteString("- `multica doc list|search|get|edit|update|move|history|restore|comment|folder` — read/edit existing workspace docs (`--help` for flags). Creating a doc or folder (`doc create`, `doc folder create`): follow the Workspace Docs rule under `## Output`.\n")
 	}
 	if !ctx.PreparedLocalWorktree {
-		b.WriteString("- `multica repo checkout <url> [--ref <branch-or-sha>] [--fresh]` — fetch a workspace repo on a dedicated branch (`--help` for keep/reset semantics).\n")
+		b.WriteString("- `multica repo checkout <url> [--ref <branch-or-sha>]` — fetch a workspace repo on a dedicated branch (`--help` for keep/reset semantics).\n")
 	} else if hasExtraCheckoutTarget(ctx) {
 		writeExtraRepoCheckout(b)
 	}
@@ -79,7 +82,7 @@ func writeCompactCommands(b *strings.Builder, ctx TaskContextForEnv, kind taskKi
 }
 
 func writeExtraRepoCheckout(b *strings.Builder) {
-	b.WriteString("- `multica repo checkout <url> [--ref <branch-or-sha>] [--fresh]` — only for additional repositories beyond your current worktree (`--help` for semantics).\n")
+	b.WriteString("- `multica repo checkout <url> [--ref <branch-or-sha>]` — only for additional repositories beyond your current worktree (`--help` for semantics).\n")
 }
 
 // writeWorkflowChat emits the chat-mode workflow. Follow-up quick actions are

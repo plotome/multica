@@ -217,6 +217,9 @@ func TestRuntimeBriefSkipsDuplicateCheckoutWhenWorktreeExists(t *testing.T) {
 		}),
 	}
 	mixedOut := buildMetaSkillContent("claude", mixedCtx)
+	if strings.Contains(mixedOut, "--fresh") {
+		t.Error("mixed worktree+repo chat brief advertises destructive checkout")
+	}
 	for _, want := range []string{
 		"only for additional repositories beyond your current worktree",
 		"only use `multica repo checkout <url>` for separate `github_repo` resources",
@@ -225,6 +228,11 @@ func TestRuntimeBriefSkipsDuplicateCheckoutWhenWorktreeExists(t *testing.T) {
 		if !strings.Contains(mixedOut, want) {
 			t.Errorf("mixed worktree+repo chat brief missing %q\n---\n%s", want, mixedOut)
 		}
+	}
+	mixedCtx.ChatSessionID = ""
+	mixedCtx.IssueID = "i-1"
+	if strings.Contains(availableCommandsSection(t, buildMetaSkillContent("claude", mixedCtx)), "--fresh") {
+		t.Error("mixed worktree+repo issue brief advertises destructive checkout")
 	}
 }
 

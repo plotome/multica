@@ -116,8 +116,8 @@ func TestAvailableCommandsKeepsCompressedContracts(t *testing.T) {
 				"Prefer `--output json` for structured data",
 				"`multica --help`",
 				"`multica <command> --help`",
-				"`--description-file` / `--content-file` inside your working directory",
-				"`multica chat wakeup <create|list|get|update|disable|delete>`",
+				"`multica chat wakeup create`",
+				"`multica chat wakeup --help`",
 				"`multica chat wakeup create --help`",
 				"`multica repo checkout <url>",
 			},
@@ -137,7 +137,6 @@ func TestAvailableCommandsKeepsCompressedContracts(t *testing.T) {
 				"`multica --help`",
 				"`multica <command> --help`",
 				"only when autopilot instructions explicitly ask",
-				"`--description-file` / `--content-file` inside your working directory",
 			},
 		},
 	}
@@ -147,7 +146,10 @@ func TestAvailableCommandsKeepsCompressedContracts(t *testing.T) {
 			t.Run(kind+"/"+provider, func(t *testing.T) {
 				t.Parallel()
 				ac := availableCommandsSection(t, buildMetaSkillContent(provider, tc.ctx))
-				for _, want := range tc.mustHave {
+				for _, want := range append(tc.mustHave,
+					"Use `--content-file` for every agent-authored issue comment, including single-line comments",
+					"Keep both files inside your working directory",
+				) {
 					if !strings.Contains(ac, want) {
 						t.Errorf("%s Available Commands missing %q\n---\n%s", kind, want, ac)
 					}
@@ -157,6 +159,8 @@ func TestAvailableCommandsKeepsCompressedContracts(t *testing.T) {
 					"multica issue edit-description <id>",
 					"multica issue children <id>",
 					"--duplicate-of <original>",
+					"multica chat wakeup <",
+					"--fresh",
 				} {
 					if strings.Contains(ac, banned) {
 						t.Errorf("%s Available Commands should defer verbose issue manual %q to --help/skill\n---\n%s", kind, banned, ac)

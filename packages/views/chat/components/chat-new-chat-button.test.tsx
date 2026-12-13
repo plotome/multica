@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nProvider } from "@multica/core/i18n/react";
-import type { Agent } from "@multica/core/types";
+import type { Agent, ChatSession } from "@multica/core/types";
 import enChat from "../../locales/en/chat.json";
 import enIssues from "../../locales/en/issues.json";
 
@@ -50,17 +50,39 @@ const agents = [
   makeAgent({ id: "other-gamma", name: "Gamma", owner_id: "user-2" }),
 ];
 
+function makeSession(
+  overrides: Partial<ChatSession> & Pick<ChatSession, "id" | "agent_id">,
+): ChatSession {
+  return {
+    workspace_id: "ws-1",
+    creator_id: "user-1",
+    title: "Chat",
+    status: "active",
+    has_unread: false,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
 // The ⊕ button carries the localized "New chat" label as its accessible name.
 const NEW_CHAT_LABEL = enChat.window.new_chat_tooltip;
 
-function renderPicker(onStart = vi.fn()) {
+function renderPicker(onStart = vi.fn(), sessions?: ChatSession[], list: Agent[] = agents) {
   render(
     <I18nProvider locale="en" resources={TEST_RESOURCES}>
-      <NewChatButton agents={agents} userId="user-1" onStart={onStart} />
+      <NewChatButton agents={list} sessions={sessions} userId="user-1" onStart={onStart} />
     </I18nProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: NEW_CHAT_LABEL }));
   return { onStart };
+}
+
+function renderedOptionNames(dialog: HTMLElement): string[] {
+  return within(dialog)
+    .getAllByRole("button")
+    .map((btn) => btn.textContent?.trim() ?? "")
+    .filter(Boolean);
 }
 
 describe("NewChatButton", () => {
@@ -138,5 +160,77 @@ describe("NewChatButton", () => {
 
     expect(onStart).toHaveBeenCalledWith(agents[0]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("sorts My agents and Others independently by most recent chat activity and keeps that order while filtering", async () => {
+    const pickerAgents = [
+      makeAgent({ id: "mine-a", name: "My Agent A", owner_id: "user-1" }),
+      makeAgent({ id: "mine-b", name: "My Agent B", owner_id: "user-1" }),
+      makeAgent({ id: "mine-c", name: "My Agent C", owner_id: "user-1" }),
+      makeAgent({ id: "other-a", name: "Other Agent A", owner_id: "user-2" }),
+      makeAgent({ id: "other-b", name: "Other Agent B", owner_id: "user-2" }),
+      makeAgent({ id: "other-c", name: "Other Agent C", owner_id: "user-2" }),
+    ];
+    const sessions = [
+      makeSession({
+        id: "s-mine-b-old",
+        agent_id: "mine-b",
+        updated_at: "2026-06-01T00:00:00Z",
+      }),
+      makeSession({
+        id: "s-mine-c-archived",
+        agent_id: "mine-c",
+        status: "archived",
+        updated_at: "2026-06-01T00:00:00Z",
+        last_message: {
+          content: "latest",
+          role: "assistant",
+          created_at: "2026-06-04T00:00:00Z",
+        },
+      }),
+      makeSession({
+        id: "s-other-c",
+        agent_id: "other-c",
+        updated_at: "2026-06-02T00:00:00Z",
+      }),
+      makeSession({
+        id: "s-other-b",
+        agent_id: "other-b",
+        updated_at: "2026-06-08T00:00:00Z",
+      }),
+    ];
+
+    renderPicker(vi.fn(), sessions, pickerAgents);
+    const dialog = await screen.findByRole("dialog");
+
+    // My agents stay above Others; within each group chatted agents appear by
+    // recency descending, followed by never-chatted agents in original order.
+    expect(renderedOptionNames(dialog)).toEqual([
+      "My Agent C",
+      "My Agent B",
+      "My Agent A",
+      "Other Agent B",
+      "Other Agent C",
+      "Other Agent A",
+    ]);
+
+    // Search filtering preserves the recency order within both groups.
+    const input = screen.getByRole("textbox", { name: "Filter options" });
+    fireEvent.change(input, { target: { value: "agent" } });
+    expect(renderedOptionNames(dialog)).toEqual([
+      "My Agent C",
+      "My Agent B",
+      "My Agent A",
+      "Other Agent B",
+      "Other Agent C",
+      "Other Agent A",
+    ]);
+
+    fireEvent.change(input, { target: { value: "other" } });
+    expect(renderedOptionNames(dialog)).toEqual([
+      "Other Agent B",
+      "Other Agent C",
+      "Other Agent A",
+    ]);
   });
 });

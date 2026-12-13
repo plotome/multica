@@ -35,6 +35,19 @@
     "server/internal/handler/task_elicitation.go",
     "server/pkg/protocol/elicitation.go"
   ],
+  "chat-agent-picker-recency": [
+    "apps/mobile/app/(app)/[workspace]/(tabs)/chat.tsx",
+    "apps/mobile/lib/chat-agent-recency.test.ts",
+    "packages/core/chat/agent-recency.test.ts",
+    "packages/core/chat/agent-recency.ts",
+    "packages/core/package.json",
+    "packages/views/chat/chat-page.test.tsx",
+    "packages/views/chat/chat-page.tsx",
+    "packages/views/chat/components/chat-new-chat-button.test.tsx",
+    "packages/views/chat/components/chat-window.test.tsx",
+    "packages/views/chat/components/chat-window.tsx",
+    "packages/views/chat/components/new-chat-button.tsx"
+  ],
   "claude-background-turn-hook-input": [
     "server/pkg/agent/claude.go",
     "server/pkg/agent/claude_background_turn_test.go",

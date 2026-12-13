@@ -104,6 +104,35 @@ describe("short-lived streamed attachment capabilities", () => {
     expect(getAttachmentBlob).not.toHaveBeenCalled();
   });
 
+  it("streams a cross-origin proxy PDF natively when capability TTL is long and MIME is application/pdf", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 1800;
+    const cap = capability(exp, "long-pdf");
+    getAttachment.mockResolvedValue({ download_url: cap, content_type: "application/pdf" });
+    const { wrapper } = setup();
+    const hook = renderHook(() => useFreshStreamedMediaURL(id, stable, true, true), { wrapper });
+    await waitFor(() => expect(hook.result.current.url).toBe(`https://api.example.test${cap}`));
+    expect(hook.result.current.pending).toBe(false);
+    expect(hook.result.current.failed).toBe(false);
+    expect(getAttachmentBlob).not.toHaveBeenCalled();
+  });
+
+  it("keeps the typed PDF blob fallback when a long-TTL .pdf attachment has a non-PDF MIME type", async () => {
+    const create = vi.fn((_blob: Blob) => "blob:safe-pdf");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = create; static revokeObjectURL = revoke; });
+    getAttachment.mockResolvedValue({
+      download_url: capability(Math.floor(Date.now() / 1000) + 1800),
+      content_type: "text/html; charset=utf-8",
+    });
+    getAttachmentBlob.mockResolvedValue(new Blob(["<html><script>alert(1)</script></html>"], { type: "text/html" }));
+    const { wrapper } = setup();
+    const hook = renderHook(() => useFreshStreamedMediaURL(id, stable, true, true), { wrapper });
+    await waitFor(() => expect(hook.result.current.url).toBe("blob:safe-pdf"));
+    expect(create.mock.calls[0]![0].type).toBe("application/pdf");
+    hook.unmount();
+    expect(revoke).toHaveBeenCalledWith("blob:safe-pdf");
+  });
+
   it("fetches a cross-origin proxy PDF once and releases its typed blob on close", async () => {
     const create = vi.fn((_blob: Blob) => "blob:private-pdf");
     const revoke = vi.fn();

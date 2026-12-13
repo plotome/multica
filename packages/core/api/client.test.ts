@@ -1839,6 +1839,35 @@ describe("ApiClient", () => {
       expect(originalContentType).toBe("text/markdown");
     });
 
+    it("surfaces truncation headers for head-truncated large text previews", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response("first chunk", {
+            status: 200,
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "X-Original-Content-Type": "text/plain",
+              "X-Preview-Truncated": "true",
+              "X-Preview-Bytes": "2097152",
+              "X-Total-Size-Bytes": "15728640",
+            },
+          }),
+        ),
+      );
+
+      const client = new ApiClient("https://api.example.test");
+      const res = await client.getAttachmentTextContent("att-1");
+
+      expect(res).toEqual({
+        text: "first chunk",
+        originalContentType: "text/plain",
+        truncated: true,
+        previewBytes: 2097152,
+        totalSizeBytes: 15728640,
+      });
+    });
+
     it("throws PreviewTooLargeError on 413", async () => {
       const { PreviewTooLargeError } = await import("./client");
       vi.stubGlobal(

@@ -51,6 +51,10 @@ func TestRouterCORSContract(t *testing.T) {
 			handler.HeaderActiveRunsTruncated,
 			handler.HeaderAgentTasksNextCursor,
 			handler.HeaderDashboardHistoryLimit,
+			handler.HeaderOriginalContentType,
+			handler.HeaderPreviewTruncated,
+			handler.HeaderPreviewTotalBytes,
+			handler.HeaderPreviewBytes,
 		} {
 			if !headerListContains(rec.Header().Get("Access-Control-Expose-Headers"), want) {
 				t.Errorf("Access-Control-Expose-Headers = %q, missing %q", rec.Header().Get("Access-Control-Expose-Headers"), want)

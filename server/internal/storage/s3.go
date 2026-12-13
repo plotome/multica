@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/url"
 	"os"
 	"strings"
@@ -319,6 +320,27 @@ func (s *S3Storage) GetReader(ctx context.Context, key string) (io.ReadCloser, e
 	})
 	if err != nil {
 		return nil, fmt.Errorf("s3 GetObject: %w", err)
+	}
+	return out.Body, nil
+}
+
+// GetRangeReader streams only [start, start+length-1] from S3 using an HTTP
+// Range header so proxy-mode seeks do not read and discard preceding bytes.
+func (s *S3Storage) GetRangeReader(ctx context.Context, key string, start, length int64) (io.ReadCloser, error) {
+	if key == "" {
+		return nil, fmt.Errorf("s3 GetRangeReader: empty key")
+	}
+	if start < 0 || length <= 0 || start > math.MaxInt64-(length-1) {
+		return nil, fmt.Errorf("s3 GetRangeReader: invalid byte range start=%d length=%d", start, length)
+	}
+	end := start + length - 1
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+		Range:  aws.String(fmt.Sprintf("bytes=%d-%d", start, end)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("s3 GetObject range: %w", err)
 	}
 	return out.Body, nil
 }

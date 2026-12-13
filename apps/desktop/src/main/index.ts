@@ -133,6 +133,7 @@ import {
   NotificationGate,
   parseNativeNotificationPayload,
 } from "./notification-gate";
+import { rewriteDesktopPdfPreviewHeaders } from "./pdf-preview-csp";
 
 configureLinuxFileDialogs(app.commandLine);
 
@@ -150,6 +151,25 @@ function installDownloadSaveDialogHandler(window: BrowserWindow): void {
       defaultPath: join(app.getPath("downloads"), item.getFilename()),
     });
   });
+}
+
+const pdfPreviewCspSessions = new WeakSet<Electron.Session>();
+
+function installPdfPreviewCspHandler(window: BrowserWindow): void {
+  const { session } = window.webContents;
+  if (pdfPreviewCspSessions.has(session)) return;
+  pdfPreviewCspSessions.add(session);
+  session.webRequest.onHeadersReceived(
+    { urls: ["http://*/*", "https://*/*"] },
+    (details, callback) => {
+      const responseHeaders = rewriteDesktopPdfPreviewHeaders(details);
+      if (responseHeaders) {
+        callback({ responseHeaders });
+      } else {
+        callback({});
+      }
+    },
+  );
 }
 
 // Bundled icon used for dock/taskbar branding. macOS/Windows production
@@ -677,6 +697,7 @@ function createMainWindow(saved: WindowState = {}): BrowserWindow {
   installLocaleRefresh(window);
 
   installDownloadSaveDialogHandler(window);
+  installPdfPreviewCspHandler(window);
 
   window.webContents.setWindowOpenHandler((details) => {
     openExternalSafely(details.url);
@@ -799,6 +820,7 @@ function createIssueWindow(context: IssueWindowContext): void {
   window.on("ready-to-show", () => window.show());
   installLocaleRefresh(window);
   installDownloadSaveDialogHandler(window);
+  installPdfPreviewCspHandler(window);
 
   window.webContents.setWindowOpenHandler((details) => {
     void openExternalSafely(details.url);

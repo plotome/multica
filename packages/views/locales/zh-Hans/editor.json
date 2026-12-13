@@ -70,6 +70,8 @@
     "preview_loading": "加载预览中...",
     "preview_failed": "预览加载失败",
     "preview_too_large": "文件太大，无法在线预览，请下载查看。",
+    "preview_truncated": "文件较大，仅展示前 {{shown}}，完整查看请下载。",
+    "preview_truncated_with_total": "文件较大，仅展示前 {{shown}}（共 {{total}}），完整查看请下载。",
     "preview_unsupported": "该文件类型暂不支持预览。",
     "close": "关闭",
     "back": "返回",

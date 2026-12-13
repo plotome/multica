@@ -140,7 +140,8 @@ Lorsque `S3_BUCKET` n'est pas défini, Multica utilise le disque local.
 
 | Variable | Défaut | Description |
 |---|---|---|
-| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | Taille maximale du contenu des aperçus texte et HTML, plafonnée à `16MiB`. Accepte un entier positif en octets ou `KB`/`KiB`, `MB`/`MiB` (unités binaires). Les valeurs valides supérieures à `16MiB` sont ramenées à `16MiB` ; les valeurs invalides utilisent la valeur par défaut. Une limite plus élevée peut ralentir l’aperçu dans le navigateur, notamment la coloration syntaxique et le rendu Markdown. Redémarrer l’API après modification. Les limites de téléversement et de téléchargement restent inchangées. |
+| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | Taille maximale du contenu des aperçus texte et HTML, plafonnée à `16MiB`. Accepte un entier positif en octets ou `KB`/`KiB`, `MB`/`MiB` (unités binaires). Les fichiers dépassant la limite renvoient un préfixe tronqué sur une frontière UTF-8 avec une bannière de téléchargement. Redémarrer l’API après modification. |
+| `MULTICA_MAX_UPLOAD_SIZE` | `200MiB` | Taille maximale par fichier téléversé, plafonnée à `1GiB`. Accepte un entier positif en octets ou `KB`/`KiB`, `MB`/`MiB`, `GB`/`GiB` (unités binaires). Redémarrer l’API après modification. |
 
 ### S3 ou stockage compatible
 

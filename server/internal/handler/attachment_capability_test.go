@@ -434,3 +434,96 @@ func TestDownloadAttachment_StillRequiresAuthentication(t *testing.T) {
 		t.Fatalf("unauthenticated request to the legacy download path succeeded: %s", w.Body.String())
 	}
 }
+
+func TestAttachmentCapability_StreamTTLMatchesDownloadURLTTLWhileDownloadStaysShort(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	streamTTL := 30 * time.Minute
+
+	streamPath := attachmentCapabilityPathWithTTL(capabilityTestAttachmentID, now, streamTTL)
+	streamURL, err := url.Parse(streamPath)
+	if err != nil {
+		t.Fatalf("parse stream path: %v", err)
+	}
+	streamExp, err := strconv.ParseInt(streamURL.Query().Get("exp"), 10, 64)
+	if err != nil {
+		t.Fatalf("parse stream exp: %v", err)
+	}
+	if want := now.Add(streamTTL).Unix(); streamExp != want {
+		t.Fatalf("stream exp = %d, want %d", streamExp, want)
+	}
+	if !verifyAttachmentCapability(capabilityTestAttachmentID, streamURL.Query().Get("exp"), streamURL.Query().Get("sig"), "", now.Add(15*time.Minute)) {
+		t.Fatal("stream capability must stay valid past 60s within its 30m TTL")
+	}
+	if verifyAttachmentCapability(capabilityTestAttachmentID, streamURL.Query().Get("exp"), streamURL.Query().Get("sig"), attachmentCapabilityDownloadIntent, now.Add(15*time.Minute)) {
+		t.Fatal("stream capability must remain domain-separated from dl=1 download intent")
+	}
+	if verifyAttachmentCapability(capabilityTestAttachmentID, streamURL.Query().Get("exp"), streamURL.Query().Get("sig"), "", now.Add(streamTTL+time.Second)) {
+		t.Fatal("stream capability must expire after its TTL")
+	}
+
+	dlPath := attachmentDownloadCapabilityPath(capabilityTestAttachmentID, now)
+	dlURL, err := url.Parse(dlPath)
+	if err != nil {
+		t.Fatalf("parse download path: %v", err)
+	}
+	dlExp, err := strconv.ParseInt(dlURL.Query().Get("exp"), 10, 64)
+	if err != nil {
+		t.Fatalf("parse download exp: %v", err)
+	}
+	if want := now.Add(attachmentCapabilityTTL).Unix(); dlExp != want {
+		t.Fatalf("dl=1 exp = %d, want short TTL %d", dlExp, want)
+	}
+	if verifyAttachmentCapability(capabilityTestAttachmentID, dlURL.Query().Get("exp"), dlURL.Query().Get("sig"), attachmentCapabilityDownloadIntent, now.Add(attachmentCapabilityTTL+time.Second)) {
+		t.Fatal("dl=1 capability must still expire after short TTL")
+	}
+}
+
+func TestGetAttachmentByID_ProxyModeUsesConfiguredStreamTTL(t *testing.T) {
+	store := installProxyModeStorage(t)
+	testHandler.cfg.AttachmentDownloadURLTTL = 45 * time.Minute
+	id := seedPreviewAttachment(t, store, "downloads/movie.mp4", "movie.mp4", "video/mp4", []byte("mp4-bytes"))
+
+	before := time.Now()
+	req := httptest.NewRequest("GET", "/api/attachments/"+id, nil)
+	req.Header.Set("X-User-ID", testUserID)
+	req.Header.Set("X-Workspace-ID", testWorkspaceID)
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("id", id)
+	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+	w := httptest.NewRecorder()
+
+	testHandler.GetAttachmentByID(w, req)
+	after := time.Now()
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	var resp AttachmentResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+
+	streamURL, err := url.Parse(resp.DownloadURL)
+	if err != nil {
+		t.Fatalf("parse download_url: %v", err)
+	}
+	streamExp, err := strconv.ParseInt(streamURL.Query().Get("exp"), 10, 64)
+	if err != nil {
+		t.Fatalf("parse stream exp: %v", err)
+	}
+	if streamExp < before.Add(45*time.Minute).Unix() || streamExp > after.Add(45*time.Minute).Unix() {
+		t.Fatalf("stream exp = %d, want within [before+45m, after+45m]", streamExp)
+	}
+
+	dlURL, err := url.Parse(resp.AttachmentDownloadURL)
+	if err != nil {
+		t.Fatalf("parse attachment_download_url: %v", err)
+	}
+	dlExp, err := strconv.ParseInt(dlURL.Query().Get("exp"), 10, 64)
+	if err != nil {
+		t.Fatalf("parse dl exp: %v", err)
+	}
+	if dlExp < before.Add(attachmentCapabilityTTL).Unix() || dlExp > after.Add(attachmentCapabilityTTL).Unix() {
+		t.Fatalf("dl=1 exp = %d, want within [before+60s, after+60s]", dlExp)
+	}
+}

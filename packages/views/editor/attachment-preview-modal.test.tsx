@@ -141,8 +141,11 @@ vi.mock("./readonly-content", () => ({
 
 vi.mock("../i18n", () => ({
   useT: () => ({
-    t: (sel: (s: Record<string, Record<string, string>>) => string) =>
-      sel({
+    t: (
+      sel: (s: Record<string, Record<string, string>>) => string,
+      vars?: Record<string, string | number>,
+    ) => {
+      const raw = sel({
         image: {
           download: "Download",
           copy_image: "Copy image",
@@ -161,6 +164,8 @@ vi.mock("../i18n", () => ({
           preview_loading: "Loading preview…",
           preview_failed: "Couldn't load preview",
           preview_too_large: "File is too large to preview. Please download.",
+          preview_truncated: "Large file — showing the first {{shown}}. Download to view the full file.",
+          preview_truncated_with_total: "Large file — showing the first {{shown}} of {{total}}. Download to view the full file.",
           preview_unsupported: "This file type can't be previewed.",
           close: "Close",
           download_failed: "",
@@ -191,7 +196,10 @@ vi.mock("../i18n", () => ({
           address_hint: "?query",
           reload: "Reload",
         },
-      }),
+      });
+      if (!vars || !raw) return raw;
+      return raw.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars[k] ?? ""));
+    },
   }),
 }));
 
@@ -1856,13 +1864,18 @@ describe("AttachmentPreviewModal — tables", () => {
   });
 });
 
-describe("authenticated audio/video previews (MYA-1783)", () => {
+describe("native streamed audio/video previews on desktop and cross-origin clients", () => {
   const id = "11111111-1111-4111-8111-111111111111";
   const cases = [["video", "clip.mp4", "video/mp4"], ["audio", "clip.mp3", "audio/mpeg"]] as const;
-  function media(filename: string, content_type: string) {
+  function media(filename: string, content_type: string, size_bytes = 12889061) {
     getBaseUrlMock.mockReturnValue("https://api.example.test");
-    return makeAttachment({ id, filename, content_type, size_bytes: 12889061,
-      download_url: `/api/attachments/${id}/download` });
+    return makeAttachment({
+      id,
+      filename,
+      content_type,
+      size_bytes,
+      download_url: `/api/attachments/${id}/download`,
+    });
   }
 
   it.each(cases)("waits then uses a signed URL for %s", async (tag, filename, type) => {
@@ -1876,38 +1889,28 @@ describe("authenticated audio/video previews (MYA-1783)", () => {
     expect(getAttachmentBlobMock).not.toHaveBeenCalled();
   });
 
-  it.each(cases)("uses authenticated bytes in proxy mode for %s", async (tag, filename, type) => {
-    const att = media(filename, type);
-    getAttachmentMock.mockResolvedValueOnce({ ...att, download_url: `/api/attachments/${id}/signed-download?exp=123&sig=test` });
-    let resolve!: (blob: Blob) => void;
-    getAttachmentBlobMock.mockImplementationOnce(() => new Promise<Blob>((r) => { resolve = r; }));
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, writable: true, value: vi.fn(() => "blob:authenticated-media") });
+  it.each(cases)("streams large (>32 MiB) proxy %s natively on desktop without blob buffering", async (tag, filename, type) => {
+    const att = media(filename, type, 180 * 1024 * 1024);
+    const exp = Math.floor(Date.now() / 1000) + 1800;
+    const capabilityPath = `/api/attachments/${id}/signed-download?exp=${exp}&sig=stream`;
+    getAttachmentMock.mockResolvedValueOnce({ ...att, download_url: capabilityPath });
     render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
-    await waitFor(() => expect(getAttachmentBlobMock).toHaveBeenCalled());
-    expect(document.querySelector(tag)?.getAttribute("src") ?? null).toBeNull();
-    await act(async () => { resolve(new Blob(["media"], { type })); });
-    await waitFor(() => expect(document.querySelector(tag)?.getAttribute("src")).toBe("blob:authenticated-media"));
-    expect(getAttachmentBlobMock).toHaveBeenCalledWith(id, 32 * 1024 * 1024);
+    await waitFor(() =>
+      expect(document.querySelector(tag)?.getAttribute("src")).toBe(`https://api.example.test${capabilityPath}`),
+    );
+    expect(getAttachmentBlobMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("File is too large to preview. Please download.")).toBeNull();
   });
 
-  it("allows oversized media when storage provides a signed streaming URL", async () => {
-    const att = { ...media("large.mp4", "video/mp4"), size_bytes: 300 * 1024 * 1024 };
+  it("streams large video via direct signed CDN URL on desktop", async () => {
+    const att = media("large.mp4", "video/mp4", 190 * 1024 * 1024);
     getAttachmentMock.mockResolvedValueOnce({ ...att, download_url: "https://cdn.example.test/large.mp4?Signature=fresh" });
     render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
     await waitFor(() => expect(document.querySelector("video")?.getAttribute("src")).toBe("https://cdn.example.test/large.mp4?Signature=fresh"));
     expect(getAttachmentBlobMock).not.toHaveBeenCalled();
   });
 
-  it("rejects oversized proxy media before downloading bytes", async () => {
-    const att = { ...media("large.mp4", "video/mp4"), size_bytes: 300 * 1024 * 1024 };
-    getAttachmentMock.mockResolvedValueOnce(att);
-    render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
-    await waitFor(() => expect(screen.getByText("File is too large to preview. Please download.")).toBeInTheDocument());
-    expect(getAttachmentBlobMock).not.toHaveBeenCalled();
-    expect(document.querySelector("video")).toBeNull();
-  });
-
-  it("retains cookie-authenticated native streaming after metadata is unavailable", async () => {
+  it("retains cookie-authenticated native streaming after metadata is unavailable on same-origin web", async () => {
     const att = media("clip.mp4", "video/mp4");
     getBaseUrlMock.mockReturnValue("");
     render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
@@ -1916,22 +1919,80 @@ describe("authenticated audio/video previews (MYA-1783)", () => {
     expect(getAttachmentBlobMock).not.toHaveBeenCalled();
   });
 
-  it("shows a download fallback when metadata authentication fails", async () => {
+  it("shows a download fallback on desktop when metadata authentication fails", async () => {
     const att = media("clip.mp4", "video/mp4");
-    getAttachmentMock.mockRejectedValueOnce(new Error("unauthorized"));
+    getAttachmentMock.mockRejectedValueOnce(new ApiError("unauthorized", 403, "Forbidden"));
     render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
     await waitFor(() => expect(screen.getByText("Couldn't load preview")).toBeInTheDocument());
     expect(document.querySelector("video")).toBeNull();
     expect(getAttachmentBlobMock).not.toHaveBeenCalled();
   });
+});
 
-  it("shows a download fallback when authenticated bytes fail", async () => {
-    const att = media("clip.mp4", "video/mp4");
-    getAttachmentMock.mockResolvedValueOnce(att);
-    getAttachmentBlobMock.mockRejectedValueOnce(new Error("download failed"));
+describe("truncated large text previews", () => {
+  it("shows a truncation banner and skips syntax highlighting for truncated code/log files", async () => {
+    getAttachmentTextContentMock.mockResolvedValueOnce({
+      text: "const x = 1;\nconsole.log(x);\n",
+      originalContentType: "text/javascript",
+      truncated: true,
+      previewBytes: 2 * 1024 * 1024,
+      totalSizeBytes: 12 * 1024 * 1024,
+    });
+    const att = makeAttachment({
+      filename: "bundle.js",
+      content_type: "text/javascript",
+      size_bytes: 12 * 1024 * 1024,
+    });
     render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
-    await waitFor(() => expect(screen.getByText("Couldn't load preview")).toBeInTheDocument());
-    expect(document.querySelector("video")).toBeNull();
+
+    const banner = await screen.findByTestId("truncated-preview-banner");
+    expect(banner.textContent).toContain("2.0 MB");
+    expect(banner.textContent).toContain("12.0 MB");
+    expect(document.querySelector('pre[data-plain-text="true"]')).not.toBeNull();
+    expect(document.querySelector(".hljs-keyword")).toBeNull();
+
+    fireEvent.click(banner.querySelector("button")!);
+    expect(downloadMock).toHaveBeenCalledWith(att.id, att.workspace_id);
+  });
+
+  it("skips structured tree parsing and parse-error warnings for truncated JSON", async () => {
+    getAttachmentTextContentMock.mockResolvedValueOnce({
+      text: '{"items": [{"id": 1}, {"id": 2',
+      originalContentType: "application/json",
+      truncated: true,
+      previewBytes: 2 * 1024 * 1024,
+      totalSizeBytes: 8 * 1024 * 1024,
+    });
+    const att = makeAttachment({
+      filename: "huge.json",
+      content_type: "application/json",
+      size_bytes: 8 * 1024 * 1024,
+    });
+    render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
+
+    await screen.findByTestId("truncated-preview-banner");
+    expect(screen.queryByText(/Couldn't parse this file/)).toBeNull();
+    expect(document.querySelector('pre[data-plain-text="true"]')).not.toBeNull();
+  });
+
+  it("renders truncated HTML as plain source instead of executing a partial iframe", async () => {
+    getAttachmentTextContentMock.mockResolvedValueOnce({
+      text: "<!doctype html><html><body><div>partial",
+      originalContentType: "text/html",
+      truncated: true,
+      previewBytes: 2 * 1024 * 1024,
+      totalSizeBytes: 5 * 1024 * 1024,
+    });
+    const att = makeAttachment({
+      filename: "report.html",
+      content_type: "text/html",
+      size_bytes: 5 * 1024 * 1024,
+    });
+    render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
+
+    await screen.findByTestId("truncated-preview-banner");
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(document.querySelector('pre[data-plain-text="true"]')).not.toBeNull();
   });
 });
 describe("AttachmentPreviewModal — expired cached image access", () => {

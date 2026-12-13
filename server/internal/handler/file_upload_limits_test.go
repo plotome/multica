@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -26,6 +27,7 @@ func TestParseUploadFormSizeLimits(t *testing.T) {
 		wantLimit    int64
 	}{
 		{name: "above Next proxy default", size: 11 << 20},
+		{name: "above legacy 100 MiB limit", size: 105 << 20},
 		{name: "below file limit", size: maxUploadSize - 1},
 		{name: "exact file limit with metadata", size: maxUploadSize, metadataSize: 1024},
 		{name: "one byte above file limit", size: maxUploadSize + 1, wantLimit: maxUploadSize},
@@ -83,5 +85,66 @@ func TestParseUploadFormMalformed(t *testing.T) {
 	var limitErr *http.MaxBytesError
 	if err == nil || errors.As(err, &limitErr) {
 		t.Fatalf("expected a malformed multipart error, got %v", err)
+	}
+}
+
+func TestConfiguredMaxUploadSizeBytes(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{"", DefaultMaxUploadSizeBytes},
+		{"200MiB", 200 << 20},
+		{"250MB", 250 << 20},
+		{"512KiB", 512 << 10},
+		{"1048576", 1 << 20},
+		{"1GiB", HardMaxUploadSizeBytes},
+		{"99GiB", HardMaxUploadSizeBytes},
+		{"0", DefaultMaxUploadSizeBytes},
+		{"-10MiB", DefaultMaxUploadSizeBytes},
+		{"invalid", DefaultMaxUploadSizeBytes},
+	} {
+		if got := ConfiguredMaxUploadSizeBytes(tc.raw); got != tc.want {
+			t.Errorf("ConfiguredMaxUploadSizeBytes(%q) = %d, want %d", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestParseUploadFormSpillsLargeFileToDisk(t *testing.T) {
+	// Files larger than maxUploadFormMemory must spill to a temp file rather
+	// than staying buffered in heap memory.
+	const size = maxUploadFormMemory + (1 << 20)
+	var envelope bytes.Buffer
+	writer := multipart.NewWriter(&envelope)
+	if _, err := writer.CreateFormFile("file", "large.bin"); err != nil {
+		t.Fatal(err)
+	}
+	prefixLen := envelope.Len()
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	body := io.MultiReader(
+		bytes.NewReader(envelope.Bytes()[:prefixLen]),
+		io.LimitReader(uploadZeroReader{}, size),
+		bytes.NewReader(envelope.Bytes()[prefixLen:]),
+	)
+	req := httptest.NewRequest(http.MethodPost, "/api/upload-file", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	if err := parseUploadForm(httptest.NewRecorder(), req); err != nil {
+		t.Fatalf("parseUploadForm: %v", err)
+	}
+	defer req.MultipartForm.RemoveAll()
+
+	file, header, err := req.FormFile("file")
+	if err != nil {
+		t.Fatalf("FormFile: %v", err)
+	}
+	defer file.Close()
+	if header.Size != size {
+		t.Fatalf("header.Size = %d, want %d", header.Size, size)
+	}
+	// When spilled to disk, FormFile opens an *os.File rather than an in-memory SectionReader.
+	if _, ok := file.(*os.File); !ok {
+		t.Fatalf("expected large upload to spill to an *os.File on disk, got %T", file)
 	}
 }

@@ -122,16 +122,26 @@ func signAttachmentCapabilityIntent(attachmentID string, exp int64, intent strin
 }
 
 // attachmentCapabilityPath builds the site-relative capability URL handed back
-// as `download_url`.
+// as `download_url` using the short default TTL.
 //
 // Site-relative on purpose. Clients already resolve `download_url` against the
 // configured API base, and keeping the shape relative leaves the inline-media
 // re-sign path in packages/views/editor/attachment.tsx untouched: that hook
 // only upgrades to ABSOLUTE URLs, so it keeps ignoring proxy-mode responses
-// exactly as it does today instead of pinning a 60-second URL into an <img>
-// it caches for 20 minutes.
+// instead of pinning a capability URL into an <img> cache.
 func attachmentCapabilityPath(attachmentID string, now time.Time) string {
-	exp := now.Add(attachmentCapabilityTTL).Unix()
+	return attachmentCapabilityPathWithTTL(attachmentID, now, attachmentCapabilityTTL)
+}
+
+// attachmentCapabilityPathWithTTL builds the site-relative load-intent
+// capability URL with an explicit TTL (used for streamed video/audio/PDF
+// previews, matching AttachmentDownloadURLTTL so long playback or page-by-page
+// Range seeks do not hit 403 after 60 seconds).
+func attachmentCapabilityPathWithTTL(attachmentID string, now time.Time, ttl time.Duration) string {
+	if ttl <= 0 {
+		ttl = attachmentCapabilityTTL
+	}
+	exp := now.Add(ttl).Unix()
 	return "/api/attachments/" + attachmentID + "/signed-download" +
 		"?exp=" + strconv.FormatInt(exp, 10) +
 		"&sig=" + signAttachmentCapability(attachmentID, exp)

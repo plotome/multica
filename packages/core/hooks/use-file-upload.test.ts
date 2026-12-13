@@ -83,21 +83,31 @@ describe("useFileUpload — markdownLink picks the durable URL with three-layer 
     expect(upload?.link).toBe("https://cdn.multica.test/avatars/u-1.png");
   });
 
-  it("rejects oversize files before hitting the network", async () => {
+  it("accepts files up to the 200 MiB limit and rejects files above it", async () => {
     const att = makeAttachment();
     const api = makeApi(att);
+    const allowed = new File([new ArrayBuffer(1)], "allowed.bin", {
+      type: "application/octet-stream",
+    });
+    Object.defineProperty(allowed, "size", { value: 200 * 1024 * 1024 });
+
+    const { result } = renderHook(() => useFileUpload(api));
+    await act(async () => {
+      await result.current.upload(allowed);
+    });
+    expect(api.uploadFile as ReturnType<typeof vi.fn>).toHaveBeenCalledTimes(1);
+
     const huge = new File([new ArrayBuffer(1)], "big.bin", {
       type: "application/octet-stream",
     });
-    Object.defineProperty(huge, "size", { value: 200 * 1024 * 1024 });
+    Object.defineProperty(huge, "size", { value: 200 * 1024 * 1024 + 1 });
 
-    const { result } = renderHook(() => useFileUpload(api));
     await expect(
       act(async () => {
         await result.current.upload(huge);
       }),
-    ).rejects.toThrow(/100 MB/);
-    expect(api.uploadFile as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+    ).rejects.toThrow(/200 MB/);
+    expect(api.uploadFile as ReturnType<typeof vi.fn>).toHaveBeenCalledTimes(1);
   });
 });
 

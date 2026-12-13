@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -42,6 +43,21 @@ var extContentTypes = map[string]string{
 }
 
 const defaultAttachmentDownloadURLTTL = 30 * time.Minute
+
+const (
+	// HeaderOriginalContentType carries the stored MIME type on text preview
+	// responses whose wire Content-Type is forced to text/plain; charset=utf-8.
+	HeaderOriginalContentType = "X-Original-Content-Type"
+	// HeaderPreviewTruncated is "true" when GET /api/attachments/{id}/content
+	// returned a UTF-8-safe prefix because the object exceeded the preview cap.
+	HeaderPreviewTruncated = "X-Preview-Truncated"
+	// HeaderPreviewTotalBytes reports the attachment's total byte size when a
+	// text preview was truncated.
+	HeaderPreviewTotalBytes = "X-Total-Size-Bytes"
+	// HeaderPreviewBytes reports the exact byte count returned in a truncated
+	// text preview response.
+	HeaderPreviewBytes = "X-Preview-Bytes"
+)
 
 type attachmentDownloadMode string
 
@@ -408,14 +424,15 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 
 	workspaceID := h.resolveWorkspaceID(r)
 
-	err := parseUploadForm(w, r)
+	uploadLimit := h.maxUploadSizeBytes()
+	err := parseUploadFormWithLimit(w, r, uploadLimit)
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
 	}
 	if err != nil {
 		var sizeErr *http.MaxBytesError
 		if errors.As(err, &sizeErr) {
-			writeError(w, http.StatusRequestEntityTooLarge, "file exceeds the 100 MiB upload limit")
+			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds the %s upload limit", formatUploadLimit(uploadLimit)))
 		} else {
 			writeError(w, http.StatusBadRequest, "invalid multipart form")
 		}
@@ -429,27 +446,40 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	// Sniff actual content type from file bytes instead of trusting the client header.
-	buf := make([]byte, 512)
-	n, err := file.Read(buf)
-	if err != nil && err != io.EOF {
+	sizeBytes := header.Size
+	if sizeBytes <= 0 {
+		end, seekErr := file.Seek(0, io.SeekEnd)
+		if seekErr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to read file")
+			return
+		}
+		sizeBytes = end
+		if _, seekErr := file.Seek(0, io.SeekStart); seekErr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to read file")
+			return
+		}
+	}
+	if sizeBytes > uploadLimit {
+		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds the %s upload limit", formatUploadLimit(uploadLimit)))
+		return
+	}
+
+	// Sniff actual content type from the first 512 bytes instead of trusting
+	// the client header or buffering the whole upload in RAM.
+	var sniffBuf [512]byte
+	n, err := io.ReadFull(file, sniffBuf[:])
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		writeError(w, http.StatusBadRequest, "failed to read file")
 		return
 	}
-	contentType := http.DetectContentType(buf[:n])
+	contentType := http.DetectContentType(sniffBuf[:n])
 	// Override with extension-based type when the sniffer gets it wrong.
 	if ct, ok := extContentTypes[strings.ToLower(path.Ext(header.Filename))]; ok {
 		contentType = ct
 	}
-	// Seek back so the full file is uploaded.
+	// Seek back so dimension probing and streaming upload read from byte 0.
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to read file")
-		return
-	}
-
-	data, err := io.ReadAll(file)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to read file")
 		return
 	}
 
@@ -485,7 +515,7 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			UploaderID:   parseUUID(uploaderID),
 			Filename:     header.Filename,
 			ContentType:  contentType,
-			SizeBytes:    int64(len(data)),
+			SizeBytes:    sizeBytes,
 		}
 
 		if issueID := r.FormValue("issue_id"); issueID != "" {
@@ -613,11 +643,13 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if dimensions, ok := imagemetadata.Dimensions(data); ok {
-			params.Width = pgtype.Int4{Int32: dimensions.Width, Valid: true}
-			params.Height = pgtype.Int4{Int32: dimensions.Height, Valid: true}
+		if strings.HasPrefix(strings.ToLower(contentType), "image/") {
+			if dimensions, ok := imagemetadata.DimensionsFromReadSeeker(file); ok {
+				params.Width = pgtype.Int4{Int32: dimensions.Width, Valid: true}
+				params.Height = pgtype.Int4{Int32: dimensions.Height, Valid: true}
+			}
 		}
-		link, err := h.Storage.Upload(r.Context(), key, data, contentType, header.Filename)
+		link, err := h.uploadFileStream(r.Context(), key, file, sizeBytes, contentType, header.Filename)
 		if err != nil {
 			if writeRequestCancellation(w, r, err) {
 				return
@@ -702,7 +734,7 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// No workspace context (e.g. avatar upload) — upload directly.
-	link, err := h.Storage.Upload(r.Context(), key, data, contentType, header.Filename)
+	link, err := h.uploadFileStream(r.Context(), key, file, sizeBytes, contentType, header.Filename)
 	if err != nil {
 		if writeRequestCancellation(w, r, err) {
 			return
@@ -871,10 +903,11 @@ func (h *Handler) writeSignedAttachmentMetadata(w http.ResponseWriter, r *http.R
 		// Only here, never in attachmentToResponse: list responses are held
 		// far longer than the TTL, so a capability embedded in one would be
 		// expired by the time anything used it.
-		resp.DownloadURL = attachmentCapabilityPath(resp.ID, time.Now())
-		// Download-intent sibling capability (dl=1): the redemption route turns
-		// it into a Content-Disposition: attachment, for the download button.
-		resp.AttachmentDownloadURL = attachmentDownloadCapabilityPath(resp.ID, time.Now())
+		now := time.Now()
+		resp.DownloadURL = attachmentCapabilityPathWithTTL(resp.ID, now, h.attachmentDownloadURLTTL())
+		// Download-intent sibling capability (dl=1): stays short-lived and forces
+		// Content-Disposition: attachment for the download button.
+		resp.AttachmentDownloadURL = attachmentDownloadCapabilityPath(resp.ID, now)
 	}
 
 	writeJSON(w, http.StatusOK, resp)
@@ -1112,21 +1145,7 @@ func shouldProxyAttachmentURL(rawURL string) bool {
 //     (serveProxyRange). Multi-range is not implemented on this path; per
 //     RFC 7233 it is ignored and the full body is served (200), matching the
 //     seekable path's successful outcome rather than failing with 416.
-func (h *Handler) proxyAttachmentDownload(w http.ResponseWriter, r *http.Request, att db.Attachment, key string, forceAttachment bool) {
-	reader, err := h.Storage.GetReader(r.Context(), key)
-	if err != nil {
-		if writeRequestCancellation(w, r, err) {
-			return
-		}
-		slog.Error("failed to open attachment for download", "id", uuidToString(att.ID), "key", key, "error", err)
-		writeError(w, http.StatusNotFound, "attachment object not found")
-		return
-	}
-	defer reader.Close()
-	if writeRequestCancellation(w, r, r.Context().Err()) {
-		return
-	}
-
+func (h *Handler) setProxyAttachmentHeaders(w http.ResponseWriter, att db.Attachment, forceAttachment bool) {
 	if att.ContentType != "" {
 		w.Header().Set("Content-Type", att.ContentType)
 	} else {
@@ -1144,6 +1163,62 @@ func (h *Handler) proxyAttachmentDownload(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	h.setAttachmentPreviewSecurityHeaders(w)
+}
+
+func (h *Handler) proxyAttachmentDownload(w http.ResponseWriter, r *http.Request, att db.Attachment, key string, forceAttachment bool) {
+	// If storage supports native byte-range reads (e.g. S3/R2/MinIO), serve a
+	// satisfiable single-range request directly via GetRangeReader so seeks to
+	// high offsets do not stream and discard preceding bytes from byte 0.
+	if rangeStore, ok := h.Storage.(storage.RangeReader); ok && att.SizeBytes >= 0 {
+		if rangeHeader := strings.TrimSpace(r.Header.Get("Range")); rangeHeader != "" {
+			start, length, outcome := parseSingleByteRange(rangeHeader, att.SizeBytes)
+			if outcome == rangeSatisfiable {
+				reader, err := rangeStore.GetRangeReader(r.Context(), key, start, length)
+				if err != nil {
+					if writeRequestCancellation(w, r, err) {
+						return
+					}
+					slog.Error("failed to open attachment range for download", "id", uuidToString(att.ID), "key", key, "start", start, "length", length, "error", err)
+					writeError(w, http.StatusNotFound, "attachment object not found")
+					return
+				}
+				defer reader.Close()
+				if writeRequestCancellation(w, r, r.Context().Err()) {
+					return
+				}
+
+				h.setProxyAttachmentHeaders(w, att, forceAttachment)
+				w.Header().Set("Accept-Ranges", "bytes")
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, att.SizeBytes))
+				w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
+				w.WriteHeader(http.StatusPartialContent)
+				if _, err := io.CopyN(attachmentStreamWriter{ResponseWriter: w, request: r}, reader, length); err != nil {
+					if isRequestCancellation(r, err) {
+						slog.Info("attachment range download cancelled", "id", uuidToString(att.ID))
+						return
+					}
+					slog.Error("failed to stream attachment range", "id", uuidToString(att.ID), "error", err)
+				}
+				return
+			}
+		}
+	}
+
+	reader, err := h.Storage.GetReader(r.Context(), key)
+	if err != nil {
+		if writeRequestCancellation(w, r, err) {
+			return
+		}
+		slog.Error("failed to open attachment for download", "id", uuidToString(att.ID), "key", key, "error", err)
+		writeError(w, http.StatusNotFound, "attachment object not found")
+		return
+	}
+	defer reader.Close()
+	if writeRequestCancellation(w, r, r.Context().Err()) {
+		return
+	}
+
+	h.setProxyAttachmentHeaders(w, att, forceAttachment)
 
 	// Seekable backends get full standard-library Range handling. A zero
 	// modTime disables Last-Modified / If-Modified-Since (we keep no-store);
@@ -1460,12 +1535,16 @@ func (h *Handler) GetAttachmentContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := h.maxPreviewSizeBytes()
-	if att.SizeBytes > limit {
-		writeError(w, http.StatusRequestEntityTooLarge, "file too large for inline preview")
-		return
-	}
 	key := h.Storage.KeyFromURL(att.Url)
-	reader, err := h.Storage.GetReader(r.Context(), key)
+	var (
+		reader io.ReadCloser
+		err    error
+	)
+	if rangeStore, ok := h.Storage.(storage.RangeReader); ok && att.SizeBytes > limit {
+		reader, err = rangeStore.GetRangeReader(r.Context(), key, 0, limit+1)
+	} else {
+		reader, err = h.Storage.GetReader(r.Context(), key)
+	}
 	if err != nil {
 		slog.Error("failed to open attachment for preview", "id", attachmentID, "key", key, "error", err)
 		writeError(w, http.StatusNotFound, "attachment object not found")
@@ -1473,24 +1552,32 @@ func (h *Handler) GetAttachmentContent(w http.ResponseWriter, r *http.Request) {
 	}
 	defer reader.Close()
 
-	// Check actual bytes as well as metadata. The hard maximum keeps limit+1
-	// safe, while the extra byte distinguishes the exact boundary from overflow.
+	// Read at most limit+1 bytes so files exceeding the preview limit can be
+	// safely truncated on a UTF-8 boundary instead of buffering the whole file
+	// or rejecting the preview with 413.
 	body, err := io.ReadAll(io.LimitReader(reader, limit+1))
 	if err != nil {
 		slog.Error("failed to read attachment body for preview", "id", attachmentID, "error", err)
 		writeError(w, http.StatusBadGateway, "failed to read attachment body")
 		return
 	}
-	if int64(len(body)) > limit {
-		writeError(w, http.StatusRequestEntityTooLarge, "file too large for inline preview")
-		return
+	truncated := int64(len(body)) > limit
+	if truncated {
+		body = truncateUTF8Boundary(body[:limit])
 	}
 
 	// Always reply as text/plain so a hostile HTML payload can't be
 	// re-interpreted as a document by the browser. The original MIME is
 	// surfaced via X-Original-Content-Type for the client-side dispatcher.
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("X-Original-Content-Type", att.ContentType)
+	w.Header().Set(HeaderOriginalContentType, att.ContentType)
+	if truncated {
+		w.Header().Set(HeaderPreviewTruncated, "true")
+		w.Header().Set(HeaderPreviewBytes, strconv.Itoa(len(body)))
+		if att.SizeBytes > int64(len(body)) {
+			w.Header().Set(HeaderPreviewTotalBytes, strconv.FormatInt(att.SizeBytes, 10))
+		}
+	}
 	// No-store: workspace membership / attachment ACL can change between
 	// requests (member removed, attachment deleted). A cached body would
 	// stay readable past the revocation window. The redundant request is
@@ -1503,6 +1590,43 @@ func (h *Handler) GetAttachmentContent(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(body); err != nil {
 		slog.Error("failed to write attachment preview body", "id", attachmentID, "error", err)
 	}
+}
+
+func (h *Handler) maxUploadSizeBytes() int64 {
+	return EffectiveMaxUploadSizeBytes(h.cfg.MaxUploadSizeBytes)
+}
+
+func (h *Handler) uploadFileStream(ctx context.Context, key string, file io.ReadSeeker, sizeBytes int64, contentType, filename string) (string, error) {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return "", fmt.Errorf("seek upload file: %w", err)
+	}
+	if streamer, ok := h.Storage.(storage.StreamUploader); ok {
+		return streamer.UploadStream(ctx, key, io.LimitReader(file, sizeBytes), sizeBytes, contentType, filename)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, sizeBytes))
+	if err != nil {
+		return "", fmt.Errorf("read upload file: %w", err)
+	}
+	return h.Storage.Upload(ctx, key, data, contentType, filename)
+}
+
+// truncateUTF8Boundary trims an incomplete trailing UTF-8 sequence created by
+// cutting a byte stream at an arbitrary byte offset.
+func truncateUTF8Boundary(b []byte) []byte {
+	if len(b) == 0 {
+		return b
+	}
+	// Walk back past up to utf8.UTFMax-1 trailing continuation bytes (10xxxxxx)
+	// to locate the leading byte of the final sequence.
+	i := len(b)
+	minIdx := max(0, len(b)-utf8.UTFMax)
+	for i > minIdx && (b[i-1]&0xc0) == 0x80 {
+		i--
+	}
+	if i > 0 && (b[i-1]&0x80) != 0 && !utf8.FullRune(b[i-1:]) {
+		return b[:i-1]
+	}
+	return b
 }
 
 // isTextPreviewable is the whitelist for the text preview proxy.

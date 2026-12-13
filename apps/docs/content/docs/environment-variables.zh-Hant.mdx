@@ -138,6 +138,11 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 
 沒有設定 `S3_BUCKET` 時，Multica 使用本地磁碟。
 
+| 變數 | 預設值 | 說明 |
+|---|---|---|
+| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | 文字與 HTML 線上預覽的正文大小上限，最大 `16MiB`。支援正整數位元組數或 `KB`/`KiB`、`MB`/`MiB`（二進位單位）。超過上限的大檔案會依 UTF-8 邊界截斷回傳開頭並提示下載。修改後需重啟 API。 |
+| `MULTICA_MAX_UPLOAD_SIZE` | `200MiB` | 單一附件上傳大小上限，最大 `1GiB`。支援正整數位元組數或 `KB`/`KiB`、`MB`/`MiB`、`GB`/`GiB`（二進位單位）。修改後需重啟 API。 |
+
 ### S3 或相容儲存
 
 | 變數 | 預設值 | 說明 |

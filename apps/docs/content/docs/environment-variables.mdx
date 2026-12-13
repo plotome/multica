@@ -140,7 +140,8 @@ When `S3_BUCKET` is unset, Multica uses local disk.
 
 | Variable | Default | Description |
 |---|---|---|
-| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | Maximum body size for online text/HTML previews, up to `16MiB`. Accepts positive integer bytes or `KB`/`KiB`, `MB`/`MiB` (binary units). Valid values above `16MiB` are clamped to `16MiB`; invalid values use the default. Larger limits can slow browser previews, especially syntax highlighting and Markdown rendering. Restart the API after changing it. Upload and download limits are unchanged. |
+| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | Maximum body size for online text/HTML previews, up to `16MiB`. Accepts positive integer bytes or `KB`/`KiB`, `MB`/`MiB` (binary units). Valid values above `16MiB` are clamped to `16MiB`; invalid values use the default. Files above the limit return a UTF-8-safe truncated prefix with a download banner. Restart the API after changing it. |
+| `MULTICA_MAX_UPLOAD_SIZE` | `200MiB` | Maximum per-file attachment upload size, up to `1GiB`. Accepts positive integer bytes or `KB`/`KiB`, `MB`/`MiB`, `GB`/`GiB` (binary units). Restart the API after changing it. |
 
 ### S3 or compatible storage
 

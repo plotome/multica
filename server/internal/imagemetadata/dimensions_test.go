@@ -9,6 +9,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"testing"
 )
 
@@ -99,5 +100,26 @@ func TestMalformedEXIFFallsBack(t *testing.T) {
 		if got := tiffOrientation(data); got != 1 {
 			t.Fatalf("orientation = %d", got)
 		}
+	}
+}
+
+func TestDimensionsFromReadSeekerRewindsStream(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 64, 32))); err != nil {
+		t.Fatal(err)
+	}
+	r := bytes.NewReader(b.Bytes())
+	// Start from a non-zero offset to prove DimensionsFromReadSeeker seeks to 0
+	// before decoding and rewinds back to 0 for subsequent streaming upload.
+	if _, err := r.Seek(10, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	size, ok := DimensionsFromReadSeeker(r)
+	if !ok || size != (Size{64, 32}) {
+		t.Fatalf("DimensionsFromReadSeeker = %+v, %v", size, ok)
+	}
+	pos, err := r.Seek(0, io.SeekCurrent)
+	if err != nil || pos != 0 {
+		t.Fatalf("stream position after probe = %d (err=%v), want 0", pos, err)
 	}
 }

@@ -24,7 +24,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { toast } from "sonner";
 import {
-  api,
   PreviewTooLargeError,
   PreviewUnsupportedError,
 } from "@multica/core/api";
@@ -116,7 +115,6 @@ import { useAttachmentHtmlText } from "./hooks/use-attachment-html-text";
 import {
   useFreshStreamedMediaURL,
   useResignedInlineMedia,
-  MEDIA_PREVIEW_MAX_BYTES,
 } from "./hooks/use-inline-media-url";
 import { useZoomCanvas, type ZoomCanvasApi } from "./hooks/use-zoom-canvas";
 import { ZoomCanvas, ZoomControls } from "./zoom-canvas";
@@ -127,7 +125,7 @@ import {
   useHtmlPreviewLocation,
   type HtmlPreviewLocation,
 } from "./hooks/use-html-preview-location";
-import { CodeBlockStatic } from "./code-block-static";
+import { CodeBlockStatic, CODE_HIGHLIGHT_MAX_CHARS } from "./code-block-static";
 import { TablePreview } from "./table-preview";
 import { StructuredTree } from "./structured-tree";
 import {
@@ -735,14 +733,19 @@ const renderViewerHtmlFrame: HtmlFrameRenderer = ({ html, title, location }) => 
 // The parsed body of a `structured` file. Parsed here, above the stage,
 // because the top bar needs the outcome too: a file that does not parse has
 // no tree to switch to. Shares the stage's query, so nothing is fetched twice.
+// Truncated or oversized payloads skip full tree parsing so opening a multi-MB
+// JSON/YAML file never blocks the main thread or shows a misleading syntax error.
 function useStructuredParse(state: PreviewState, enabled: boolean) {
   const format = enabled ? structuredFormat(state.contentType, state.filename) : null;
   const query = useAttachmentHtmlText(format ? state.attachmentId : null, state.workspaceId);
-  const text = query.data?.text;
-  return useMemo(
-    () => (format && text !== undefined ? parseStructured(text, format) : null),
-    [format, text],
+  const data = query.data;
+  const skipped =
+    !!data?.truncated || (data?.text?.length ?? 0) > CODE_HIGHLIGHT_MAX_CHARS;
+  const parse = useMemo(
+    () => (format && data?.text !== undefined && !skipped ? parseStructured(data.text, format) : null),
+    [format, data?.text, skipped],
   );
+  return { parse, skipped };
 }
 
 // Top bar and stage live together because some kinds' controls sit in the
@@ -829,8 +832,11 @@ function PreviewPanel({
     }
   }, [kind, state.attachmentId, htmlAddress, onHtmlAddressChange]);
   const [structuredChoice, setStructuredChoice] = useState<StructuredView>("tree");
-  const structuredParse = useStructuredParse(state, kind === "structured");
-  const treeAvailable = structuredParse?.ok !== false;
+  const { parse: structuredParse, skipped: structuredSkipped } = useStructuredParse(
+    state,
+    kind === "structured",
+  );
+  const treeAvailable = !structuredSkipped && structuredParse?.ok !== false;
   const structuredView: StructuredView = treeAvailable ? structuredChoice : "raw";
   const view: StageView = {
     wrap,
@@ -838,6 +844,7 @@ function PreviewPanel({
     htmlSource,
     structuredView,
     structuredParse,
+    structuredSkipped,
     renderHtmlFrame,
     htmlLocation,
   };
@@ -847,20 +854,19 @@ function PreviewPanel({
   // Bare CDN links keep their native URL and cookie-based access.
   const cdnDomain = useConfigStore((s) => s.cdnDomain);
   const isTimedMedia = kind === "video" || kind === "audio";
-  const boundedTimedMedia = isTimedMedia && (api.getBaseUrl?.() ?? "") !== "";
   const resigned = useResignedInlineMedia(
-    kind === "image" || boundedTimedMedia ? state.attachmentId ?? undefined : undefined,
+    kind === "image" ? state.attachmentId ?? undefined : undefined,
     state.mediaUrl,
-    kind === "image" || boundedTimedMedia,
+    kind === "image",
     {
-      maxBlobBytes: boundedTimedMedia ? MEDIA_PREVIEW_MAX_BYTES : undefined,      refreshOnMount: kind === "image" || boundedTimedMedia,
+      enabled: kind === "image",
+      refreshOnMount: kind === "image",
       metadataSource: source.kind === "url" && state.attachmentId
         ? "markdown-link"
         : "workspace",
       workspaceId: state.workspaceId ?? undefined,
       currentMetadata: kind === "image" ? currentImageMetadata : undefined,
     },
-
   );
   useEffect(() => {
     if (kind === "image" && resigned.failed) onImageError?.();
@@ -890,7 +896,7 @@ function PreviewPanel({
       attachmentIdFromLocalUploadURL(state.mediaUrl) ??
       attachmentIdFromStorageURL(state.mediaUrl, cdnDomain),
     state.mediaUrl,
-    kind === "pdf" || (isTimedMedia && !boundedTimedMedia),
+    kind === "pdf" || isTimedMedia,
     kind === "pdf",
     state.workspaceId,
   );
@@ -1374,7 +1380,6 @@ function PreviewPanel({
                 streamFailed={streamed.failed}
                 onStreamError={streamed.refreshIfExpired}
                 view={view}
-                resolvedMedia={boundedTimedMedia ? resigned : undefined}
                 onDownload={handleDownload}
                 downloading={downloading}
                 onBackdropClick={closeOnBackdrop}
@@ -1660,6 +1665,8 @@ interface StageView {
   structuredView: StructuredView;
   /** The `structured` kind's parse, once its body has loaded. */
   structuredParse: ReturnType<typeof parseStructured> | null;
+  /** True when tree parsing was skipped for a large or truncated file. */
+  structuredSkipped: boolean;
   renderHtmlFrame: HtmlFrameRenderer;
   htmlLocation: HtmlPreviewLocation;
 }
@@ -1688,7 +1695,6 @@ function PreviewContent({
   streamFailed,
   onStreamError,
   view,
-  resolvedMedia,
   onDownload,
   downloading,
   onBackdropClick,
@@ -1701,7 +1707,6 @@ function PreviewContent({
   streamFailed: boolean;
   onStreamError: () => Promise<boolean>;
   view: StageView;
-  resolvedMedia?: { url: string; pending: boolean; error?: Error };
   onDownload: () => void;
   downloading: boolean;
   onBackdropClick: (e: React.MouseEvent) => void;
@@ -1733,41 +1738,23 @@ function PreviewContent({
     );
   }
 
-  if (resolvedMedia?.pending) {
-    return (
-      <div className="flex h-full items-center justify-center text-muted-foreground">
-        {t(($) => $.attachment.preview_loading)}
-      </div>
-    );
-  }
-  if (resolvedMedia?.error) {
-    return (
-      <UnsupportedFallback
-        message={resolvedMedia.error instanceof PreviewTooLargeError
-          ? t(($) => $.attachment.preview_too_large)
-          : t(($) => $.attachment.preview_failed)}
-        onDownload={onDownload}
-        downloading={downloading}
-      />
-    );
-  }
-
-  const code = (text: string, language: string | undefined) => (
+  const code = (text: string, language: string | undefined, plainText = false) => (
     <DocumentSheet width="code" onBackdropClick={onBackdropClick}>
       <CodeBlockStatic
         language={language}
         body={text}
         lineNumbers
         wrap={view.wrap}
+        plainText={plainText}
         className="min-h-full"
       />
     </DocumentSheet>
   );
 
-  if (kind === "pdf" && streamFailed) {
+  if ((kind === "pdf" || kind === "video" || kind === "audio") && streamFailed) {
     return <UnsupportedFallback message={t(($) => $.attachment.preview_failed)} onDownload={onDownload} downloading={downloading} />;
   }
-  if ((kind === "pdf" || ((kind === "video" || kind === "audio") && !resolvedMedia)) && !streamUrl) {
+  if ((kind === "pdf" || kind === "video" || kind === "audio") && !streamUrl) {
     return <PreviewLoading />;
   }
 
@@ -1788,7 +1775,7 @@ function PreviewContent({
         <MediaPlayer
           key={state.attachmentId ?? state.mediaUrl}
           kind={kind}
-          src={resolvedMedia?.url ?? streamUrl}
+          src={streamUrl}
           onExpired={onStreamError}
           onDownload={onDownload}
           downloading={downloading}
@@ -1799,17 +1786,22 @@ function PreviewContent({
         <TextBackedPreview
           attachmentId={state.attachmentId!}
           workspaceId={state.workspaceId}
+          totalSizeBytes={state.sizeBytes}
           onDownload={onDownload}
           downloading={downloading}
-          render={(text) => (
-            <DocumentSheet width="prose" onBackdropClick={onBackdropClick}>
-              <ReadonlyContent
-                content={text}
-                className="px-10 py-8"
-                attachments={source.kind === "full" ? [source.attachment] : []}
-              />
-            </DocumentSheet>
-          )}
+          render={(content) =>
+            content.truncated ? (
+              code(content.text, undefined, true)
+            ) : (
+              <DocumentSheet width="prose" onBackdropClick={onBackdropClick}>
+                <ReadonlyContent
+                  content={content.text}
+                  className="px-10 py-8"
+                  attachments={source.kind === "full" ? [source.attachment] : []}
+                />
+              </DocumentSheet>
+            )
+          }
         />
       );
     case "html":
@@ -1817,21 +1809,26 @@ function PreviewContent({
         <TextBackedPreview
           attachmentId={state.attachmentId!}
           workspaceId={state.workspaceId}
+          totalSizeBytes={state.sizeBytes}
           onDownload={onDownload}
           downloading={downloading}
-          render={(text) =>
-            view.htmlSource ? (
-              code(text, "xml")
+          render={(content) => {
+            if (content.truncated) {
+              return code(content.text, undefined, true);
+            }
+            const isLarge = content.text.length > CODE_HIGHLIGHT_MAX_CHARS;
+            return view.htmlSource ? (
+              code(content.text, isLarge ? undefined : "xml", isLarge)
             ) : (
               <HtmlViewportFrame viewport={view.htmlViewport}>
                 {view.renderHtmlFrame({
-                  html: withWidthBridge(text),
+                  html: withWidthBridge(content.text),
                   title: state.filename,
                   location: view.htmlLocation,
                 })}
               </HtmlViewportFrame>
-            )
-          }
+            );
+          }}
         />
       );
     case "table":
@@ -1839,13 +1836,14 @@ function PreviewContent({
         <TextBackedPreview
           attachmentId={state.attachmentId!}
           workspaceId={state.workspaceId}
+          totalSizeBytes={state.sizeBytes}
           onDownload={onDownload}
           downloading={downloading}
-          render={(text) => (
+          render={(content) => (
             // Keyed on the file: sort order and column widths belong to it.
             <TablePreview
               key={state.attachmentId}
-              text={text}
+              text={content.truncated ? trimIncompleteLastLine(content.text) : content.text}
               delimiter={tableDelimiter(state.contentType, state.filename)}
             />
           )}
@@ -1856,11 +1854,14 @@ function PreviewContent({
         <TextBackedPreview
           attachmentId={state.attachmentId!}
           workspaceId={state.workspaceId}
+          totalSizeBytes={state.sizeBytes}
           onDownload={onDownload}
           downloading={downloading}
-          render={(text) => {
+          render={(content) => {
+            const isLarge =
+              !!content.truncated || content.text.length > CODE_HIGHLIGHT_MAX_CHARS;
             const parse = view.structuredParse;
-            if (parse?.ok && view.structuredView === "tree") {
+            if (!isLarge && !view.structuredSkipped && parse?.ok && view.structuredView === "tree") {
               return (
                 <DocumentSheet width="code" onBackdropClick={onBackdropClick}>
                   <div className="px-4 py-4">
@@ -1871,7 +1872,7 @@ function PreviewContent({
             }
             return (
               <div className="flex h-full flex-col">
-                {parse && !parse.ok && (
+                {!isLarge && !view.structuredSkipped && parse && !parse.ok && (
                   <p
                     className="dark mx-auto mb-2 w-full max-w-5xl shrink-0 text-body text-muted-foreground"
                     role="status"
@@ -1881,7 +1882,11 @@ function PreviewContent({
                   </p>
                 )}
                 <div className="min-h-0 flex-1">
-                  {code(text, extensionToLanguage(state.filename))}
+                  {code(
+                    content.text,
+                    isLarge ? undefined : extensionToLanguage(state.filename),
+                    isLarge,
+                  )}
                 </div>
               </div>
             );
@@ -1893,9 +1898,18 @@ function PreviewContent({
         <TextBackedPreview
           attachmentId={state.attachmentId!}
           workspaceId={state.workspaceId}
+          totalSizeBytes={state.sizeBytes}
           onDownload={onDownload}
           downloading={downloading}
-          render={(text) => code(text, extensionToLanguage(state.filename))}
+          render={(content) => {
+            const isLarge =
+              !!content.truncated || content.text.length > CODE_HIGHLIGHT_MAX_CHARS;
+            return code(
+              content.text,
+              isLarge ? undefined : extensionToLanguage(state.filename),
+              isLarge,
+            );
+          }}
         />
       );
   }
@@ -1934,18 +1948,35 @@ function DocumentSheet({
 // same attachment hits the cache instead of re-fetching. Query is keyed on
 // the attachment id alone — the 30 min TTL on the server-side signed URL
 // is much longer than any plausible preview session.
+interface TextPreviewData {
+  text: string;
+  originalContentType: string;
+  truncated?: boolean;
+  totalSizeBytes?: number;
+  previewBytes?: number;
+}
+
+// Drop a partial trailing row when a CSV/TSV preview was byte-truncated so
+// TablePreview does not render a half-cut final cell.
+function trimIncompleteLastLine(text: string): string {
+  const lastNewline = text.lastIndexOf("\n");
+  return lastNewline > 0 ? text.slice(0, lastNewline) : text;
+}
+
 function TextBackedPreview({
   attachmentId,
   workspaceId,
+  totalSizeBytes,
   onDownload,
   downloading,
   render,
 }: {
   attachmentId: string;
   workspaceId: string | null;
+  totalSizeBytes?: number;
   onDownload: () => void;
   downloading: boolean;
-  render: (text: string) => ReactNode;
+  render: (content: TextPreviewData) => ReactNode;
 }) {
   const { t } = useT("editor");
   const query = useAttachmentHtmlText(attachmentId, workspaceId);
@@ -1979,7 +2010,47 @@ function TextBackedPreview({
     );
   }
   if (!query.data) return null;
-  return <>{render(query.data.text)}</>;
+
+  if (!query.data.truncated) {
+    return <>{render(query.data)}</>;
+  }
+
+  const shownBytes =
+    query.data.previewBytes ?? new TextEncoder().encode(query.data.text).byteLength;
+  const effectiveTotal =
+    query.data.totalSizeBytes ??
+    (totalSizeBytes && totalSizeBytes > shownBytes ? totalSizeBytes : undefined);
+  const notice = effectiveTotal
+    ? t(($) => $.attachment.preview_truncated_with_total, {
+        shown: formatBytes(shownBytes),
+        total: formatBytes(effectiveTotal),
+      })
+    : t(($) => $.attachment.preview_truncated, {
+        shown: formatBytes(shownBytes),
+      });
+
+  return (
+    <div className="flex h-full flex-col gap-2">
+      <div
+        role="status"
+        data-testid="truncated-preview-banner"
+        className="dark mx-auto flex w-full max-w-5xl shrink-0 items-center justify-between gap-3 rounded-md border border-border bg-secondary/80 px-3.5 py-2 text-body text-foreground"
+      >
+        <span className="min-w-0 text-muted-foreground">{notice}</span>
+        <button
+          type="button"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-input bg-secondary px-2.5 py-1 text-label text-foreground transition-colors hover:bg-muted disabled:opacity-40"
+          onClick={onDownload}
+          disabled={downloading}
+          aria-busy={downloading}
+        >
+          <Download className="size-3.5" />
+          {t(($) => $.image.download)}
+        </button>
+      </div>
+      <div className="min-h-0 flex-1">{render(query.data)}</div>
+    </div>
+  );
 }
 
 function PreviewLoading() {

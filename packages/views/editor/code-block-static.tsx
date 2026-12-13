@@ -20,6 +20,10 @@ import { highlightCodeHtml } from "./syntax-highlight";
 import { highlightToLines } from "../common/task-transcript/diff-highlight";
 import "./styles/code.css";
 
+// Skip expensive grammar tokenization and per-line DOM node generation for
+// large text previews so multi-megabyte logs and code files render smoothly.
+export const CODE_HIGHLIGHT_MAX_CHARS = 256 * 1024;
+
 interface CodeBlockStaticProps {
   language: string | undefined;
   body: string;
@@ -31,6 +35,8 @@ interface CodeBlockStaticProps {
    * scrolling sideways. Plain blocks always wrap.
    */
   wrap?: boolean;
+  /** Force plain-text rendering without syntax highlighting or per-line spans. */
+  plainText?: boolean;
 }
 
 export function CodeBlockStatic({
@@ -39,23 +45,44 @@ export function CodeBlockStatic({
   className,
   lineNumbers = false,
   wrap = false,
+  plainText = false,
 }: CodeBlockStaticProps) {
-  const { html, lineCount } = useMemo(() => {
+  const skipHighlight = plainText || body.length > CODE_HIGHLIGHT_MAX_CHARS;
+
+  const { html, lineCount, plainCode } = useMemo(() => {
     const code = body.replace(/\n$/, "");
+    if (skipHighlight) {
+      return { html: "", lineCount: 0, plainCode: code };
+    }
     if (lineNumbers) {
       // Highlighted as one block, then split — a multi-line comment or
       // string keeps its colour on every line it spans.
       const lines =
         highlightToLines(code, language) ?? code.split("\n").map(escapeHtml);
-      return { html: numberedLinesHtml(lines), lineCount: lines.length };
+      return { html: numberedLinesHtml(lines), lineCount: lines.length, plainCode: "" };
     }
     try {
-      return { html: highlightCodeHtml(code, language), lineCount: 0 };
+      return { html: highlightCodeHtml(code, language), lineCount: 0, plainCode: "" };
     } catch {
       // Keep an unexpected highlighter failure from breaking the preview.
-      return { html: escapeHtml(code), lineCount: 0 };
+      return { html: escapeHtml(code), lineCount: 0, plainCode: "" };
     }
-  }, [body, language, lineNumbers]);
+  }, [body, language, lineNumbers, skipHighlight]);
+
+  if (skipHighlight) {
+    return (
+      <pre
+        data-plain-text="true"
+        className={cn(
+          "rich-text-editor m-0 overflow-auto px-5 py-4 font-mono text-body",
+          wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
+          className,
+        )}
+      >
+        <code>{plainCode}</code>
+      </pre>
+    );
+  }
 
   return (
     <pre

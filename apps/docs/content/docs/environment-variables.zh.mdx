@@ -140,7 +140,8 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | 文本和 HTML 在线预览的正文大小上限，最大 `16MiB`。支持正整数字节数或 `KB`/`KiB`、`MB`/`MiB`（均按二进制单位计算）。超过 `16MiB` 的有效值截断为 `16MiB`，非法值回退到默认值。调大上限可能拖慢浏览器预览，尤其是语法高亮和 Markdown 渲染。修改后需重启 API；不改变上传或下载限制。 |
+| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | 文本和 HTML 在线预览的正文大小上限，最大 `16MiB`。支持正整数字节数或 `KB`/`KiB`、`MB`/`MiB`（均按二进制单位计算）。超过 `16MiB` 的有效值截断为 `16MiB`，非法值回退到默认值。超过上限的大文件按 UTF-8 边界截断返回头部并提示下载。修改后需重启 API。 |
+| `MULTICA_MAX_UPLOAD_SIZE` | `200MiB` | 单个附件上传大小上限，最大 `1GiB`。支持正整数字节数或 `KB`/`KiB`、`MB`/`MiB`、`GB`/`GiB`（按二进制单位计算）。修改后需重启 API。 |
 
 ### S3 或兼容存储
 

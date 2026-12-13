@@ -70,6 +70,8 @@
     "preview_loading": "미리보기 불러오는 중...",
     "preview_failed": "미리보기를 불러오지 못했습니다",
     "preview_too_large": "파일이 너무 커서 미리볼 수 없습니다. 다운로드하세요.",
+    "preview_truncated": "파일이 커서 앞부분 {{shown}}만 표시합니다. 전체 내용을 보려면 다운로드하세요.",
+    "preview_truncated_with_total": "파일이 커서 전체 {{total}} 중 앞부분 {{shown}}만 표시합니다. 전체 내용을 보려면 다운로드하세요.",
     "preview_unsupported": "이 파일 형식은 미리보기를 지원하지 않습니다.",
     "close": "닫기",
     "back": "뒤로",

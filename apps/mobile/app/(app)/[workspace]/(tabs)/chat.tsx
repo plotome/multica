@@ -55,6 +55,7 @@ import {
   removePendingChatTask,
 } from "@multica/core/chat/pending";
 import { refetchChatSessionsAfterCommit } from "@multica/core/chat/session-list";
+import { sortAgentsByRecentChat } from "@multica/core/chat/agent-recency";
 import { canAssignAgentToIssue } from "@multica/core/permissions/rules";
 import { api } from "@/data/api";
 import { useAuthStore } from "@/data/auth-store";
@@ -177,6 +178,11 @@ export default function ChatTab() {
             .allowed,
       ),
     [agents, userId, memberRole],
+  );
+
+  const pickerAgents = useMemo(
+    () => sortAgentsByRecentChat(availableAgents, sessions),
+    [availableAgents, sessions],
   );
 
   const activeSession = useMemo(
@@ -554,7 +560,7 @@ export default function ChatTab() {
 
       <AgentPickerSheet
         visible={agentPickerOpen}
-        agents={availableAgents}
+        agents={pickerAgents}
         currentAgentId={currentAgent?.id ?? null}
         onPick={handlePickAgent}
         onClose={() => setAgentPickerOpen(false)}

@@ -122,8 +122,14 @@ vi.mock("./components/chat-wakeups", () => ({
 vi.mock("./components/chat-empty-state", () => ({
   EmptyState: () => <div>chat-empty-state</div>,
 }));
+const newChatButtonProps = vi.hoisted(() => ({
+  last: null as { sessions?: unknown[] } | null,
+}));
 vi.mock("./components/new-chat-button", () => ({
-  NewChatButton: () => <div>new-chat-button</div>,
+  NewChatButton: (props: { sessions?: unknown[] }) => {
+    newChatButtonProps.last = props;
+    return <div>new-chat-button</div>;
+  },
 }));
 vi.mock("./components/offline-banner", () => ({
   OfflineBanner: () => null,
@@ -178,6 +184,7 @@ const storeRef = vi.hoisted(() => ({
   current: { activeSessionId: null as string | null },
 }));
 const storeListeners = vi.hoisted(() => new Set<() => void>());
+const sessionsRef = vi.hoisted(() => ({ current: [] as unknown[] }));
 const availableAgentsRef = vi.hoisted(() => ({ current: [] as Agent[] }));
 const agentsSettledRef = vi.hoisted(() => ({ current: true }));
 const mockStartNewChat = vi.hoisted(() => vi.fn());
@@ -214,7 +221,7 @@ vi.mock("./components/use-chat-controller", async () => {
       agents: availableAgentsRef.current,
       availableAgents: availableAgentsRef.current,
       agentsSettled: agentsSettledRef.current,
-      sessions: [],
+      sessions: sessionsRef.current,
       activeSessionId: useSyncExternalStore(
         subscribeToStore,
         () => storeRef.current,
@@ -705,5 +712,16 @@ describe("ChatPage archive and session transitions", () => {
     expect(mockArchiveSession).toHaveBeenCalledWith("session-1");
     expect(mockAdvanceSelectionAfterArchive).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "select-thread" })).toBeInTheDocument();
+  });
+
+  it("passes controller sessions to NewChatButton for agent recency ordering", () => {
+    const sampleSessions = [{ id: "s-1", agent_id: "agent-1", updated_at: "2026-11-01T00:00:00Z" }];
+    sessionsRef.current = sampleSessions;
+    try {
+      renderPage("");
+      expect(newChatButtonProps.last?.sessions).toBe(sampleSessions);
+    } finally {
+      sessionsRef.current = [];
+    }
   });
 });

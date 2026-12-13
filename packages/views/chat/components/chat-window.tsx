@@ -45,6 +45,7 @@ import {
 } from "@multica/core/chat/queries";
 import { useUpdateChatSession } from "@multica/core/chat/mutations";
 import { useChatStore } from "@multica/core/chat";
+import { groupAgentsByRecentChat } from "@multica/core/chat/agent-recency";
 import { chatQuickActionsPendingOptions } from "@multica/core/chat/queries";
 import { useQuickActionsPendingTimeout } from "@multica/core/chat/use-quick-actions-pending-timeout";
 import { useQuickActionsFailureToast } from "./use-quick-actions-failure-toast";
@@ -472,6 +473,7 @@ export function ChatWindow() {
         leftAdornment={
           <AgentDropdown
             agents={c.availableAgents}
+            sessions={c.sessions}
             activeAgent={activeAgent}
             userId={c.user?.id}
             onSelect={c.handleSelectAgent}
@@ -493,11 +495,13 @@ export function ChatWindow() {
  */
 export function AgentDropdown({
   agents,
+  sessions = [],
   activeAgent,
   userId,
   onSelect,
 }: {
   agents: Agent[];
+  sessions?: ChatSession[];
   activeAgent: Agent | null;
   userId: string | undefined;
   onSelect: (agent: Agent) => void;
@@ -506,16 +510,12 @@ export function AgentDropdown({
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   // Split into the user's own agents and everyone else so the menu groups
-  // them — matches the old AgentSelector layout.
-  const { mine, others } = useMemo(() => {
-    const mine: Agent[] = [];
-    const others: Agent[] = [];
-    for (const a of agents) {
-      if (a.owner_id === userId) mine.push(a);
-      else others.push(a);
-    }
-    return { mine, others };
-  }, [agents, userId]);
+  // them — matches the old AgentSelector layout, ordered by recent chat
+  // activity inside each group.
+  const { mine, others } = useMemo(
+    () => groupAgentsByRecentChat(agents, userId, sessions),
+    [agents, userId, sessions],
+  );
 
   const query = filter.trim().toLowerCase();
   const matches = (name: string) =>

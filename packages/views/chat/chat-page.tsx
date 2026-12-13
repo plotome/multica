@@ -310,6 +310,7 @@ export function ChatPage() {
   const newChatButton = (
     <NewChatButton
       agents={c.availableAgents}
+      sessions={c.sessions}
       userId={c.user?.id}
       onStart={startNewChat}
       side="bottom"

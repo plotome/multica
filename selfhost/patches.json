@@ -658,6 +658,47 @@
       "kind": "bugfix",
       "reason": "Antigravity task usage includes the tokens spent by invoke_subagent conversations and their nested subagents, billed once per step across runs.",
       "merge_notes": "Subagents are discovered from the GENERIC 'Created the following subagent' tool result in each transcript; DONE PLANNER_RESPONSE steps are billed by model, deduplicated by step index, gated by the per-main-conversation watermark under the agy app data directory and by created_at against the run start. Stream steps tagged with a subagent conversation stay excluded. Retire when agy or upstream reports subagent usage with the same continuation and nesting regressions."
+    },
+    {
+      "id": "chat-agent-picker-recency",
+      "introduced_by": "433ab688149a7189bbb3fcebe372c3e79fe5071a",
+      "required_files": [
+        "packages/core/chat/agent-recency.ts",
+        "packages/core/chat/agent-recency.test.ts",
+        "packages/views/chat/components/chat-new-chat-button.test.tsx",
+        "packages/views/chat/components/chat-window.test.tsx",
+        "apps/mobile/lib/chat-agent-recency.test.ts"
+      ],
+      "required_tests": [
+        {
+          "file": "packages/core/chat/agent-recency.test.ts",
+          "name": "picks the latest activity timestamp across multiple active and archived sessions per agent"
+        },
+        {
+          "file": "packages/core/chat/agent-recency.test.ts",
+          "name": "orders chatted agents by most recent activity descending and keeps never-chatted agents in original order"
+        },
+        {
+          "file": "packages/core/chat/agent-recency.test.ts",
+          "name": "sorts My agents and Others independently by recent chat activity"
+        },
+        {
+          "file": "packages/views/chat/components/chat-new-chat-button.test.tsx",
+          "name": "sorts My agents and Others independently by most recent chat activity and keeps that order while filtering"
+        },
+        {
+          "file": "packages/views/chat/components/chat-window.test.tsx",
+          "name": "groups My agents and Others and orders each group by most recent chat activity including when filtering"
+        },
+        {
+          "file": "apps/mobile/lib/chat-agent-recency.test.ts",
+          "name": "orders recently chatted agents first while preserving original order for unchatted agents"
+        }
+      ],
+      "issue": "MYA-3257",
+      "kind": "feature",
+      "reason": "Chat agent pickers listed agents in fixed creation order, requiring manual search to reach frequently used agents.",
+      "merge_notes": "Shared helper in @multica/core/chat/agent-recency sorts agents by latest session activity (last_message.created_at ?? updated_at across active and archived sessions) while preserving original order for never-chatted agents. Keep My agents / Others grouping in AgentPicker and AgentDropdown and preserve recency order during search filtering; mobile chat tab sorts pickerAgents before passing to AgentPickerSheet. Retire if upstream adds equivalent per-group recency ordering."
     }
   ]
 }

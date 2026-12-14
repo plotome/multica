@@ -13,8 +13,9 @@ import {
   PropertyPicker,
 } from "../../issues/components/pickers/property-picker";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
-import type { Agent } from "@multica/core/types";
+import type { Agent, ChatSession } from "@multica/core/types";
 import { isAgentRuntimeBound } from "@multica/core/agents";
+import { groupAgentsByRecentChat } from "@multica/core/chat/agent-recency";
 import { toast } from "sonner";
 import { useT } from "../../i18n";
 
@@ -26,6 +27,7 @@ import { useT } from "../../i18n";
  */
 export function AgentPicker({
   agents,
+  sessions = [],
   userId,
   currentAgentId,
   onSelect,
@@ -36,6 +38,7 @@ export function AgentPicker({
   align = "start",
 }: {
   agents: Agent[];
+  sessions?: ChatSession[];
   userId: string | undefined;
   currentAgentId?: string;
   onSelect: (agent: Agent) => void;
@@ -48,15 +51,10 @@ export function AgentPicker({
   const { t } = useT("chat");
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
-  const { mine, others } = useMemo(() => {
-    const mine: Agent[] = [];
-    const others: Agent[] = [];
-    for (const a of agents) {
-      if (a.owner_id === userId) mine.push(a);
-      else others.push(a);
-    }
-    return { mine, others };
-  }, [agents, userId]);
+  const { mine, others } = useMemo(
+    () => groupAgentsByRecentChat(agents, userId, sessions),
+    [agents, userId, sessions],
+  );
 
   const query = filter.trim().toLowerCase();
   const matches = (name: string) =>
@@ -164,11 +162,13 @@ function AgentPickerItem({
  */
 export function NewChatButton({
   agents,
+  sessions = [],
   userId,
   onStart,
   side = "bottom",
 }: {
   agents: Agent[];
+  sessions?: ChatSession[];
   userId: string | undefined;
   onStart: (agent: Agent | null) => void;
   side?: "top" | "bottom";
@@ -207,6 +207,7 @@ export function NewChatButton({
   return (
     <AgentPicker
       agents={agents}
+      sessions={sessions}
       userId={userId}
       onSelect={(agent) => onStart(agent)}
       side={side}

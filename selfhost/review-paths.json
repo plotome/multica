@@ -496,6 +496,7 @@
     "apps/mobile/locales/en/chat.json",
     "apps/mobile/locales/zh-Hans/chat.json",
     "apps/mobile/locales/zh-Hant/chat.json",
+    "docker-compose.selfhost.yml",
     "packages/core/api/client.test.ts",
     "packages/core/api/client.ts",
     "packages/core/constants/upload.ts",

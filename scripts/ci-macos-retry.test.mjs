@@ -413,3 +413,7 @@ test("workflow declares single-place retry config and safe permissions", () => {
   assert.match(workflow, /github\.repository == 'plotome\/multica'/);
   assert.match(workflow, /node scripts\/ci-macos-retry\.mjs/);
 });
+
+test("MYA-3425 temporary real failure probe", () => {
+  assert.fail("intentional real test failure: must not be auto-retried");
+});

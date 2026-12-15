@@ -12,6 +12,7 @@ import type {
 } from "../shared/issue-window";
 import type {
   ManualUpdateCheckResult,
+  UpdatePromptState,
   UpdaterDownloadState,
   UpdaterPreferences,
 } from "../shared/updater-types";
@@ -22,6 +23,7 @@ import type {
   StorageCleanRequest,
   StorageCleanResult,
   StorageFetchResult,
+  StorageRevealResult,
 } from "../shared/daemon-types";
 import type { TabSelectionShortcutKey } from "../shared/main-renderer-messages";
 import type {
@@ -283,13 +285,16 @@ interface DaemonAPI {
   openLogFile: () => Promise<{ success: boolean; error?: string }>;
   getStorage: (opts?: { includeGit?: boolean; refresh?: boolean }) => Promise<StorageFetchResult>;
   cleanStorage: (req: StorageCleanRequest) => Promise<StorageCleanResult>;
-  revealStoragePath: (targetPath: string) => Promise<{ ok: boolean; error?: string }>;
+  revealStoragePath: (targetPath: string) => Promise<StorageRevealResult>;
 }
 
 interface UpdaterAPI {
  requestForkCheck?:()=>Promise<void>;
  onForkCheck?:(callback:()=>void)=>()=>void;
   getDownloadState: () => Promise<UpdaterDownloadState>;
+  getPromptState: () => Promise<UpdatePromptState>;
+  onPromptState: (callback: (state: UpdatePromptState) => void) => () => void;
+  dismissPrompt: (version: string) => Promise<void>;
   onDownloadState: (callback: (state: UpdaterDownloadState) => void) => () => void;
   onUpdateAvailable: (callback: (info: { version: string; releaseNotes?: string }) => void) => () => void;
   onDownloadProgress: (callback: (progress: { percent: number }) => void) => () => void;

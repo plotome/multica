@@ -541,6 +541,8 @@
     "docs/agent-secret-encryption.md",
     "server/cmd/migrate/device_maintenance_migration_test.go",
     "server/cmd/migrate/main.go",
+    "server/cmd/migrate/migrate_issue_wakeup_pr_conflicts_index_test.go",
+    "server/cmd/migrate/migrate_mcp_cleanup_indexes_test.go",
     "server/cmd/migrate/migrate_runtime_profile_daemon_test.go",
     "server/cmd/migrate/migrate_runtime_rate_limit_renumber_test.go",
     "server/cmd/migrate/migrate_task_process_cleanup_index_test.go",

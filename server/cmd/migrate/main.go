@@ -140,6 +140,18 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"840_github_pr_check_run_incomplete_idx":                    "idx_github_pull_request_check_run_incomplete",
+	"839_github_pr_open_draft_idx":                              "idx_github_pull_request_open_draft",
+	"837_issue_wakeup_pr_conflicts_index":                       "idx_issue_wakeup_pr_conflicts_issue",
+	"834_lark_app_connection_workspace_idx":                     "idx_lark_app_connection_workspace",
+	"833_channel_chat_session_binding_chat_idx":                 "idx_channel_chat_session_binding_chat",
+	"832_lark_app_connection_owner_ws_idx":                      "uq_lark_app_connection_owner_ws",
+	"830_mcp_call_log_user_idx":                                 "idx_mcp_call_log_user",
+	"829_mcp_oauth_grant_user_id_idx":                           "idx_mcp_oauth_grant_user_id",
+	"828_mcp_oauth_token_user_idx":                              "idx_mcp_oauth_token_user",
+	"827_mcp_oauth_auth_code_user_idx":                          "idx_mcp_oauth_auth_code_user",
+	"826_mcp_oauth_auth_code_workspace_idx":                     "idx_mcp_oauth_auth_code_workspace",
+	"825_personal_access_token_workspace_idx":                   "idx_personal_access_token_workspace",
 	"824_mcp_call_log_ws_created_idx":                           "idx_mcp_call_log_ws_created",
 	"823_mcp_call_log_created_at_idx":                           "idx_mcp_call_log_created_at",
 	"822_mcp_call_log_ws_user_created_idx":                      "idx_mcp_call_log_ws_user_created",

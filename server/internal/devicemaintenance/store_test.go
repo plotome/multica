@@ -323,7 +323,7 @@ func TestDeviceMaintenanceIgnoresOtherSchemaTriggerNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DROP SCHEMA `+schema+` CASCADE`) })
-	if _, err := pool.Exec(ctx, `
+	if err := testutil.ExecDDL(ctx, pool, `
 CREATE TABLE `+schema+`.agent_runtime(id integer);
 CREATE TABLE `+schema+`.agent_task_queue(id integer);
 CREATE FUNCTION `+schema+`.guard() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;

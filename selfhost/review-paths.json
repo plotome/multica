@@ -684,6 +684,7 @@
     "docs/selfhost-updates.md",
     "packages/core/api/index.ts",
     "packages/core/inbox/overload.test.ts",
+    "packages/ui/components/ui/__tests__/input-otp.test.tsx",
     "packages/views/issues/components/issue-detail.test.tsx",
     "scripts/check-selfhost-coverage.py",
     "scripts/check-selfhost-coverage.test.py",

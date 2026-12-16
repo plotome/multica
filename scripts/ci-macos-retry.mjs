@@ -23,7 +23,10 @@ export function isStarvedMacosJob(job) {
   return !hasRunnerName && !hasRunnerId && !hasSteps;
 }
 
-export function classifyAttemptJobs(jobs, { allowedAggregateGates = ALLOWED_AGGREGATE_GATES } = {}) {
+export function classifyAttemptJobs(jobs, {
+  allowedAggregateGates = ALLOWED_AGGREGATE_GATES,
+  requireBackendRan = false,
+} = {}) {
   if (!Array.isArray(jobs) || jobs.length === 0) {
     return {
       retryable: false,
@@ -43,6 +46,30 @@ export function classifyAttemptJobs(jobs, { allowedAggregateGates = ALLOWED_AGGR
       aggregateGates: [],
       otherFailures: incomplete.map((job) => `${job?.name ?? "unknown"} (${job?.status ?? "unknown"})`),
     };
+  }
+
+  if (requireBackendRan) {
+    const backendJob = jobs.find((job) => job?.name === "backend");
+    const backendRan = Boolean(
+      backendJob
+      && backendJob.status === "completed"
+      && (backendJob.conclusion === "success" || backendJob.conclusion === "failure")
+      && typeof backendJob.runner_id === "number"
+      && backendJob.runner_id > 0,
+    );
+    if (!backendRan) {
+      return {
+        retryable: false,
+        reason: "workflow_cancelled_before_gate",
+        starvedMacos: [],
+        aggregateGates: [],
+        otherFailures: [
+          backendJob
+            ? `backend (${backendJob.conclusion ?? "unknown"})`
+            : "backend (missing)",
+        ],
+      };
+    }
   }
 
   const starvedMacos = [];
@@ -198,13 +225,15 @@ export async function runRetryLoop({
       return finish("succeeded", "run_succeeded");
     }
 
-    if (run.conclusion !== "failure") {
+    if (run.conclusion !== "failure" && run.conclusion !== "cancelled") {
       log(`Run ${runId} attempt ${run.run_attempt} concluded with ${run.conclusion}; stopping.`);
       return finish("skipped", `conclusion_${run.conclusion ?? "unknown"}`);
     }
 
     const jobs = await api.listAttemptJobs(runId, run.run_attempt);
-    const classification = classifyAttemptJobs(jobs);
+    const classification = classifyAttemptJobs(jobs, {
+      requireBackendRan: run.conclusion === "cancelled",
+    });
     attempts.push({
       attempt: run.run_attempt,
       conclusion: run.conclusion,
@@ -262,7 +291,7 @@ export async function runRetryLoop({
       log(`Run ${runId} advanced to attempt ${run.run_attempt} during delay; stopping.`);
       return finish("superseded", "attempt_changed_during_delay");
     }
-    if (refreshed.status !== "completed" || refreshed.conclusion !== "failure") {
+    if (refreshed.status !== "completed" || (refreshed.conclusion !== "failure" && refreshed.conclusion !== "cancelled")) {
       run = refreshed;
       log(`Run ${runId} status changed to ${run.status}/${run.conclusion} during delay; stopping.`);
       return finish("superseded", "status_changed_during_delay");

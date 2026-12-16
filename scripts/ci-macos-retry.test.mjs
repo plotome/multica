@@ -404,6 +404,90 @@ test("dry-run classifies without calling rerunFailedJobs and validates integer p
   assert.throws(() => parseNonNegativeInt("0", "RUN_ID", { min: 1 }), /must be >= 1/);
 });
 
+test("retries cancelled CI run when backend waived macOS starvation, but skips manual workflow cancels", async () => {
+  // 1. Waived macOS starvation: backend ran & succeeded, overall run conclusion is cancelled.
+  let rerunCalls = 0;
+  let attempt = 1;
+  const waivedApi = {
+    async getWorkflowRun() {
+      return {
+        id: 201,
+        event: "push",
+        head_branch: "main",
+        head_sha: "abc999",
+        status: "completed",
+        conclusion: attempt === 1 ? "cancelled" : "success",
+        run_attempt: attempt,
+        pull_requests: [],
+      };
+    },
+    async listAttemptJobs() {
+      return [
+        job({ name: "changes" }),
+        job({ name: "installer (ubuntu-latest)" }),
+        job({ name: "installer (windows-latest)", labels: ["windows-latest"] }),
+        starvedMacos("installer (macos-latest)"),
+        job({ name: "backend", conclusion: "success" }),
+      ];
+    },
+    async rerunFailedJobs() {
+      rerunCalls += 1;
+      attempt += 1;
+    },
+  };
+  const waivedRes = await runRetryLoop({
+    api: waivedApi,
+    runId: 201,
+    expectedAttempt: 1,
+    maxRetries: 6,
+    retryDelaySeconds: 0,
+    pollIntervalSeconds: 0,
+    sleep: async () => {},
+    log: () => {},
+  });
+  assert.equal(waivedRes.outcome, "succeeded");
+  assert.equal(rerunCalls, 1);
+
+  // 2. Manual workflow cancellation: backend was skipped because !cancelled() was false.
+  let manualReruns = 0;
+  const manualApi = {
+    async getWorkflowRun() {
+      return {
+        id: 202,
+        event: "push",
+        head_branch: "main",
+        head_sha: "def999",
+        status: "completed",
+        conclusion: "cancelled",
+        run_attempt: 1,
+        pull_requests: [],
+      };
+    },
+    async listAttemptJobs() {
+      return [
+        job({ name: "changes" }),
+        starvedMacos("installer (macos-latest)"),
+        job({ name: "backend", conclusion: "skipped", runner_id: null, runner_name: null, steps: [] }),
+      ];
+    },
+    async rerunFailedJobs() {
+      manualReruns += 1;
+    },
+  };
+  const manualRes = await runRetryLoop({
+    api: manualApi,
+    runId: 202,
+    expectedAttempt: 1,
+    maxRetries: 6,
+    retryDelaySeconds: 0,
+    sleep: async () => {},
+    log: () => {},
+  });
+  assert.equal(manualRes.outcome, "not_retryable");
+  assert.equal(manualRes.reason, "workflow_cancelled_before_gate");
+  assert.equal(manualReruns, 0);
+});
+
 test("workflow declares single-place retry config and safe permissions", () => {
   const workflow = readFileSync(new URL("../.github/workflows/ci-macos-retry.yml", import.meta.url), "utf8");
   assert.match(workflow, /workflows:\s*\["CI"\]/);
@@ -411,5 +495,6 @@ test("workflow declares single-place retry config and safe permissions", () => {
   assert.match(workflow, /RETRY_DELAY_SECONDS:\s*"720"/);
   assert.match(workflow, /actions:\s*write/);
   assert.match(workflow, /github\.repository == 'plotome\/multica'/);
+  assert.match(workflow, /conclusion == 'cancelled'/);
   assert.match(workflow, /node scripts\/ci-macos-retry\.mjs/);
 });

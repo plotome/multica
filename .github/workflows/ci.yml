@@ -726,12 +726,17 @@ jobs:
     needs: [changes, backend-tests, backend-agent-tests, backend-darwin-vet, sqlc-check, go-vulnerability-scan, macos-runtime, macos-processtree, windows-execenv, script-checks, installer]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v6
       - name: Check backend job results
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           JOB_SCOPES: '{"backend-tests":"backend","backend-agent-tests":"backend","backend-darwin-vet":"backend","sqlc-check":"sqlc","go-vulnerability-scan":"backend","macos-runtime":"full","macos-processtree":"processtree","windows-execenv":"runtime","script-checks":"scripts","installer":"installer"}'
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALLOW_MACOS_STARVATION_WAIVER: ${{ github.repository == 'plotome/multica' && github.event_name != 'schedule' }}
         run: node scripts/ci-scope.mjs gate
 
   windows-execenv:

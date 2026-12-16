@@ -53,6 +53,14 @@
     "scripts/ci-macos-retry.mjs",
     "scripts/ci-macos-retry.test.mjs"
   ],
+  "ci-macos-starvation-waiver": [
+    ".github/workflows/ci-macos-retry.yml",
+    ".github/workflows/ci.yml",
+    "scripts/ci-macos-retry.mjs",
+    "scripts/ci-macos-retry.test.mjs",
+    "scripts/ci-scope.mjs",
+    "scripts/ci-scope.test.mjs"
+  ],
   "claude-background-turn-hook-input": [
     "server/pkg/agent/claude.go",
     "server/pkg/agent/claude_background_turn_test.go",

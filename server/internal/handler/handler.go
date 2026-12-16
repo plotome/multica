@@ -137,6 +137,8 @@ type Config struct {
 	// MaxPreviewSizeBytes bounds text-backed attachment previews independently
 	// of upload/download limits. Zero selects the default 2 MiB limit.
 	MaxPreviewSizeBytes int64
+	// MaxUploadSizeBytes bounds per-file uploads. Zero selects the default 200 MiB limit.
+	MaxUploadSizeBytes int64
 	// AttachmentFrameAncestors are trusted browser origins allowed to embed
 	// attachment preview responses. In production this should mirror the
 	// frontend/CORS origin allowlist so split app/api self-hosted deployments

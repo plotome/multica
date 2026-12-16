@@ -70,6 +70,8 @@
     "preview_loading": "Chargement de l'aperçu…",
     "preview_failed": "Impossible de charger l'aperçu",
     "preview_too_large": "Le fichier est trop volumineux pour un aperçu. Veuillez le télécharger.",
+    "preview_truncated": "Fichier volumineux : affichage des premiers {{shown}}. Téléchargez-le pour tout afficher.",
+    "preview_truncated_with_total": "Fichier volumineux : affichage des premiers {{shown}} sur {{total}}. Téléchargez-le pour tout afficher.",
     "preview_unsupported": "Ce type de fichier ne peut pas être prévisualisé.",
     "close": "Fermer",
     "back": "Retour",

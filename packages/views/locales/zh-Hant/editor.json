@@ -70,6 +70,8 @@
     "preview_loading": "載入預覽中…",
     "preview_failed": "預覽載入失敗",
     "preview_too_large": "檔案太大，無法線上預覽，請下載檢視。",
+    "preview_truncated": "檔案較大，僅顯示前 {{shown}}，完整檢視請下載。",
+    "preview_truncated_with_total": "檔案較大，僅顯示前 {{shown}}（共 {{total}}），完整檢視請下載。",
     "preview_unsupported": "該檔案型別暫不支援預覽。",
     "close": "關閉",
     "back": "返回",

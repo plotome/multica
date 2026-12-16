@@ -11,7 +11,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, PreviewTooLargeError } from "@multica/core/api";
+import { api } from "@multica/core/api";
 import { ApiError } from "@multica/core/api/client";
 import type { Attachment } from "@multica/core/types";
 import {
@@ -36,8 +36,11 @@ const PREVIEW_RESIGN_STALE_MS = 5 * 60 * 1000;
 // renderer memory forever.
 export const INLINE_BLOB_GC_MS = 5 * 60 * 1000;
 
-// Explicit renderer memory budget for buffered audio/video previews.
-export const MEDIA_PREVIEW_MAX_BYTES = 32 * 1024 * 1024;
+// Cross-origin proxy PDFs stream directly via the signed capability URL when
+// the server issues a long-lived capability (e.g. 30 min) and verified
+// application/pdf MIME; shorter legacy capabilities (60s) or disguised non-PDFs
+// keep the typed blob fallback.
+const STREAMED_PDF_MIN_TTL_MS = 2 * 60 * 1000;
 
 // Module-level cache for blob: URLs keyed by attachment id. Without this,
 // useObjectURL creates a new object URL on every mount (state "" -> effect
@@ -104,9 +107,7 @@ export function useResignedInlineMedia(
     metadataSource = "workspace",
     workspaceId,
     currentMetadata,
-    maxBlobBytes,
   }: {
-    maxBlobBytes?: number;
     enabled?: boolean;
     refreshOnMount?: boolean;
     metadataSource?: "workspace" | "markdown-link";
@@ -151,7 +152,7 @@ export function useResignedInlineMedia(
     gcTime: RESIGN_STALE_MS,
     ...(refreshOnMount
       ? {
-          retry: maxBlobBytes !== undefined ? false : retryAttachmentPreview,
+          retry: retryAttachmentPreview,
           refetchOnMount: true,
           refetchOnWindowFocus: recoverFailedPreview,
           refetchOnReconnect: recoverFailedPreview,
@@ -179,21 +180,14 @@ export function useResignedInlineMedia(
   const isAuthenticated =
     !!fresh && !(refreshOnMount && (metadataPending || freshFailed || invalidMetadata));
   const { data: blob, isError: blobFailed, error: blobError } = useQuery({
-    queryKey: ["attachment-inline-blob", resignAttachmentId, maxBlobBytes ?? null],
-    queryFn: () => {
-      if (maxBlobBytes !== undefined && (fresh?.size_bytes ?? 0) > maxBlobBytes) {
-        throw new PreviewTooLargeError();
-      }
-      return maxBlobBytes === undefined
-        ? api.getAttachmentBlob(resignAttachmentId as string)
-        : api.getAttachmentBlob(resignAttachmentId as string, maxBlobBytes);
-    },
+    queryKey: ["attachment-inline-blob", resignAttachmentId],
+    queryFn: () => api.getAttachmentBlob(resignAttachmentId as string),
     enabled: needsResign && blobFallback && isAuthenticated && signedUrl === "",
     staleTime: Infinity,
     gcTime: INLINE_BLOB_GC_MS,
     ...(refreshOnMount
       ? {
-          retry: maxBlobBytes !== undefined ? false : retryAttachmentPreview,
+          retry: retryAttachmentPreview,
           refetchOnWindowFocus: recoverFailedPreview,
           refetchOnReconnect: recoverFailedPreview,
         }
@@ -313,7 +307,17 @@ export function useFreshStreamedMediaURL(
   // The authenticated route redirects to forced downloads for presign/CDN
   // storage. Use it for PDFs only after metadata confirms inline proxying.
   const sameOriginPDF = active && pdf && expiresAt !== undefined && isSameOriginHTTPURL(stablePDFURL);
-  const proxyPDF = active && pdf && !sameOriginPDF && expiresAt !== undefined;
+  // Cross-origin proxy PDFs with a long-lived capability and verified
+  // application/pdf MIME stream directly so Chromium PDFium can issue Range
+  // requests without buffering the entire PDF in renderer memory.
+  const canStreamProxyPDF =
+    active &&
+    pdf &&
+    !sameOriginPDF &&
+    expiresAt !== undefined &&
+    isPDFContentType(fresh?.content_type) &&
+    expiresAt - Date.now() > STREAMED_PDF_MIN_TTL_MS;
+  const proxyPDF = active && pdf && !sameOriginPDF && expiresAt !== undefined && !canStreamProxyPDF;
   const pdfBytes = useQuery({
     queryKey: ["attachment-preview-pdf", id],
     queryFn: async ({ signal }) => {
@@ -337,8 +341,8 @@ export function useFreshStreamedMediaURL(
   };
   if (!active) return { url: pickedUrl, pending: false, failed: false, refreshIfExpired };
   if (sameOriginPDF) return { url: stablePDFURL, pending: false, failed: false, refreshIfExpired };
-  // Cross-origin proxy PDFs cannot depend on iframe error events. Fetch their
-  // complete authenticated bytes once; the local blob has no signature expiry.
+  // Short-TTL proxy PDFs or non-PDF MIME disguises fall back to a typed local
+  // application/pdf blob so HTML can never execute as same-origin content.
   if (proxyPDF) {
     const failed = isError || pdfBytes.isError;
     return { url: pdfURL, pending: !failed && !pdfURL, failed, refreshIfExpired };
@@ -351,8 +355,19 @@ export function useFreshStreamedMediaURL(
       /^https?:\/\//i.test(dl) && attachmentIdFromDownloadURL(dl) === undefined;
     return { url: signed ? dl : pickedUrl, pending: false, failed: false, refreshIfExpired };
   }
-  const privatePDF = pdf && (attachmentIdFromDownloadURL(pickedUrl) !== undefined || capabilityExpiresAt(pickedUrl) !== undefined);
-  return { url: pickedUrl, pending: !isError, failed: privatePDF && isError, refreshIfExpired };
+  const isPrivateAuthURL =
+    attachmentIdFromDownloadURL(pickedUrl) !== undefined ||
+    capabilityExpiresAt(pickedUrl) !== undefined;
+  const crossOriginPrivateMedia =
+    isPrivateAuthURL && !isSameOriginHTTPURL(absolutizeAPIPath(pickedUrl));
+  const failed = isError && (pdf ? isPrivateAuthURL : crossOriginPrivateMedia);
+  return { url: pickedUrl, pending: !isError, failed, refreshIfExpired };
+}
+
+function isPDFContentType(raw: string | undefined): boolean {
+  if (!raw) return false;
+  const semi = raw.indexOf(";");
+  return (semi >= 0 ? raw.slice(0, semi) : raw).trim().toLowerCase() === "application/pdf";
 }
 
 function isPermanentAttachmentError(error: unknown): boolean {

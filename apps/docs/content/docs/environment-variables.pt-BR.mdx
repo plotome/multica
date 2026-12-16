@@ -140,7 +140,8 @@ Quando `S3_BUCKET` não está definida, o Multica usa o disco local.
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | Tamanho máximo do corpo para pré-visualizações online de texto/HTML, até `16MiB`. Aceita inteiros positivos em bytes ou `KB`/`KiB`, `MB`/`MiB` (unidades binárias). Valores válidos acima de `16MiB` são limitados a `16MiB`; valores inválidos usam o padrão. Limites maiores podem deixar as pré-visualizações no navegador mais lentas, especialmente destaque de sintaxe e renderização de Markdown. Reinicie a API após alterar. Os limites de upload e download não mudam. |
+| `MULTICA_MAX_PREVIEW_SIZE` | `2MiB` | Tamanho máximo do corpo para pré-visualizações online de texto/HTML, até `16MiB`. Aceita inteiros positivos em bytes ou `KB`/`KiB`, `MB`/`MiB` (unidades binárias). Arquivos maiores retornam um prefixo truncado em limite UTF-8 com aviso para download. Reinicie a API após alterar. |
+| `MULTICA_MAX_UPLOAD_SIZE` | `200MiB` | Limite máximo de upload por arquivo, até `1GiB`. Aceita inteiros positivos em bytes ou `KB`/`KiB`, `MB`/`MiB`, `GB`/`GiB` (unidades binárias). Reinicie a API após alterar. |
 
 ### S3 ou armazenamento compatível
 

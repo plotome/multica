@@ -8,6 +8,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"math"
 )
 
@@ -19,15 +20,88 @@ type Size struct {
 // Dimensions returns the size displayed by browsers, including JPEG orientation.
 // Unsupported or malformed files simply retain the unknown-size placeholder.
 func Dimensions(data []byte) (Size, bool) {
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	return DimensionsFromReadSeeker(bytes.NewReader(data))
+}
+
+// DimensionsFromReadSeeker reads only image headers (and EXIF orientation
+// segments for JPEG) from rs without buffering the full stream in memory.
+// It resets rs back to offset 0 before returning when seeking succeeds.
+func DimensionsFromReadSeeker(rs io.ReadSeeker) (Size, bool) {
+	if rs == nil {
+		return Size{}, false
+	}
+	if _, err := rs.Seek(0, io.SeekStart); err != nil {
+		return Size{}, false
+	}
+	defer func() {
+		_, _ = rs.Seek(0, io.SeekStart)
+	}()
+
+	cfg, format, err := image.DecodeConfig(rs)
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > math.MaxInt32 || cfg.Height > math.MaxInt32 {
 		return Size{}, false
 	}
 	width, height := int32(cfg.Width), int32(cfg.Height)
-	if format == "jpeg" && JPEGOrientation(data) >= 5 {
-		width, height = height, width
+	if format == "jpeg" {
+		if _, err := rs.Seek(0, io.SeekStart); err == nil && jpegOrientationFromReader(rs) >= 5 {
+			width, height = height, width
+		}
 	}
 	return Size{Width: width, Height: height}, true
+}
+
+// jpegOrientationFromReader streams JPEG markers until APP1 EXIF or SOS without
+// reading pixel data into memory.
+func jpegOrientationFromReader(r io.Reader) int {
+	var soi [2]byte
+	if _, err := io.ReadFull(r, soi[:]); err != nil || soi[0] != 0xff || soi[1] != 0xd8 {
+		return 1
+	}
+	var b [1]byte
+	var lenBuf [2]byte
+	for {
+		if _, err := io.ReadFull(r, b[:]); err != nil || b[0] != 0xff {
+			return 1
+		}
+		var marker byte
+		for {
+			if _, err := io.ReadFull(r, b[:]); err != nil {
+				return 1
+			}
+			if b[0] != 0xff {
+				marker = b[0]
+				break
+			}
+		}
+		if marker == 0xda || marker == 0xd9 {
+			return 1
+		}
+		// Standalone markers without length fields (RST0..RST7, SOI, TEM).
+		if (marker >= 0xd0 && marker <= 0xd7) || marker == 0x01 {
+			continue
+		}
+		if _, err := io.ReadFull(r, lenBuf[:]); err != nil {
+			return 1
+		}
+		segLen := int(binary.BigEndian.Uint16(lenBuf[:]))
+		if segLen < 2 {
+			return 1
+		}
+		payloadLen := segLen - 2
+		if marker == 0xe1 {
+			payload := make([]byte, payloadLen)
+			if _, err := io.ReadFull(r, payload); err != nil {
+				return 1
+			}
+			if bytes.HasPrefix(payload, []byte("Exif\x00\x00")) {
+				return tiffOrientation(payload[6:])
+			}
+			continue
+		}
+		if _, err := io.CopyN(io.Discard, r, int64(payloadLen)); err != nil {
+			return 1
+		}
+	}
 }
 
 // JPEGOrientation returns the EXIF orientation (1-8) of a JPEG, or 1 when the

@@ -33,3 +33,16 @@ type Presigner interface {
 type DownloadPresigner interface {
 	PresignGetWithContentDisposition(ctx context.Context, key string, ttl time.Duration, contentDisposition string) (string, error)
 }
+
+// StreamUploader is an optional Storage capability that streams an upload body
+// with a known byte length instead of buffering the entire payload in memory.
+type StreamUploader interface {
+	UploadStream(ctx context.Context, key string, data io.Reader, sizeBytes int64, contentType string, filename string) (string, error)
+}
+
+// RangeReader is an optional Storage capability that fetches a specific byte
+// range directly from object storage instead of reading and discarding the
+// prefix from byte 0.
+type RangeReader interface {
+	GetRangeReader(ctx context.Context, key string, start, length int64) (io.ReadCloser, error)
+}

@@ -1,1 +1,1 @@
-export const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 MB
+export const MAX_FILE_SIZE = 200 * 1024 * 1024; // 200 MiB

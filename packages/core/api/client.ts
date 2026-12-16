@@ -5261,7 +5261,13 @@ export class ApiClient {
   async getAttachmentTextContent(
     id: string,
     workspace?: WorkspaceScope,
-  ): Promise<{ text: string; originalContentType: string }> {
+  ): Promise<{
+    text: string;
+    originalContentType: string;
+    truncated?: boolean;
+    totalSizeBytes?: number;
+    previewBytes?: number;
+  }> {
     let res: Response;
     try {
       res = await this.fetchRaw(`/api/attachments/${id}/content`, {
@@ -5274,9 +5280,19 @@ export class ApiClient {
       }
       throw err;
     }
+    const truncated = res.headers.get("X-Preview-Truncated") === "true";
+    const parsePositiveHeader = (name: string): number | undefined => {
+      const raw = res.headers.get(name);
+      if (!raw) return undefined;
+      const n = Number.parseInt(raw, 10);
+      return Number.isFinite(n) && n > 0 ? n : undefined;
+    };
     return {
       text: await res.text(),
       originalContentType: res.headers.get("X-Original-Content-Type") ?? "",
+      truncated,
+      totalSizeBytes: parsePositiveHeader("X-Total-Size-Bytes"),
+      previewBytes: parsePositiveHeader("X-Preview-Bytes"),
     };
   }
 

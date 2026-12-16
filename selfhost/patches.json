@@ -352,17 +352,58 @@
       ]
     },
     {
-      "id": "authenticated-media-preview",
-      "issue": "MYA-1783 (#54)",
-      "kind": "bugfix",
-      "reason": "Native media elements cannot attach authentication headers to proxied audio and video requests.",
-      "merge_notes": "Keep authenticated bounded buffering and direct signed streaming.",
-      "introduced_by": "f5ca71791d4613abd0ea25cce25e5477ae6c0b15",
+      "id": "large-file-streaming-preview",
+      "issue": "MYA-3258",
+      "kind": "feature",
+      "reason": "Attachments up to 200 MiB must upload without buffering the full payload in server memory and preview natively via Range streaming (audio/video/PDF) or UTF-8-safe truncated text previews.",
+      "merge_notes": "Retires MYA-1783 boundedTimedMedia full-blob buffering in favor of upstream MUL-8859 native Range streaming via useFreshStreamedMediaURL, extends inline/preview capability TTL to AttachmentDownloadURLTTL while keeping dl=1 short-lived and domain-separated, adds S3Storage.GetRangeReader passthrough, enables Desktop file:// PDF iframe Range streaming via pdf-preview-csp.ts without weakening web CSP, streams UploadFile via Storage.UploadStream with a 16 MiB form-spill threshold and 200 MiB default limit (MULTICA_MAX_UPLOAD_SIZE), and returns UTF-8-safe truncated prefixes with X-Preview-Truncated headers instead of 413 for oversized text previews.",
+      "introduced_by": "b3ce0d882f2fc605b096cc7d38c0a7aaefd3cc9d",
       "required_files": [
+        "apps/desktop/src/main/pdf-preview-csp.ts",
+        "apps/desktop/src/main/pdf-preview-csp.test.ts",
+        "server/internal/handler/file_upload_limits.go",
+        "server/internal/handler/attachment_capability.go",
         "packages/views/editor/hooks/use-inline-media-url.ts",
-        "packages/views/editor/attachment-preview-modal.test.tsx"
+        "packages/views/editor/attachment-preview-modal.tsx",
+        "packages/views/editor/code-block-static.tsx"
       ],
-      "required_tests": []
+      "required_tests": [
+        "TestS3StorageGetRangeReaderPassesRangeHeader",
+        "TestDimensionsFromReadSeekerRewindsStream",
+        "TestParseUploadFormSpillsLargeFileToDisk",
+        "TestConfiguredMaxUploadSizeBytes",
+        "TestAttachmentCapability_StreamTTLMatchesDownloadURLTTLWhileDownloadStaysShort",
+        "TestGetAttachmentByID_ProxyModeUsesConfiguredStreamTTL",
+        "TestTruncateUTF8Boundary",
+        "TestProxyAttachmentDownload_UsesRangeReaderWithoutDiscard",
+        "TestGetAttachmentContent_TruncatesUTF8AndUsesRangeReader",
+        "TestUploadFile_StreamsViaUploadStreamWithImageProbe",
+        "TestUploadFile_RejectsAboveConfiguredLimit",
+        {
+          "file": "packages/views/editor/hooks/use-inline-media-url.test.tsx",
+          "name": "streams a cross-origin proxy PDF natively when capability TTL is long and MIME is application/pdf"
+        },
+        {
+          "file": "packages/views/editor/hooks/use-inline-media-url.test.tsx",
+          "name": "keeps the typed PDF blob fallback when a long-TTL .pdf attachment has a non-PDF MIME type"
+        },
+        {
+          "file": "packages/views/editor/attachment-preview-modal.test.tsx",
+          "name": "shows a truncation banner and skips syntax highlighting for truncated code/log files"
+        },
+        {
+          "file": "packages/views/editor/attachment-preview-modal.test.tsx",
+          "name": "skips structured tree parsing and parse-error warnings for truncated JSON"
+        },
+        {
+          "file": "apps/desktop/src/main/pdf-preview-csp.test.ts",
+          "name": "appends file: to frame-ancestors for application/pdf signed-download subFrames"
+        },
+        {
+          "file": "packages/core/hooks/use-file-upload.test.ts",
+          "name": "accepts files up to the 200 MiB limit and rejects files above it"
+        }
+      ]
     },
     {
       "id": "device-maintenance-fence",

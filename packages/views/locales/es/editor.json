@@ -70,6 +70,8 @@
     "preview_loading": "Cargando vista previa…",
     "preview_failed": "No se ha podido cargar la vista previa",
     "preview_too_large": "El archivo es demasiado grande para previsualizar. Descárgalo.",
+    "preview_truncated": "Archivo grande: se muestran los primeros {{shown}}. Descárgalo para ver el archivo completo.",
+    "preview_truncated_with_total": "Archivo grande: se muestran los primeros {{shown}} de {{total}}. Descárgalo para ver el archivo completo.",
     "preview_unsupported": "Este tipo de archivo no se puede previsualizar.",
     "close": "Cerrar",
     "back": "Volver",

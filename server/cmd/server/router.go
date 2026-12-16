@@ -112,6 +112,10 @@ var corsExposedHeaders = []string{
 	handler.HeaderActiveRunsTruncated,
 	handler.HeaderAgentTasksNextCursor,
 	handler.HeaderDashboardHistoryLimit,
+	handler.HeaderOriginalContentType,
+	handler.HeaderPreviewTruncated,
+	handler.HeaderPreviewTotalBytes,
+	handler.HeaderPreviewBytes,
 }
 
 // logSecretboxGateDisabled explains why a secretbox-gated integration stayed
@@ -495,6 +499,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		AttachmentDownloadMode:         os.Getenv("ATTACHMENT_DOWNLOAD_MODE"),
 		AttachmentDownloadURLTTL:       envDuration("ATTACHMENT_DOWNLOAD_URL_TTL", 30*time.Minute),
 		MaxPreviewSizeBytes:            attachmentpreview.ConfiguredMaxSizeBytes(os.Getenv("MULTICA_MAX_PREVIEW_SIZE")),
+		MaxUploadSizeBytes:             handler.ConfiguredMaxUploadSizeBytes(os.Getenv("MULTICA_MAX_UPLOAD_SIZE")),
 		AttachmentFrameAncestors:       origins,
 		PluginSurfaceOrigin:            strings.TrimRight(strings.TrimSpace(os.Getenv("MULTICA_PLUGIN_SURFACE_ORIGIN")), "/"),
 		LLMAPIKey:                      strings.TrimSpace(os.Getenv("MULTICA_LLM_API_KEY")),

@@ -70,6 +70,8 @@
     "preview_loading": "プレビューを読み込み中…",
     "preview_failed": "プレビューを読み込めませんでした",
     "preview_too_large": "ファイルが大きすぎてプレビューできません。ダウンロードしてください。",
+    "preview_truncated": "ファイルが大きいため、先頭 {{shown}} のみ表示しています。全体を見るにはダウンロードしてください。",
+    "preview_truncated_with_total": "ファイルが大きいため、先頭 {{shown}} / {{total}} のみ表示しています。全体を見るにはダウンロードしてください。",
     "preview_unsupported": "このファイル形式はプレビューできません。",
     "close": "閉じる",
     "back": "戻る",

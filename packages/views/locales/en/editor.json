@@ -70,6 +70,8 @@
     "preview_loading": "Loading preview...",
     "preview_failed": "Couldn't load preview",
     "preview_too_large": "File is too large to preview. Please download.",
+    "preview_truncated": "Large file — showing the first {{shown}}. Download to view the full file.",
+    "preview_truncated_with_total": "Large file — showing the first {{shown}} of {{total}}. Download to view the full file.",
     "preview_unsupported": "This file type can't be previewed.",
     "close": "Close",
     "back": "Back",

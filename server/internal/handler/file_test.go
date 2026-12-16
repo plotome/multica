@@ -10,15 +10,19 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/internal/attachmentpreview"
@@ -1644,36 +1648,52 @@ func TestGetAttachmentContent_TooLarge(t *testing.T) {
 	testHandler.Storage = store
 	defer func() { testHandler.Storage = origStorage }()
 
-	// One byte over the limit. Allocate ASCII so io.ReadAll has work to do.
+	// One byte over the limit: returns the UTF-8-safe prefix with truncation headers.
 	big := bytes.Repeat([]byte("a"), int(attachmentpreview.DefaultMaxSizeBytes)+1)
 	id := seedPreviewAttachment(t, store, "huge-key.txt", "huge.txt", "text/plain", big)
 
 	req, w := newPreviewRequest(t, id, testWorkspaceID)
 	testHandler.GetAttachmentContent(w, req)
-	if w.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("status = %d, want 413; body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get(HeaderPreviewTruncated); got != "true" {
+		t.Fatalf("%s = %q, want true", HeaderPreviewTruncated, got)
+	}
+	if got := w.Header().Get(HeaderPreviewTotalBytes); got != strconv.Itoa(len(big)) {
+		t.Fatalf("%s = %q, want %d", HeaderPreviewTotalBytes, got, len(big))
+	}
+	if got := w.Header().Get(HeaderPreviewBytes); got != strconv.FormatInt(attachmentpreview.DefaultMaxSizeBytes, 10) {
+		t.Fatalf("%s = %q, want %d", HeaderPreviewBytes, got, attachmentpreview.DefaultMaxSizeBytes)
+	}
+	if int64(w.Body.Len()) != attachmentpreview.DefaultMaxSizeBytes {
+		t.Fatalf("body len = %d, want %d", w.Body.Len(), attachmentpreview.DefaultMaxSizeBytes)
+	}
+	if !bytes.Equal(w.Body.Bytes(), big[:attachmentpreview.DefaultMaxSizeBytes]) {
+		t.Fatal("truncated preview body mismatch")
 	}
 }
 
 func TestGetAttachmentContent_ConfiguredLimit(t *testing.T) {
 	for _, tc := range []struct {
-		name         string
-		limit        int64
-		size         int
-		recordedSize int64
-		status       int
+		name          string
+		limit         int64
+		size          int
+		recordedSize  int64
+		wantTruncated bool
+		wantLen       int
 	}{
-		{"default exact", 0, 2 << 20, 2 << 20, http.StatusOK},
-		{"default over", 0, (2 << 20) + 1, (2 << 20) + 1, http.StatusRequestEntityTooLarge},
-		{"larger HTML", 8 << 20, 3 << 20, 3 << 20, http.StatusOK},
-		{"custom exact", 8 << 20, 8 << 20, 8 << 20, http.StatusOK},
-		{"custom over", 8 << 20, (8 << 20) + 1, (8 << 20) + 1, http.StatusRequestEntityTooLarge},
-		{"smaller exact", 1024, 1024, 1024, http.StatusOK},
-		{"underreported body", 1024, 1025, 1, http.StatusRequestEntityTooLarge},
-		{"oversized metadata", 1024, 1, 1025, http.StatusRequestEntityTooLarge},
-		{"maximum exact", 16 << 20, 16 << 20, 16 << 20, http.StatusOK},
-		{"clamped maximum exact", 32 << 20, 16 << 20, 16 << 20, http.StatusOK},
-		{"clamped maximum over", 32 << 20, (16 << 20) + 1, 1, http.StatusRequestEntityTooLarge},
+		{"default exact", 0, 2 << 20, 2 << 20, false, 2 << 20},
+		{"default over", 0, (2 << 20) + 1, (2 << 20) + 1, true, 2 << 20},
+		{"larger HTML", 8 << 20, 3 << 20, 3 << 20, false, 3 << 20},
+		{"custom exact", 8 << 20, 8 << 20, 8 << 20, false, 8 << 20},
+		{"custom over", 8 << 20, (8 << 20) + 1, (8 << 20) + 1, true, 8 << 20},
+		{"smaller exact", 1024, 1024, 1024, false, 1024},
+		{"underreported body", 1024, 1025, 1, true, 1024},
+		{"oversized metadata", 1024, 1, 1025, false, 1},
+		{"maximum exact", 16 << 20, 16 << 20, 16 << 20, false, 16 << 20},
+		{"clamped maximum exact", 32 << 20, 16 << 20, 16 << 20, false, 16 << 20},
+		{"clamped maximum over", 32 << 20, (16 << 20) + 1, 1, true, 16 << 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &mockStorage{}
@@ -1681,25 +1701,38 @@ func TestGetAttachmentContent_ConfiguredLimit(t *testing.T) {
 			h.Storage = store
 			h.cfg.MaxPreviewSizeBytes = tc.limit
 			body := bytes.Repeat([]byte("a"), tc.size)
-			copy(body, "<!doctype html><h1>Preview size test</h1>")
+			if tc.size >= len("<!doctype html><h1>Preview size test</h1>") {
+				copy(body, "<!doctype html><h1>Preview size test</h1>")
+			}
 			id := seedPreviewAttachment(t, store, "configured-preview.html", "preview.html", "text/html", body)
 			if _, err := testPool.Exec(context.Background(), "UPDATE attachment SET size_bytes = $1 WHERE id = $2", tc.recordedSize, id); err != nil {
 				t.Fatal(err)
 			}
 			req, w := newPreviewRequest(t, id, testWorkspaceID)
 			h.GetAttachmentContent(w, req)
-			if w.Code != tc.status {
-				t.Fatalf("status = %d, want %d", w.Code, tc.status)
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", w.Code)
 			}
-			if tc.status == http.StatusOK {
-				if !bytes.Equal(w.Body.Bytes(), body) {
-					t.Fatal("preview did not preserve the complete body")
-				}
-				if w.Header().Get("Content-Type") != "text/plain; charset=utf-8" || w.Header().Get("X-Original-Content-Type") != "text/html" {
-					t.Fatal("HTML preview content-type isolation changed")
-				}
-				requireAttachmentPreviewCSP(t, w.Header())
+			if !bytes.Equal(w.Body.Bytes(), body[:tc.wantLen]) {
+				t.Fatalf("body len = %d, want prefix of %d bytes", w.Body.Len(), tc.wantLen)
 			}
+			if got := w.Header().Get(HeaderPreviewTruncated) == "true"; got != tc.wantTruncated {
+				t.Fatalf("truncated = %v, want %v", got, tc.wantTruncated)
+			}
+			if tc.wantTruncated {
+				if got := w.Header().Get(HeaderPreviewBytes); got != strconv.Itoa(tc.wantLen) {
+					t.Fatalf("%s = %q, want %d", HeaderPreviewBytes, got, tc.wantLen)
+				}
+				if tc.recordedSize > int64(tc.wantLen) {
+					if got := w.Header().Get(HeaderPreviewTotalBytes); got != strconv.FormatInt(tc.recordedSize, 10) {
+						t.Fatalf("%s = %q, want %d", HeaderPreviewTotalBytes, got, tc.recordedSize)
+					}
+				}
+			}
+			if w.Header().Get("Content-Type") != "text/plain; charset=utf-8" || w.Header().Get("X-Original-Content-Type") != "text/html" {
+				t.Fatal("HTML preview content-type isolation changed")
+			}
+			requireAttachmentPreviewCSP(t, w.Header())
 		})
 	}
 }
@@ -2006,5 +2039,234 @@ func TestIsDurablePublicURL(t *testing.T) {
 				t.Errorf("isDurablePublicURL(%q) = %v, want %v", tc.url, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestTruncateUTF8Boundary(t *testing.T) {
+	// "ab中文😀" -> a(1) b(1) 中(3) 文(3) 😀(4) = 12 bytes
+	full := []byte("ab中文😀")
+	cases := []struct {
+		name  string
+		limit int
+		want  string
+	}{
+		{"empty", 0, ""},
+		{"ascii boundary", 2, "ab"},
+		{"split 3-byte rune after 1 byte", 3, "ab"},
+		{"split 3-byte rune after 2 bytes", 4, "ab"},
+		{"complete 3-byte rune", 5, "ab中"},
+		{"split 4-byte emoji after 1 byte", 9, "ab中文"},
+		{"split 4-byte emoji after 3 bytes", 11, "ab中文"},
+		{"complete 4-byte emoji", 12, "ab中文😀"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := truncateUTF8Boundary(full[:tc.limit])
+			if string(got) != tc.want {
+				t.Fatalf("truncateUTF8Boundary(full[:%d]) = %q, want %q", tc.limit, string(got), tc.want)
+			}
+			if !utf8.Valid(got) {
+				t.Fatalf("result is not valid UTF-8: %x", got)
+			}
+		})
+	}
+}
+
+// rangeCapableStorage wraps mockStorage with storage.RangeReader so tests can
+// prove proxy Range requests and truncated text previews bypass full-object GetReader.
+type rangeCapableStorage struct {
+	mockStorage
+	rangeCalls []struct {
+		key    string
+		start  int64
+		length int64
+	}
+}
+
+func (r *rangeCapableStorage) GetRangeReader(_ context.Context, key string, start, length int64) (io.ReadCloser, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rangeCalls = append(r.rangeCalls, struct {
+		key    string
+		start  int64
+		length int64
+	}{key: key, start: start, length: length})
+	data, ok := r.files[key]
+	if !ok {
+		return nil, fmt.Errorf("missing key %s", key)
+	}
+	if start < 0 || start >= int64(len(data)) {
+		return nil, fmt.Errorf("range out of bounds")
+	}
+	end := min(int64(len(data)), start+length)
+	return io.NopCloser(bytes.NewReader(data[start:end])), nil
+}
+
+func TestProxyAttachmentDownload_UsesRangeReaderWithoutDiscard(t *testing.T) {
+	store := &rangeCapableStorage{}
+	body := bytes.Repeat([]byte("0123456789"), 200) // 2000 bytes
+	store.files = map[string][]byte{"video.mp4": body}
+
+	h := &Handler{Storage: store}
+	att := db.Attachment{
+		Filename:    "video.mp4",
+		ContentType: "video/mp4",
+		SizeBytes:   int64(len(body)),
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/attachments/test/signed-download", nil)
+	req.Header.Set("Range", "bytes=1500-1599")
+	w := httptest.NewRecorder()
+
+	h.proxyAttachmentDownload(w, req, att, "video.mp4", false)
+
+	if w.Code != http.StatusPartialContent {
+		t.Fatalf("status = %d, want 206; body=%s", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Content-Range"); got != "bytes 1500-1599/2000" {
+		t.Fatalf("Content-Range = %q, want bytes 1500-1599/2000", got)
+	}
+	if !bytes.Equal(w.Body.Bytes(), body[1500:1600]) {
+		t.Fatalf("range body mismatch")
+	}
+	if store.getReaderCalls != 0 {
+		t.Fatalf("GetReader was called %d times, want 0 (must use GetRangeReader)", store.getReaderCalls)
+	}
+	if len(store.rangeCalls) != 1 || store.rangeCalls[0].start != 1500 || store.rangeCalls[0].length != 100 {
+		t.Fatalf("rangeCalls = %+v, want single call start=1500 length=100", store.rangeCalls)
+	}
+}
+
+func TestGetAttachmentContent_TruncatesUTF8AndUsesRangeReader(t *testing.T) {
+	store := &rangeCapableStorage{}
+	h := *testHandler
+	h.Storage = store
+	// Choose a 10-byte limit that cuts right inside the 3-byte UTF-8 rune "中" at bytes [9..11].
+	h.cfg.MaxPreviewSizeBytes = 10
+	body := []byte("123456789中文结尾")
+	id := seedPreviewAttachment(t, &store.mockStorage, "utf8-log.txt", "utf8-log.txt", "text/plain", body)
+
+	req, w := newPreviewRequest(t, id, testWorkspaceID)
+	h.GetAttachmentContent(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	if got := w.Body.String(); got != "123456789" {
+		t.Fatalf("body = %q, want %q (split UTF-8 rune must be trimmed)", got, "123456789")
+	}
+	if !utf8.Valid(w.Body.Bytes()) {
+		t.Fatal("truncated response body is not valid UTF-8")
+	}
+	if got := w.Header().Get(HeaderPreviewTruncated); got != "true" {
+		t.Fatalf("%s = %q, want true", HeaderPreviewTruncated, got)
+	}
+	if got := w.Header().Get(HeaderPreviewBytes); got != "9" {
+		t.Fatalf("%s = %q, want 9", HeaderPreviewBytes, got)
+	}
+	if got := w.Header().Get(HeaderPreviewTotalBytes); got != strconv.Itoa(len(body)) {
+		t.Fatalf("%s = %q, want %d", HeaderPreviewTotalBytes, got, len(body))
+	}
+	if store.getReaderCalls != 0 {
+		t.Fatalf("GetReader called %d times, want 0 when RangeReader is available", store.getReaderCalls)
+	}
+	if len(store.rangeCalls) != 1 || store.rangeCalls[0].start != 0 || store.rangeCalls[0].length != 11 {
+		t.Fatalf("rangeCalls = %+v, want start=0 length=11", store.rangeCalls)
+	}
+}
+
+func TestUploadFile_StreamsViaUploadStreamWithImageProbe(t *testing.T) {
+	store := &mockStorage{}
+	origStorage := testHandler.Storage
+	testHandler.Storage = store
+	defer func() { testHandler.Storage = origStorage }()
+
+	var imgBuf bytes.Buffer
+	if err := png.Encode(&imgBuf, image.NewRGBA(image.Rect(0, 0, 96, 48))); err != nil {
+		t.Fatal(err)
+	}
+	imgBytes := imgBuf.Bytes()
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "diagram.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(imgBytes); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/upload-file", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("X-User-ID", testUserID)
+	req.Header.Set("X-Workspace-ID", testWorkspaceID)
+	w := httptest.NewRecorder()
+
+	testHandler.UploadFile(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	var resp AttachmentResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if store.uploadStreamCalls != 1 {
+		t.Fatalf("UploadStream calls = %d, want 1", store.uploadStreamCalls)
+	}
+	if resp.ContentType != "image/png" {
+		t.Fatalf("ContentType = %q, want image/png", resp.ContentType)
+	}
+	if resp.Width == nil || resp.Height == nil || *resp.Width != 96 || *resp.Height != 48 {
+		t.Fatalf("dimensions = (%v, %v), want (96, 48)", resp.Width, resp.Height)
+	}
+	if resp.SizeBytes != int64(len(imgBytes)) {
+		t.Fatalf("SizeBytes = %d, want %d", resp.SizeBytes, len(imgBytes))
+	}
+	key := store.KeyFromURL(resp.URL)
+	if !bytes.Equal(store.files[key], imgBytes) {
+		t.Fatalf("uploaded bytes corrupted after MIME/dimension probe: got %d bytes, want %d", len(store.files[key]), len(imgBytes))
+	}
+}
+
+func TestUploadFile_RejectsAboveConfiguredLimit(t *testing.T) {
+	store := &mockStorage{}
+	h := *testHandler
+	h.Storage = store
+	h.cfg.MaxUploadSizeBytes = 1024
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "oversized.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(bytes.Repeat([]byte("x"), 1025)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/upload-file", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("X-User-ID", testUserID)
+	req.Header.Set("X-Workspace-ID", testWorkspaceID)
+	w := httptest.NewRecorder()
+
+	h.UploadFile(w, req)
+
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413; body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "1 KiB") {
+		t.Fatalf("error body = %q, want formatted limit", w.Body.String())
+	}
+	if store.uploadStreamCalls != 0 {
+		t.Fatalf("UploadStream called %d times on rejected upload", store.uploadStreamCalls)
 	}
 }

@@ -866,3 +866,71 @@ func TestS3StorageGCSConcurrentRequests(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestS3StorageGetRangeReaderPassesRangeHeader(t *testing.T) {
+	payload := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
+	var gotRange string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotRange = r.Header.Get("Range")
+		if gotRange != "bytes=10-19" {
+			t.Errorf("Range header = %q, want bytes=10-19", gotRange)
+		}
+		w.Header().Set("Content-Range", "bytes 10-19/36")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(payload[10:20])
+	}))
+	t.Cleanup(server.Close)
+
+	store := &S3Storage{
+		client: s3.New(s3.Options{
+			Region:       "us-east-1",
+			Credentials:  aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider("AKID", "SECRET", "")),
+			BaseEndpoint: aws.String(server.URL),
+			UsePathStyle: true,
+		}),
+		bucket:       "test-bucket",
+		region:       "us-east-1",
+		endpointURL:  server.URL,
+		usePathStyle: true,
+	}
+
+	var _ RangeReader = store
+
+	reader, err := store.GetRangeReader(context.Background(), "uploads/video.mp4", 10, 10)
+	if err != nil {
+		t.Fatalf("GetRangeReader: %v", err)
+	}
+	defer reader.Close()
+
+	got, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if string(got) != "abcdefghij" {
+		t.Fatalf("body = %q, want %q", string(got), "abcdefghij")
+	}
+	if gotRange != "bytes=10-19" {
+		t.Fatalf("Range header = %q, want bytes=10-19", gotRange)
+	}
+}
+
+func TestS3StorageGetRangeReaderRejectsInvalidArgs(t *testing.T) {
+	store := &S3Storage{bucket: "test-bucket"}
+	for _, tc := range []struct {
+		name   string
+		key    string
+		start  int64
+		length int64
+	}{
+		{"empty key", "", 0, 10},
+		{"negative start", "k", -1, 10},
+		{"zero length", "k", 0, 0},
+		{"negative length", "k", 0, -5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := store.GetRangeReader(context.Background(), tc.key, tc.start, tc.length); err == nil {
+				t.Fatalf("expected error for %+v", tc)
+			}
+		})
+	}
+}

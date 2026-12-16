@@ -699,6 +699,37 @@
       "kind": "feature",
       "reason": "Chat agent pickers listed agents in fixed creation order, requiring manual search to reach frequently used agents.",
       "merge_notes": "Shared helper in @multica/core/chat/agent-recency sorts agents by latest session activity (last_message.created_at ?? updated_at across active and archived sessions) while preserving original order for never-chatted agents. Keep My agents / Others grouping in AgentPicker and AgentDropdown and preserve recency order during search filtering; mobile chat tab sorts pickerAgents before passing to AgentPickerSheet. Retire if upstream adds equivalent per-group recency ordering."
+    },
+    {
+      "id": "ci-macos-starvation-retry",
+      "introduced_by": "ffa25e7bf778cd3be9da3626ef7ef8ae7ca5e007",
+      "required_files": [
+        ".github/workflows/ci-macos-retry.yml",
+        "scripts/ci-macos-retry.mjs",
+        "scripts/ci-macos-retry.test.mjs"
+      ],
+      "required_tests": [],
+      "issue": "MYA-3425",
+      "kind": "environment",
+      "reason": "GitHub-hosted macOS runners intermittently starve past the ~15m queue timeout and cancel CI without running any steps; auto-retrying only confirmed macOS starvation avoids manual reruns while never masking real test failures.",
+      "merge_notes": "Standalone workflow_run watcher and script (does not modify ci.yml). Keep MAX_RETRIES and RETRY_DELAY_SECONDS in the single top-level workflow env block, keep the strict starvation classifier (macos label + cancelled + empty runner + zero steps + no other non-passing jobs outside the backend aggregate gate), and keep scripts/ci-macos-retry.test.mjs passing under pnpm test:scripts."
+    },
+    {
+      "id": "ci-macos-starvation-waiver",
+      "introduced_by": "e7281a52ad4daafd3b10ba8f22ecab481568a704",
+      "required_files": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/ci-macos-retry.yml",
+        "scripts/ci-scope.mjs",
+        "scripts/ci-scope.test.mjs",
+        "scripts/ci-macos-retry.mjs",
+        "scripts/ci-macos-retry.test.mjs"
+      ],
+      "required_tests": [],
+      "issue": "MYA-3425",
+      "kind": "environment",
+      "reason": "When GitHub-hosted macOS runners starve for hours during peak times, PRs should not be blocked by unscheduled cancellations while nightly full runs and auto-retry continue to exercise macOS tests.",
+      "merge_notes": "In ci.yml backend gate, waive ONLY confirmed unscheduled macOS starvation (empty runner_name, runner_id=0, 0 steps, conclusion=cancelled, and all non-macOS installer matrix legs succeeded) on non-schedule plotome/multica runs, printing explicit notice to stdout and GITHUB_STEP_SUMMARY. Real failures, mid-run cancellations, and schedule runs stay strict. Keep ci-macos-retry.yml listening to cancelled runs only when backend actually ran (never manual workflow cancels)."
     }
   ]
 }

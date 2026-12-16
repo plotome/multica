@@ -13,11 +13,10 @@ import Link from "@tiptap/extension-link";
 import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
-import { TaskList } from "@tiptap/extension-list";
 import { Marked, type marked } from "marked";
 import type { AnyExtension } from "@tiptap/core";
 import { CodeBlockExtension } from "../extensions/code-block";
-import { PatchedListItem, PatchedOrderedList, PatchedTaskItem } from "../extensions/list-item";
+import { PatchedListItem, PatchedOrderedList, PatchedTaskItem, PatchedTaskList } from "../extensions/list-item";
 import { HighlightExtension } from "../extensions/highlight";
 import { FileCardSchema } from "./file-card";
 import { MentionSchema } from "./mention";
@@ -93,7 +92,7 @@ export function createMarkdownSchemaExtensions(): AnyExtension[] {
     MarkdownParagraph,
     PatchedListItem,
     PatchedOrderedList,
-    TaskList,
+    PatchedTaskList,
     PatchedTaskItem,
     CodeBlockExtension,
     Link.extend({ inclusive: false }).configure({ openOnClick: false, autolink: false }),

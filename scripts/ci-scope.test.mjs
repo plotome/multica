@@ -5,7 +5,7 @@ import { dirname, join, matchesGlob, posix, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { checkGate, decideScopes, filters } from "./ci-scope.mjs";
+import { checkGate, decideScopes, evaluateMacosStarvationWaiver, filters, runGate } from "./ci-scope.mjs";
 
 // The filters use only literal paths, * and **; Node's matcher exercises those
 // against realistic changes, including files removed or renamed by a PR.
@@ -460,4 +460,156 @@ test("the Go test scan follows relative paths, constants and repo-root helpers",
   const missing = uncoveredReads(root, reads, [".env.example", "examples/plugins/**", "scripts/*.sh"]);
   assert.equal(missingFilterMessage(missing).split("\n").at(-1),
     '  ".multica/environments.toml"  (read by server/pkg/a/a_test.go)');
+});
+
+function attemptJob(overrides = {}) {
+  return {
+    name: "installer (ubuntu-latest)",
+    status: "completed",
+    conclusion: "success",
+    labels: ["ubuntu-latest"],
+    runner_id: 100001,
+    runner_name: "GitHub Actions 100001",
+    steps: [{ name: "Checkout" }],
+    ...overrides,
+  };
+}
+
+function starvedMacosAttemptJob(name) {
+  return attemptJob({
+    name,
+    conclusion: "cancelled",
+    labels: ["macos-latest"],
+    runner_id: 0,
+    runner_name: "",
+    steps: [],
+  });
+}
+
+test("backend gate waives unscheduled macOS starvation (including installer matrix) with explicit notice", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "ci-scope-waiver-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summaryPath = join(dir, "summary.md");
+  const mapping = productionMapping("backend");
+  const needs = productionNeeds("backend", decideScopes("pull_request", filterFiles([
+    "scripts/install.sh",
+    "server/internal/daemon/processtree/controller_unix.go",
+  ])));
+  needs.installer.result = "cancelled";
+  needs["macos-processtree"].result = "cancelled";
+
+  const logs = [];
+  const res = await runGate({
+    needs,
+    jobScopes: mapping,
+    allowMacosWaiver: true,
+    summaryPath,
+    log: (line) => logs.push(line),
+    fetchAttemptJobs: async () => [
+      attemptJob({ name: "installer (ubuntu-latest)", labels: ["ubuntu-latest"] }),
+      attemptJob({ name: "installer (windows-latest)", labels: ["windows-latest"] }),
+      starvedMacosAttemptJob("installer (macos-latest)"),
+      starvedMacosAttemptJob("macos-processtree"),
+    ],
+  });
+
+  assert.deepEqual(res.waivedJobs.sort(), ["installer (macos-latest)", "macos-processtree"]);
+  assert.ok(logs.some((line) => line.includes("macOS 未执行：排不上机器")));
+  assert.match(readFileSync(summaryPath, "utf8"), /macOS 未执行：排不上机器/);
+});
+
+test("backend starvation waiver refuses real failures, started/cancelled macOS runs, missing non-macOS legs, and disabled mode", async () => {
+  const mapping = productionMapping("backend");
+  const baseNeeds = () => {
+    const input = productionNeeds("backend", decideScopes("pull_request", filterFiles(["scripts/install.sh"])));
+    input.installer.result = "cancelled";
+    return input;
+  };
+
+  // Waiver disabled (e.g. schedule runs or upstream repo): never fetches API, still fails.
+  let fetched = false;
+  await assert.rejects(
+    runGate({
+      needs: baseNeeds(),
+      jobScopes: mapping,
+      allowMacosWaiver: false,
+      fetchAttemptJobs: async () => { fetched = true; return []; },
+    }),
+    /installer: expected success, got cancelled/,
+  );
+  assert.equal(fetched, false);
+
+  // Real failure on macOS (conclusion=failure) is never waived.
+  const failedNeeds = baseNeeds();
+  failedNeeds.installer.result = "failure";
+  assert.throws(() => evaluateMacosStarvationWaiver({
+    needs: failedNeeds,
+    jobScopes: mapping,
+    jobs: [
+      attemptJob({ name: "installer (ubuntu-latest)" }),
+      attemptJob({ name: "installer (windows-latest)", labels: ["windows-latest"] }),
+      attemptJob({ name: "installer (macos-latest)", labels: ["macos-latest"], conclusion: "failure" }),
+    ],
+  }), /expected success, got failure/);
+
+  // macOS job cancelled AFTER getting a runner / executing steps is never waived.
+  assert.throws(() => evaluateMacosStarvationWaiver({
+    needs: baseNeeds(),
+    jobScopes: mapping,
+    jobs: [
+      attemptJob({ name: "installer (ubuntu-latest)" }),
+      attemptJob({ name: "installer (windows-latest)", labels: ["windows-latest"] }),
+      attemptJob({
+        name: "installer (macos-latest)",
+        labels: ["macos-latest"],
+        conclusion: "cancelled",
+        runner_id: 42,
+        runner_name: "GitHub Actions 42",
+        steps: [{ name: "Set up job" }],
+      }),
+    ],
+  }), /not unscheduled macOS starvation/);
+
+  // Non-macOS installer leg failing or missing alongside starved macOS is never waived.
+  assert.throws(() => evaluateMacosStarvationWaiver({
+    needs: baseNeeds(),
+    jobScopes: mapping,
+    jobs: [
+      attemptJob({ name: "installer (ubuntu-latest)", conclusion: "failure" }),
+      attemptJob({ name: "installer (windows-latest)", labels: ["windows-latest"] }),
+      starvedMacosAttemptJob("installer (macos-latest)"),
+    ],
+  }), /non-macOS matrix leg installer \(ubuntu-latest\)/);
+
+  // Unrelated backend failure alongside starved macOS is never waived.
+  const mixedNeeds = productionNeeds("backend", decideScopes("pull_request", filterFiles([
+    "scripts/install.sh",
+    "server/cmd/server/main.go",
+  ])));
+  mixedNeeds.installer.result = "cancelled";
+  mixedNeeds["backend-tests"].result = "failure";
+  assert.throws(() => evaluateMacosStarvationWaiver({
+    needs: mixedNeeds,
+    jobScopes: mapping,
+    jobs: [
+      attemptJob({ name: "installer (ubuntu-latest)" }),
+      attemptJob({ name: "installer (windows-latest)", labels: ["windows-latest"] }),
+      starvedMacosAttemptJob("installer (macos-latest)"),
+    ],
+  }), /backend-tests: expected success, got failure/);
+
+  // Missing API jobs fails closed.
+  assert.throws(() => evaluateMacosStarvationWaiver({
+    needs: baseNeeds(),
+    jobScopes: mapping,
+    jobs: [],
+  }), /non-empty GitHub attempt jobs/);
+});
+
+test("backend workflow wires read-only actions permission and excludes schedule from macOS starvation waiver", () => {
+  assert.match(jobs.backend, /^      actions: read$/m);
+  assert.match(
+    jobs.backend,
+    /ALLOW_MACOS_STARVATION_WAIVER:\s*\$\{\{\s*github\.repository == 'plotome\/multica' && github\.event_name != 'schedule'\s*\}\}/,
+  );
 });

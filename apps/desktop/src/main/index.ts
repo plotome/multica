@@ -1386,6 +1386,13 @@ if (!gotTheLock) {
         appMenuController?.setUpdateState(state);
         daemonTrayController?.setUpdateState(state);
       },
+      getPreferredPromptWindow: () => {
+        const focused = BrowserWindow.getFocusedWindow();
+        if (focused && !focused.isDestroyed() && mainWindows.has(focused)) {
+          return focused;
+        }
+        return mainWindows.mostRecent();
+      },
     });
     const daemonController = setupDaemonManager(
       () => mainWindows.mostRecent(),

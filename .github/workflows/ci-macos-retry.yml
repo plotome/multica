@@ -1,0 +1,76 @@
+name: CI macOS starvation retry
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "CI workflow run ID to evaluate or retry"
+        required: true
+        type: string
+      dry_run:
+        description: "Evaluate starvation and retry budget without triggering a rerun"
+        required: false
+        default: false
+        type: boolean
+      max_retries:
+        description: "Optional override for MAX_RETRIES (blank uses workflow default)"
+        required: false
+        default: ""
+        type: string
+      retry_delay_seconds:
+        description: "Optional override for RETRY_DELAY_SECONDS (blank uses workflow default)"
+        required: false
+        default: ""
+        type: string
+
+# Single place to tune macOS runner starvation auto-retry policy.
+# Measured on plotome/multica (2026-12-08..15): GitHub cancels starved macOS
+# jobs after ~15m with no runner assigned (~44% single-attempt success).
+# 6 retries * (12m delay + ~15m queue timeout) + 15m initial = ~3h max wait.
+env:
+  MAX_RETRIES: "6"
+  RETRY_DELAY_SECONDS: "720"
+  POLL_INTERVAL_SECONDS: "60"
+
+permissions:
+  contents: read
+  actions: write
+  pull-requests: read
+
+concurrency:
+  group: ci-macos-retry-${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  retry-starved-macos:
+    if: >-
+      github.repository == 'plotome/multica' &&
+      (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.conclusion == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Evaluate and retry macOS runner starvation
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          EXPECTED_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          MAX_RETRIES: ${{ env.MAX_RETRIES }}
+          RETRY_DELAY_SECONDS: ${{ env.RETRY_DELAY_SECONDS }}
+          OVERRIDE_MAX_RETRIES: ${{ inputs.max_retries }}
+          OVERRIDE_RETRY_DELAY_SECONDS: ${{ inputs.retry_delay_seconds }}
+          POLL_INTERVAL_SECONDS: ${{ env.POLL_INTERVAL_SECONDS }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/ci-macos-retry.mjs

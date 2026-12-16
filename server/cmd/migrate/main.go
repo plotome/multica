@@ -140,6 +140,12 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"849_activity_log_status_changed_idx":                       "idx_activity_log_status_changed",
+	"848_cli_login_code_consumed_idx":                           "idx_cli_login_code_consumed",
+	"847_cli_login_code_unredeemed_expires_idx":                 "idx_cli_login_code_unredeemed_expires",
+	"846_cli_login_code_user_idx":                               "idx_cli_login_code_user",
+	"845_cli_login_code_challenge_idx":                          "idx_cli_login_code_challenge",
+	"841_agent_active_name_unique_idx":                          "agent_workspace_active_name_unique",
 	"840_github_pr_check_run_incomplete_idx":                    "idx_github_pull_request_check_run_incomplete",
 	"839_github_pr_open_draft_idx":                              "idx_github_pull_request_open_draft",
 	"837_issue_wakeup_pr_conflicts_index":                       "idx_issue_wakeup_pr_conflicts_issue",
@@ -489,6 +495,7 @@ var concurrentIndexCleanups = map[string]string{
 // the retry, while a bare CREATE would stay wedged on "already exists"; both
 // cases need direction-specific cleanup before the rollback can retry safely.
 var concurrentDownIndexCleanups = map[string]string{
+	"843_agent_name_unique_rollback_idx":                    "agent_workspace_name_unique",
 	"802_project_folder_drop_workspace_name_idx":            "uq_project_folder_workspace_name",
 	"548_task_supplement_comment_task_index":                "task_supplement_comment_uidx",
 	"747_drop_remote_app_connection_owner_idx":              "uq_remote_app_connection_owner",

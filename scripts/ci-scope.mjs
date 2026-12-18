@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 // Path filtering and aggregate gates share this fail-closed decision contract.
+// On plotome/multica the aggregate `backend` and `frontend` jobs that run
+// `gate`, plus `accepted-patches`, are main's required status checks. Renaming
+// one needs the branch protection updated, or auto-merge waits on a check that
+// never reports.
 import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createGitHubApi, isStarvedMacosJob, parseNonNegativeInt } from "./ci-macos-retry.mjs";

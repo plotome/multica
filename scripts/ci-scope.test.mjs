@@ -486,7 +486,7 @@ function starvedMacosAttemptJob(name) {
   });
 }
 
-test("backend gate waives unscheduled macOS starvation (including installer matrix) with explicit notice", async (t) => {
+for (const needsResult of ["cancelled", "abandoned"]) test(`backend gate waives unscheduled macOS starvation (needs result ${needsResult}, including installer matrix) with explicit notice`, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "ci-scope-waiver-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const summaryPath = join(dir, "summary.md");
@@ -495,8 +495,8 @@ test("backend gate waives unscheduled macOS starvation (including installer matr
     "scripts/install.sh",
     "server/internal/daemon/processtree/controller_unix.go",
   ])));
-  needs.installer.result = "cancelled";
-  needs["macos-processtree"].result = "cancelled";
+  needs.installer.result = needsResult;
+  needs["macos-processtree"].result = needsResult;
 
   const logs = [];
   const res = await runGate({
@@ -538,6 +538,16 @@ test("backend starvation waiver refuses real failures, started/cancelled macOS r
     /installer: expected success, got cancelled/,
   );
   assert.equal(fetched, false);
+
+  // `abandoned` is only accepted for macOS-bearing jobs.
+  const abandonedLinux = baseNeeds();
+  abandonedLinux.installer.result = "success";
+  abandonedLinux["script-checks"].result = "abandoned";
+  assert.throws(() => evaluateMacosStarvationWaiver({
+    needs: abandonedLinux,
+    jobScopes: mapping,
+    jobs: [attemptJob({ name: "script-checks" })],
+  }), /script-checks: expected success, got abandoned/);
 
   // Real failure on macOS (conclusion=failure) is never waived.
   const failedNeeds = baseNeeds();

@@ -79,17 +79,27 @@ function matchingAttemptJobs(jobs, logicalJob) {
   return jobs.filter((job) => job?.name === logicalJob);
 }
 
+// GitHub reports a job cancelled before any runner picked it up as
+// `abandoned` in the `needs` context, while the jobs API still says
+// `cancelled`. The attempt-job check below is the actual starvation proof.
+const UNSCHEDULED_NEEDS_RESULTS = new Set(["cancelled", "abandoned"]);
+
+function assertWaivableMismatches(mismatches) {
+  for (const { job, expected, actual } of mismatches) {
+    if (!(expected === "success" && UNSCHEDULED_NEEDS_RESULTS.has(actual)
+      && Object.hasOwn(MACOS_STARVATION_WAIVER_JOBS, job))) {
+      throw new Error(`${job}: expected ${expected}, got ${actual ?? "missing"}`);
+    }
+  }
+}
+
 export function evaluateMacosStarvationWaiver({ needs, jobScopes, jobs }) {
   const mismatches = collectGateMismatches(needs, jobScopes);
   if (mismatches.length === 0) {
     return { waivedJobs: [] };
   }
 
-  for (const { job, expected, actual } of mismatches) {
-    if (!(expected === "success" && actual === "cancelled" && Object.hasOwn(MACOS_STARVATION_WAIVER_JOBS, job))) {
-      throw new Error(`${job}: expected ${expected}, got ${actual ?? "missing"}`);
-    }
-  }
+  assertWaivableMismatches(mismatches);
 
   if (!Array.isArray(jobs) || jobs.length === 0) {
     throw new Error("macOS starvation waiver requires non-empty GitHub attempt jobs");
@@ -158,11 +168,7 @@ export async function runGate({
     throw new Error(`${job}: expected ${expected}, got ${actual ?? "missing"}`);
   }
 
-  for (const { job, expected, actual } of mismatches) {
-    if (!(expected === "success" && actual === "cancelled" && Object.hasOwn(MACOS_STARVATION_WAIVER_JOBS, job))) {
-      throw new Error(`${job}: expected ${expected}, got ${actual ?? "missing"}`);
-    }
-  }
+  assertWaivableMismatches(mismatches);
 
   if (typeof fetchAttemptJobs !== "function") {
     throw new Error("macOS starvation waiver enabled without attempt-jobs fetcher");

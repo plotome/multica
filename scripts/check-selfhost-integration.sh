@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Read-only acceptance entry point; does not deploy or invoke a real agent.
+# Its CI job, `accepted-patches`, is a required status check on main.
 set -euo pipefail
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 current=()

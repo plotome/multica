@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { createTestApi, loginAsDefault } from "./helpers";
 
 /** An address the studio had before it moved into the app. */
@@ -25,8 +25,7 @@ const STUDIO = `<!doctype html><h1></h1><button>Open b.md</button><script>
   post({ type: "ready" });
 </script>`;
 
-const scrollTop = (page: Page) =>
-  page.evaluate(() => document.querySelector<HTMLElement>('[data-tab-scroll-root^="main:"]')?.scrollTop ?? 0);
+const scrollTop = (container: Locator) => container.evaluate((el) => el.scrollTop);
 
 test("a manuscript link opens inside the app and back returns to the issue where it was", async ({ page, context }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -43,10 +42,12 @@ test("a manuscript link opens inside the app and back returns to the issue where
     });
     const slug = await loginAsDefault(page);
     await page.goto(`/${slug}/issues/${issue.identifier}`, { waitUntil: "domcontentloaded" });
-    const link = page.getByRole("link", { name: "First draft" }).or(page.locator("a", { hasText: "First draft" })).first();
+    // The issue title also contains "first draft" and links back to the issue.
+    const container = page.locator(`[data-tab-scroll-root="main:${issue.id}"]`);
+    const link = container.getByRole("link", { name: "First draft", exact: true });
     await link.scrollIntoViewIfNeeded();
-    await expect.poll(() => scrollTop(page)).toBeGreaterThan(200);
-    const reading = await scrollTop(page);
+    await expect.poll(() => scrollTop(container)).toBeGreaterThan(200);
+    const reading = await scrollTop(container);
 
     const opened: unknown[] = [];
     context.on("page", (p) => opened.push(p.url()));
@@ -63,7 +64,7 @@ test("a manuscript link opens inside the app and back returns to the issue where
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`/${slug}/issues/${issue.identifier}$`));
     await expect(link).toBeInViewport();
-    await expect.poll(async () => Math.abs((await scrollTop(page)) - reading)).toBeLessThan(40);
+    await expect.poll(async () => Math.abs((await scrollTop(container)) - reading)).toBeLessThan(40);
     expect(opened).toEqual([]);
 
     // Forward again: the kept studio follows the address without reloading.

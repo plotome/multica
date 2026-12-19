@@ -72,6 +72,11 @@ describe("resourceKeyForUrl", () => {
 
   it("keeps the built-in scope a URL opens, unless a saved view names the list", () => {
     expect(resourceKeyForUrl("/acme/my-issues?scope=agents")).toBe("/acme/my-issues?scope=agents");
+    // Manuscripts are told apart; how one is shown is view state.
+    const draft = "/acme/creative?topic=video&file=a.md";
+    expect(resourceKeyForUrl("/acme/creative")).toBe("/acme/creative");
+    expect(resourceKeyForUrl(`${draft}&mode=edit#intro`)).toBe(resourceKeyForUrl(draft));
+    expect(resourceKeyForUrl("/acme/creative?topic=video&file=b.md")).not.toBe(resourceKeyForUrl(draft));
     expect(resourceKeyForUrl("/acme/my-issues?filter=a&scope=agents#x")).toBe(
       "/acme/my-issues?scope=agents",
     );

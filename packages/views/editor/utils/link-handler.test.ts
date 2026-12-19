@@ -2,6 +2,7 @@ import {
   bindWorkspaceSlugLookup,
   createQueryClient,
 } from "@multica/core/query-client";
+import { configStore } from "@multica/core/config";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
@@ -99,6 +100,26 @@ describe("openLink", () => {
   it("navigates in-app for a cross-workspace app URL without rewriting the slug", () => {
     openLink(`${APP_ORIGIN}/other/issues/MUL-1`, "acme", APP_ORIGIN);
     expect(navigatedPaths()).toEqual(["/other/issues/MUL-1"]);
+  });
+
+  it("opens manuscript links on the in-app creative page, whatever address they were written with", () => {
+    configStore.getState().setCreativeLinkOrigins(["https://studio.example"]);
+    const query = "?topic=video&file=drafts%2Fa%20b.md";
+    openLink(`https://studio.example/${query}#intro`, "acme", APP_ORIGIN);
+    openLink(`${APP_ORIGIN}/creative/${query}`, "acme", APP_ORIGIN, "background-tab");
+    openLink(`${APP_ORIGIN}/acme/creative${query}`, "acme", APP_ORIGIN);
+    expect(navigatedPaths()).toEqual([
+      "/acme/creative?topic=video&file=drafts%2Fa+b.md#intro",
+      "/acme/creative?topic=video&file=drafts%2Fa+b.md",
+      "/acme/creative?topic=video&file=drafts%2Fa%20b.md",
+    ]);
+    expect(openSpy).not.toHaveBeenCalled();
+    // The studio's other addresses, and everyone else's, are still external.
+    const external = ["https://studio.example/deliver/a.mp4?topic=video", "https://studio.example/", "https://other.example/?topic=video"];
+    for (const href of external) openLink(href, "acme", APP_ORIGIN);
+    expect(openSpy.mock.calls.map(([href]: unknown[]) => href)).toEqual(external);
+    expect(dispatched).toHaveLength(3);
+    configStore.getState().setCreativeLinkOrigins();
   });
 
   it("opens an external URL in a new window", () => {

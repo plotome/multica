@@ -171,7 +171,9 @@ export function resolveTabPresentation(
     case "creative":
       return {
         visual: { kind: "icon", icon: "FilePen" },
-        title: { kind: "tab", tabKey: "creative" },
+        title: subject.topic
+          ? { kind: "text", text: subject.file?.split("/").at(-1)?.replace(/\.md$/i, "") || subject.topic }
+          : { kind: "tab", tabKey: "creative" },
       };
     case "issue":
       return {

@@ -572,7 +572,7 @@
       "issue": "MYA-3037",
       "kind": "feature",
       "reason": "Authors open the creative studio from the Multica rail on web and desktop instead of a separate browser tab, signed in as themselves.",
-      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink /> after the sortable spaces. The iframe lives in <CreativeStudioHost />, mounted once beside the routed content in DashboardLayout (web) and next to <TabContent /> in desktop-layout.tsx, so leaving the page hides the studio instead of reloading it; CreativePage only marks it shown. Keep creative-bridge/v1 messages and the `creative` reserved slug. Drop the patch only if the studio stops being embedded.",
+      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink /> after the sortable spaces. The iframe lives in <CreativeStudioHost />, mounted once beside the routed content in DashboardLayout (web) and next to <TabContent /> in desktop-layout.tsx, so leaving the page hides the studio instead of reloading it; CreativePage only marks it shown. Keep creative-bridge/v1 messages and the `creative` reserved slug. The page's address names the open manuscript and is the only history (useStudioAddress), so tab-subject.ts, tab-presentation.ts and the desktop resourceKeyForUrl tell manuscripts apart; openLink rewrites manuscript links, with earlier studio origins from MULTICA_CREATIVE_LINK_ORIGINS via /api/config; a desktop issue window hands creative pages to a main window. Drop the patch only if the studio stops being embedded.",
       "introduced_by": "517bd7c96a852c4459c8ab4e2a58aa89660ec704",
       "required_files": [
         "packages/views/creative/bridge.ts",
@@ -596,6 +596,26 @@
         {
           "file": "packages/views/creative/creative-page.test.tsx",
           "name": "keeps the studio loaded while the page is away and shows the same frame on return"
+        },
+        {
+          "file": "packages/views/creative/creative-page.test.tsx",
+          "name": "goes back through the manuscripts to the issue"
+        },
+        {
+          "file": "packages/views/creative/creative-page.test.tsx",
+          "name": "puts the address back when the studio could not save and stayed"
+        },
+        {
+          "file": "packages/views/creative/creative-page.test.tsx",
+          "name": "keeps a late report away from another page's address"
+        },
+        {
+          "file": "packages/views/editor/utils/link-handler.test.ts",
+          "name": "opens manuscript links on the in-app creative page, whatever address they were written with"
+        },
+        {
+          "file": "apps/desktop/src/renderer/src/platform/issue-window-navigation.test.tsx",
+          "name": "gives the creative studio to the main window and stays on the issue"
         }
       ]
     },

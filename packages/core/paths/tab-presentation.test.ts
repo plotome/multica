@@ -25,6 +25,16 @@ describe("resolveTabPresentation — pages", () => {
     });
   });
 
+  it("names the manuscript open in the creative studio", () => {
+    const icon = { kind: "icon", icon: "FilePen" };
+    expect(present("/acme/creative")).toEqual({ visual: icon, title: { kind: "tab", tabKey: "creative" } });
+    expect(present("/acme/creative?topic=video")).toEqual({ visual: icon, title: { kind: "text", text: "video" } });
+    expect(present("/acme/creative?topic=video&file=drafts%2Fintro.md&mode=edit")).toEqual({
+      visual: icon,
+      title: { kind: "text", text: "intro" },
+    });
+  });
+
   it("titles My agents' work as its own page rather than My issues", () => {
     expect(present("/acme/my-issues?scope=agents")).toEqual({
       visual: { kind: "icon", icon: "Bot" },

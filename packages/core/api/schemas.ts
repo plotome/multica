@@ -1098,6 +1098,9 @@ export interface AppConfigResponse {
    * /api/theme-store. Off when the operator turned it off, and absent on older
    * servers, so the app shows no Browse entry and makes no store requests. */
   theme_store_enabled?: boolean;
+  /** Origins the creative studio was served from before it moved into the app;
+   * absent on older servers. */
+  creative_link_origins?: string[];
   server_version?: string;
 }
 
@@ -1415,6 +1418,7 @@ export const AppConfigSchema = z.object({
   issue_create_properties_supported: BooleanWithDefaultSchema(false),
   comment_delete_keep_replies_supported: BooleanWithDefaultSchema(false),
   theme_store_enabled: BooleanWithDefaultSchema(false),
+  creative_link_origins: z.array(z.string()).optional().catch(undefined),
   server_version: OptionalStringSchema,
 }).loose();
 

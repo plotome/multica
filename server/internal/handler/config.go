@@ -63,6 +63,11 @@ type AppConfig struct {
 	// so the app shows no Browse entry and makes no store requests.
 	ThemeStoreEnabled bool `json:"theme_store_enabled,omitempty"`
 
+	// CreativeLinkOrigins are addresses the creative studio was served from
+	// before it moved into the app. Clients open their manuscript links
+	// (`/?topic=…`) on the in-app creative page instead of in a browser.
+	CreativeLinkOrigins []string `json:"creative_link_origins,omitempty"`
+
 	// PostHog public config for the frontend. The key is the same Project
 	// API Key the backend uses; returning it here (instead of baking it
 	// into the frontend bundle via NEXT_PUBLIC_*) means self-hosted
@@ -160,6 +165,7 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	config.DaemonSetupTarget = "self_host"
 	config.VCSIntegrationAvailable = h.cfg.VCSIntegrationEnabled
 	config.ThemeStoreEnabled = h.ThemeStore != nil
+	config.CreativeLinkOrigins = publicURLsFromEnv("MULTICA_CREATIVE_LINK_ORIGINS")
 	config.FeatureFlags = featureflags.EvaluateFrontendPublicFlags(r.Context(), h.FeatureFlags)
 	config.FeatureFlags[WorkspaceGuestsConfigKey] = h.guestsReleased(r.Context())
 	// Only surface the build version on self-hosted deployments. The managed
@@ -218,6 +224,17 @@ func resolveFrontendAppURL() string {
 
 func normalizePublicURL(raw string) string {
 	return strings.TrimRight(strings.TrimSpace(raw), "/")
+}
+
+// publicURLsFromEnv reads a comma-separated list of origins.
+func publicURLsFromEnv(name string) []string {
+	var urls []string
+	for _, raw := range strings.Split(os.Getenv(name), ",") {
+		if u := normalizePublicURL(raw); u != "" {
+			urls = append(urls, u)
+		}
+	}
+	return urls
 }
 
 // isOfficialCloudDaemonConfig reports whether this deployment is the official

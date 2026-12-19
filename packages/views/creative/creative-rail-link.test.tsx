@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/i18n";
 import { CreativeRailLink } from "./creative-rail-link";
@@ -33,6 +33,14 @@ describe("CreativeRailLink", () => {
     state.pathname = "/acme/creative";
     renderWithI18n(<CreativeRailLink />);
     expect(screen.getByRole("link", { name: "Studio" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("leaves the open manuscript's address alone when clicked again", () => {
+    state.pathname = "/acme/creative";
+    renderWithI18n(<CreativeRailLink />);
+    const link = screen.getByRole("link", { name: "Studio" });
+    expect(fireEvent.click(link)).toBe(false);
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
   });
 
   it("renders nothing outside a workspace", () => {

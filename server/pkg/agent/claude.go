@@ -149,6 +149,9 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 	// arrives whether its prompt will report starting.
 	turn.ownLifecycleReported = claudeReportsCommandLifecycle(b.cfg.CLIVersion)
 	turn.coldStart = !warmHit
+	detected, versionErr := parseSemver(b.cfg.CLIVersion)
+	sessionStateFloor, _ := parseSemver("2.1.346")
+	turn.legacyBackground = !proc.pooled && (versionErr != nil || detected.lessThan(sessionStateFloor))
 	if warmHit {
 		turn.sessionID = proc.sessionID
 		if !proc.attach(turn) {
@@ -577,6 +580,7 @@ type claudeTurn struct {
 	background claudeBackgroundState
 	// Older CLIs report background tasks but omit session state and result
 	// run IDs. Keep hook input available while their reports are pending.
+	legacyBackground    bool
 	legacyNotifications int
 	legacyTurnActive    bool
 	legacySettle        *time.Timer
@@ -870,7 +874,7 @@ func (t *claudeTurn) endIfDoneLocked() (end, failed bool) {
 // A legacy notification may already have been folded into the main turn.
 // Give a newly dequeued follow-up time to start before treating it as folded.
 func (t *claudeTurn) legacyBackgroundSettledLocked() bool {
-	if t.background.stateReported {
+	if !t.legacyBackground || t.background.stateReported {
 		return true
 	}
 	if len(t.background.live) != 0 || t.legacyTurnActive {

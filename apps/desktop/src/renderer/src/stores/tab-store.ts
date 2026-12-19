@@ -7,7 +7,7 @@ import {
   type WindowTabStorage,
 } from "./tab-store-storage";
 import { createSafeId } from "@multica/core/utils";
-import { workspaceSlugForPath } from "@multica/core/paths";
+import { creativeSearch, parseCreativeLocation, workspaceSlugForPath } from "@multica/core/paths";
 import { isIssueUuid } from "@multica/core/issues/canonical-id";
 
 // Tab sessions hold serializable URLs, identity, virtual history, and view
@@ -353,10 +353,13 @@ export function splitTabUrl(url: string): { pathname: string; suffix: string } {
  * plus the list it opens — `?view=` names a saved view and `?scope=` a
  * built-in one (My agents' work), so cmd+clicking list B from a tab showing
  * list A must open B, not focus A. A saved view carries its own scope.
+ * The creative studio page keeps what it shows in `?topic=&file=`.
  */
 export function resourceKeyForUrl(url: string): string {
   const { pathname, suffix } = splitTabUrl(url);
   const params = searchParamsOfSuffix(suffix);
+  const creative = /^\/[^/]+\/creative$/.test(pathname) ? parseCreativeLocation(params) : null;
+  if (creative) return `${pathname}${creativeSearch({ ...creative, mode: "read" })}`;
   const view = params.get("view");
   if (view) return `${pathname}?view=${encodeURIComponent(view)}`;
   const scope = params.get("scope");

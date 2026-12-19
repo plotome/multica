@@ -23,8 +23,8 @@ export type TabSubject =
   | { kind: "page"; page: WorkspacePageKey }
   /** My agents' work: the My issues route's `?scope=agents`. */
   | { kind: "myAgents" }
-  /** The embedded creative studio; the studio itself owns what is open in it. */
-  | { kind: "creative" }
+  /** The embedded creative studio, and the manuscript its address names. */
+  | { kind: "creative"; topic: string | null; file: string | null }
   /** A single issue detail. */
   | { kind: "issue"; id: string }
   /** A single project detail. */
@@ -137,7 +137,7 @@ export function parseTabSubject(url: string): TabSubject {
     case "settings":
       return { kind: "page", page: "settings" };
     case "creative":
-      return { kind: "creative" };
+      return { kind: "creative", topic: query.get("topic") || null, file: query.get("file") || null };
     case "attachments":
       // `/attachments/:id/preview?name=<filename>`.
       return id
@@ -165,7 +165,7 @@ export function tabSubjectKey(subject: TabSubject): string {
     case "myAgents":
       return "my-agents";
     case "creative":
-      return "creative";
+      return subject.topic ? `creative:${subject.topic}:${subject.file ?? ""}` : "creative";
     case "issue":
       return `issue:${subject.id}`;
     case "project":

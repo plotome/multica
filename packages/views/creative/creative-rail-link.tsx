@@ -1,16 +1,12 @@
 "use client";
 
-import { useWorkspaceSlug } from "@multica/core/paths";
+import { creativePath, useWorkspaceSlug } from "@multica/core/paths";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { FilePen } from "@multica/ui/icons";
 import { useT } from "../i18n";
 import { AppLink, useNavigation } from "../navigation";
+import { resolveClickIntent } from "../navigation/click-intent";
 import { isPathWithin } from "../layout/panel-nav";
-
-/** Path of the creative studio page inside a workspace. */
-export function creativePagePath(slug: string): string {
-  return `/${encodeURIComponent(slug)}/creative`;
-}
 
 /**
  * The rail's entry to the creative studio. It sits under the sortable spaces
@@ -22,7 +18,8 @@ export function CreativeRailLink() {
   const slug = useWorkspaceSlug();
   const { pathname } = useNavigation();
   if (!slug) return null;
-  const href = creativePagePath(slug);
+  const href = creativePath(slug);
+  const current = isPathWithin(pathname, href);
   const fullLabel = t(($) => $.rail.creative_full);
   return (
     <TooltipHint label={fullLabel} side="right">
@@ -30,7 +27,12 @@ export function CreativeRailLink() {
         href={href}
         newTabTitle={fullLabel}
         draggable={false}
-        aria-current={isPathWithin(pathname, href) ? "page" : undefined}
+        aria-current={current ? "page" : undefined}
+        // Already there: the bare address would only add a history entry for
+        // the manuscript that is open.
+        onClick={(e) => {
+          if (current && resolveClickIntent(e) === "push" && !e.shiftKey) e.preventDefault();
+        }}
         className="group relative mt-0.5 flex size-12 flex-col items-center justify-center gap-1 rounded-rail-item text-rail-item transition-colors outline-none hover:bg-rail-item-hover hover:text-rail-item-active-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring aria-[current=page]:bg-rail-item-active aria-[current=page]:font-medium aria-[current=page]:text-rail-item-active-foreground"
       >
         <FilePen className="size-5" />

@@ -6,6 +6,8 @@ export {
   AGENT_FOCUS_CONVERSATION_STARTERS,
 } from "./paths";
 export type { IssueRouteRef, WorkspacePaths } from "./paths";
+export { creativePath, creativeSearch, parseCreativeLocation } from "./creative";
+export type { CreativeLocation } from "./creative";
 export { RESERVED_SLUGS, isReservedSlug } from "./reserved-slugs";
 export {
   WORKSPACE_PAGES,

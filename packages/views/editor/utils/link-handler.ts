@@ -5,9 +5,12 @@
  * (react-markdown link component), and link-hover-card (Open button).
  */
 
+import { configStore } from "@multica/core/config";
 import {
+  creativePath,
   isGlobalPath,
   isKnownWorkspacePath,
+  parseCreativeLocation,
   workspaceSlugForPath,
 } from "@multica/core/paths";
 import { isIssueIdentifier } from "@multica/ui/markdown/issue-identifiers";
@@ -170,6 +173,36 @@ function toSameOriginPath(
 }
 
 /**
+ * In-app path for a manuscript link that names the studio itself rather than a
+ * workspace page: the standalone studio beside the app (`/creative/?topic=…`),
+ * or an address the server says the studio used to have (`/?topic=…`). Other
+ * links there, such as file downloads, are not pages of the studio: `null`.
+ */
+function toCreativePath(
+  href: string,
+  slug?: string | null,
+  appOrigin?: string | null,
+): string | null {
+  if (!slug) return null;
+  const base = appOrigin || RELATIVE_BASE;
+  let target: URL;
+  try {
+    target = new URL(href, base);
+  } catch {
+    return null;
+  }
+  const studio =
+    target.origin === new URL(base).origin
+      ? /^\/creative\/?$/.test(target.pathname)
+      : target.pathname === "/" &&
+        configStore.getState().creativeLinkOrigins.includes(target.origin);
+  const location = studio
+    ? parseCreativeLocation(target.searchParams, target.hash)
+    : null;
+  return location && creativePath(slug, location);
+}
+
+/**
  * Parse a link that addresses exactly one issue or project page on this
  * deployment; `null` for everything else — external URLs, list pages, deeper
  * routes, and links carrying a query string or fragment.
@@ -242,9 +275,9 @@ export function openLink(
   appOrigin?: string | null,
   intent: LinkClickIntent = "push",
 ): void {
-  const internalPath = href.startsWith("/")
-    ? href
-    : toInternalAppPath(href, appOrigin);
+  const internalPath =
+    toCreativePath(href, currentSlug, appOrigin) ??
+    (href.startsWith("/") ? href : toInternalAppPath(href, appOrigin));
   if (internalPath) {
     let path = internalPath;
     if (currentSlug && !isGlobalPath(path)) {

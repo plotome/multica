@@ -344,13 +344,16 @@ function mainWindowFor(window: BrowserWindow): BrowserWindow | null {
 /**
  * Give a workspace request from `source` to the other main window showing
  * that workspace: open `path` there when the request has one, else focus it.
- * Returns false when no other window shows the workspace.
+ * Returns false when no other window shows the workspace. A dedicated issue
+ * window cannot open the path itself, so for it any main window will do.
  */
 function handOffToWorkspaceWindow(
   source: BrowserWindow | null,
   request: unknown,
 ): boolean {
-  if (!source || !mainWindows.has(source)) return false;
+  if (!source) return false;
+  const fromIssueWindow = issueWindows.has(source);
+  if (!fromIssueWindow && !mainWindows.has(source)) return false;
   if (!request || typeof request !== "object") return false;
   const {
     workspaceSlug: rawSlug,
@@ -365,14 +368,14 @@ function handOffToWorkspaceWindow(
       : parseWorkspaceWindowPath(workspaceSlug, rawPath);
   if (rawPath !== undefined && !path) return false;
   const target = mainWindows.findByWorkspace(workspaceSlug, source);
-  if (!target || target.isDestroyed()) return false;
+  if (fromIssueWindow ? !path : !target || target.isDestroyed()) return false;
   if (path) {
     dispatchToMainRenderer(
       WORKSPACE_OPEN_PATH_CHANNEL,
       { path, navigate: navigate === true },
       target,
     );
-  } else {
+  } else if (target) {
     focusWindow(target);
   }
   return true;

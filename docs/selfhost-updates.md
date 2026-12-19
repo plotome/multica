@@ -165,8 +165,25 @@ iframe. The host runs `creative-bridge/v1`: after the studio posts `ready`, it
 sends `init` with the server URL, a bearer token, the resolved theme and the
 locale, to the studio's origin only, and again on every `ready` or change.
 Desktop passes its own token; the web app, which uses cookies, issues one with
-`POST /api/cli-token`. The studio may post `navigate` to open an issue or a
-project. The studio checks the protocol version and shows an upgrade prompt on
+`POST /api/cli-token`. The studio may post `navigate` to open an issue, a
+project or another manuscript, in place or in a new tab.
+
+`/{workspace}/creative?topic=…&file=…[&mode=edit][#heading]` names the open
+manuscript, and the page's address is the only history. `init` carries it as
+`location`. The studio posts `location` when the author moves, and the page
+pushes an entry for another manuscript or replaces the current one for a view
+change. The page posts `open` when its address changes for any other reason.
+The studio saves before it leaves; when it cannot, it stays and reports its
+place, which puts the address back. Reports that arrive while another page is
+shown change nothing. A studio without `location` support keeps its own
+history, and a host without it never sends the field.
+
+Content links to a manuscript open on that page: `/creative/?topic=…` on the
+app's origin, and `/?topic=…` on the origins in
+`MULTICA_CREATIVE_LINK_ORIGINS`, which the server passes on in `/api/config`.
+A Desktop issue window hands them to the main window.
+
+The studio checks the protocol version and shows an upgrade prompt on
 a mismatch, so the host only changes when the version does. `creative` is a
 reserved workspace slug because `/creative/` belongs to the studio.
 

@@ -9,20 +9,30 @@ import {
   type LinkClickIntent,
   type NavigationAdapter,
 } from "@multica/views/navigation";
+import { workspaceSlugForPath } from "@multica/core/paths";
 import { useT } from "@multica/views/i18n";
 import { parseIssueWindowPath } from "../../../shared/issue-window";
 
 /**
- * Hand an app page this single-route window cannot host to the browser.
+ * Hand an app page this single-route window cannot host to the browser. The
+ * creative studio is embedded in the main window, so that window takes it.
  *
  * Shared by content links and the adapter's push/replace, so a non-issue
  * destination (e.g. workspace settings from the issue workflow card, MUL-8098)
  * is never silently dropped.
  */
-function openInBrowser(
+function openElsewhere(
   path: string,
   runtimeConfig: typeof window.desktopAPI.runtimeConfig,
 ) {
+  const slug = workspaceSlugForPath(path);
+  if (
+    slug &&
+    /^\/[^/]+\/creative(?:[?#]|$)/.test(path) &&
+    window.desktopAPI.focusWorkspaceWindow?.(slug, path, { navigate: true })
+  ) {
+    return;
+  }
   if (!runtimeConfig.ok) return;
   void window.desktopAPI.openExternal(`${runtimeConfig.config.appUrl}${path}`);
 }
@@ -67,7 +77,7 @@ function useContentLinkHandler(
         void navigate(issuePath.path);
         return;
       }
-      openInBrowser(path, runtimeConfig);
+      openElsewhere(path, runtimeConfig);
     };
     window.addEventListener("multica:navigate", handler);
     return () => window.removeEventListener("multica:navigate", handler);
@@ -110,12 +120,12 @@ export function IssueWindowNavigationProvider({
   useContentLinkHandler(navigate, runtimeConfig, issueWindowTitle);
 
   const adapter = useMemo<NavigationAdapter>(() => {
-    // Another issue opens in place; any other page goes to the browser, the
+    // Another issue opens in place; any other page opens elsewhere, the
     // same split the content-link handler applies.
     const navigateToIssue = (path: string, replace = false) => {
       const issuePath = parseIssueWindowPath(path);
       if (!issuePath) {
-        openInBrowser(path, runtimeConfig);
+        openElsewhere(path, runtimeConfig);
         return;
       }
       void navigate(issuePath.path, { replace });

@@ -1,14 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "@multica/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
-import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
+import {
+  creativePath,
+  creativeSearch,
+  issueRouteRef,
+  parseCreativeLocation,
+  useWorkspacePaths,
+  useWorkspaceSlug,
+  type CreativeLocation,
+} from "@multica/core/paths";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
 import { useLocale, useT } from "../i18n";
 import { useNavigation } from "../navigation";
-import { CREATIVE_STUDIO_PATH, creativeInit, parseStudioMessage } from "./bridge";
+import { CREATIVE_STUDIO_PATH, creativeInit, creativeOpen, parseStudioMessage, type CreativeNavigateTarget } from "./bridge";
 
 /**
  * Bearer credential for the studio. Desktop already holds one; the web app
@@ -68,39 +76,134 @@ export function CreativeStudioHost() {
   return opened ? <StudioFrame shown={shown} /> : null;
 }
 
+/**
+ * Keeps the page's address and the studio on the same manuscript. The address
+ * is the only history: the studio reports where the author went and the page
+ * navigates there; every other change of address — a link, back or forward,
+ * another tab — is sent to the studio, which saves before it leaves.
+ */
+function useStudioAddress(shown: boolean, send: (location: CreativeLocation) => void) {
+  const navigation = useNavigation();
+  const slug = useWorkspaceSlug();
+  // The studio outlives its page by a render while another route commits;
+  // that route's address is not the studio's to read or change.
+  const here = shown && !!slug && navigation.pathname === creativePath(slug);
+  const address = here ? parseCreativeLocation(navigation.searchParams, navigation.hash) : null;
+  const search = creativeSearch(address);
+
+  const current = useRef({ navigation, slug, here, address, search });
+  useLayoutEffect(() => {
+    current.current = { navigation, slug, here, address, search };
+  });
+  /** Where the studio is, or was last asked to go. */
+  const studio = useRef<CreativeLocation | null>(address);
+  /** Addresses requested for the studio's own moves that have not committed yet. */
+  const requested = useRef<{ search: string; push: boolean }[]>([]);
+
+  useEffect(() => {
+    const { navigation: nav, slug: workspace, address: location } = current.current;
+    const own = requested.current.findIndex((r) => r.search === search);
+    if (here && own >= 0) {
+      requested.current.splice(0, own + 1);
+      return;
+    }
+    requested.current = [];
+    if (!here || !workspace) return;
+    if (!location) {
+      // The rail's bare address means "where I was"; the studio reports the
+      // place it restores when this page has not seen one yet.
+      if (studio.current) nav.replace(creativePath(workspace, studio.current));
+      return;
+    }
+    if (search === creativeSearch(studio.current)) return;
+    studio.current = location;
+    send(location);
+  }, [here, search, send]);
+
+  return useMemo(
+    () => ({
+      /** The manuscript a (re)loading studio starts on; null lets it restore its own. */
+      start: () => {
+        const { here: onPage, address: location } = current.current;
+        if (!onPage) return studio.current;
+        if (location) studio.current = location;
+        return location;
+      },
+      moved: (location: CreativeLocation, replace: boolean) => {
+        const { navigation: nav, slug: workspace, here: onPage, address: at, search: now } = current.current;
+        const pending = requested.current.at(-1);
+        // `replace` only ever restyles the place already open. For another
+        // manuscript it is a restored place reported after a link moved on.
+        if (onPage && replace && !pending && at && (at.topic !== location.topic || at.file !== location.file)) return;
+        studio.current = location;
+        const next = creativeSearch(location);
+        // Hidden: a late report must not change another page's address.
+        if (!onPage || !workspace || next === (pending?.search ?? now)) return;
+        // Replacing now would drop the entry still on its way.
+        const push = !replace || requested.current.some((r) => r.push);
+        requested.current.push({ search: next, push });
+        nav[push ? "push" : "replace"](creativePath(workspace, location));
+      },
+    }),
+    [],
+  );
+}
+
 function StudioFrame({ shown }: { shown: boolean }) {
   const { t } = useT("layout");
   const locale = useLocale();
   const { resolvedTheme } = useTheme();
   const navigation = useNavigation();
   const paths = useWorkspacePaths();
+  const slug = useWorkspaceSlug() ?? "";
   const frame = useRef<HTMLIFrameElement>(null);
   // Bumped on every `ready`, so a studio that reloads gets init again.
   const [readyCount, setReadyCount] = useState(0);
   const token = useStudioToken();
+  /** `ready` that has been answered with init; until then init carries the place to open. */
+  const answered = useRef(0);
 
   // The studio is served beside the web app; on desktop that is the app URL,
   // not the renderer's file:// origin.
-  const src = navigation.getShareableUrl(CREATIVE_STUDIO_PATH);
-  const studioOrigin = useMemo(() => new URL(src).origin, [src]);
+  const base = navigation.getShareableUrl(CREATIVE_STUDIO_PATH);
+  const studioOrigin = useMemo(() => new URL(base).origin, [base]);
+  // Start on the linked manuscript instead of showing the last one first. Set
+  // once: a new src would reload the studio.
+  const [start] = useState(() => creativeSearch(parseCreativeLocation(navigation.searchParams, navigation.hash)));
+  const send = useCallback(
+    (location: CreativeLocation) => {
+      if (answered.current) frame.current?.contentWindow?.postMessage(creativeOpen(location), studioOrigin);
+    },
+    [studioOrigin],
+  );
+  const place = useStudioAddress(shown, send);
   // A string, not the navigation object: that changes on every route change,
   // and the kept-alive studio must not be re-initialised by navigation.
   const multicaUrl = new URL(navigation.getShareableUrl("/")).origin;
 
   useEffect(() => {
+    const openTarget = (target: CreativeNavigateTarget, newTab: boolean) => {
+      let path: string;
+      if (target.kind === "manuscript") path = creativePath(slug, target.location);
+      else if (target.kind === "issue") path = paths.issueDetail(issueRouteRef({ id: target.id, identifier: target.id })) + target.hash;
+      else path = paths.projectDetail(target.id) + target.hash;
+      if (!newTab) navigation.push(path);
+      else if (navigation.openInNewTab) navigation.openInNewTab(path);
+      else window.open(navigation.getShareableUrl(path), "_blank", "noopener,noreferrer");
+    };
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return;
       const message = parseStudioMessage(event.data);
       if (!message) return;
-      if (message.type === "ready") setReadyCount((n) => n + 1);
-      else if (message.type === "navigate") {
-        const { kind, id } = message.target;
-        navigation.push(kind === "issue" ? paths.issueDetail(issueRouteRef({ id, identifier: id })) : paths.projectDetail(id));
-      }
+      if (message.type === "ready") {
+        answered.current = 0;
+        setReadyCount((n) => n + 1);
+      } else if (message.type === "navigate") openTarget(message.target, message.newTab);
+      else if (message.type === "location") place.moved(message.location, message.replace);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [navigation, paths]);
+  }, [navigation, paths, slug, place]);
 
   // (Re)send identity once the studio listens, and whenever it changes. The
   // token only ever goes to the studio's own origin.
@@ -112,10 +215,12 @@ function StudioFrame({ shown }: { shown: boolean }) {
         token: token.data,
         theme: resolvedTheme === "dark" ? "dark" : "light",
         locale,
+        location: place.start(),
       }),
       studioOrigin,
     );
-  }, [readyCount, token.data, resolvedTheme, locale, multicaUrl, studioOrigin]);
+    answered.current = readyCount;
+  }, [readyCount, token.data, resolvedTheme, locale, multicaUrl, studioOrigin, place]);
 
   return (
     // visibility:hidden also takes the hidden studio out of focus order and
@@ -132,7 +237,7 @@ function StudioFrame({ shown }: { shown: boolean }) {
       )}
       <iframe
         ref={frame}
-        src={src}
+        src={base + start}
         title={t(($) => $.rail.creative_full)}
         className="min-h-0 w-full flex-1 border-0"
       />

@@ -732,6 +732,25 @@ func TestGetConfigDeclaresCommentDeleteKeepsReplies(t *testing.T) {
 	}
 }
 
+func TestGetConfigReportsCreativeLinkOrigins(t *testing.T) {
+	h := &Handler{}
+	for env, want := range map[string]string{
+		"": "",
+		" https://studio.example/ ,https://old.example,": `["https://studio.example","https://old.example"]`,
+	} {
+		t.Setenv("MULTICA_CREATIVE_LINK_ORIGINS", env)
+		w := httptest.NewRecorder()
+		h.GetConfig(w, httptest.NewRequest(http.MethodGet, "/api/config", nil))
+		var cfg map[string]json.RawMessage
+		if err := json.Unmarshal(w.Body.Bytes(), &cfg); err != nil {
+			t.Fatalf("decode config: %v", err)
+		}
+		if got := string(cfg["creative_link_origins"]); got != want {
+			t.Fatalf("creative_link_origins for %q = %s, want %s", env, got, want)
+		}
+	}
+}
+
 func TestGetConfigReportsTheThemeStore(t *testing.T) {
 	orig := testHandler.ThemeStore
 	t.Cleanup(func() { testHandler.ThemeStore = orig })

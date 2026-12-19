@@ -457,6 +457,10 @@
     "packages/views/docs/components/doc-comments-panel.tsx",
     "packages/views/docs/components/doc-page.tsx"
   ],
+  "edited-comment-keeps-position": [
+    "packages/views/issues/components/comment-runs.test.ts",
+    "packages/views/issues/components/comment-runs.ts"
+  ],
   "fork-cli-archives": [
     "apps/desktop/scripts/bundle-cli.mjs",
     "server/cmd/multica/cmd_update.go",

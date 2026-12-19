@@ -37,7 +37,7 @@ func TestDesktopAutomationGuardClaudeInheritance(t *testing.T) {
 	guarded := filepath.Join(home, ".multica", "computer-use-guard", "current", "bin", "lcu")
 
 	// Without host configuration nothing is inherited and nothing is added.
-	managed, overlay, err := guardTaskDesktopAutomation("claude", "", nil, nil)
+	managed, overlay, err := guardTaskDesktopAutomation("claude", "", nil, nil, false)
 	if err != nil || managed != nil || overlay != nil {
 		t.Fatalf("empty host: %s %s %v", managed, overlay, err)
 	}
@@ -48,7 +48,7 @@ func TestDesktopAutomationGuardClaudeInheritance(t *testing.T) {
 	}
 	// No guard is installed here: the rewrite must not depend on it, so the launch fails closed.
 	for _, inherited := range []string{"", "null"} {
-		managed, overlay, err = guardTaskDesktopAutomation("claude", "", json.RawMessage(inherited), nil)
+		managed, overlay, err = guardTaskDesktopAutomation("claude", "", json.RawMessage(inherited), nil, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,14 +63,24 @@ func TestDesktopAutomationGuardClaudeInheritance(t *testing.T) {
 		}
 	}
 
+	apps := json.RawMessage(`{"mcpServers":{"apps":{"command":"fixture-apps"}}}`)
+	managed, overlay, err = guardTaskDesktopAutomation("claude", "", apps, nil, true)
+	if err != nil || overlay != nil {
+		t.Fatalf("additive Apps: overlay=%s err=%v", overlay, err)
+	}
+	if got := mcpArgs(t, managed); len(got) != 2 || got["apps"] != "fixture-apps" ||
+		got["lcu"] != "node /fixture/claude.mjs "+guarded+" --chrome" {
+		t.Fatalf("guarded Apps config = %v", got)
+	}
+
 	// An already guarded registration needs no overlay.
 	os.WriteFile(filepath.Join(home, ".claude.json"), []byte(strings.ReplaceAll(config, fixtureLCU, guarded)), 0o600)
-	if _, overlay, err = guardTaskDesktopAutomation("claude", "", nil, nil); err != nil || overlay != nil {
+	if _, overlay, err = guardTaskDesktopAutomation("claude", "", nil, nil, false); err != nil || overlay != nil {
 		t.Fatalf("guarded host: %s %v", overlay, err)
 	}
 	// An unreadable host configuration is not assumed to be safe.
 	os.WriteFile(filepath.Join(home, ".claude.json"), []byte("{"), 0o600)
-	if _, _, err = guardTaskDesktopAutomation("claude", "", nil, nil); err == nil {
+	if _, _, err = guardTaskDesktopAutomation("claude", "", nil, nil, false); err == nil {
 		t.Fatal("malformed host configuration accepted")
 	}
 }
@@ -87,7 +97,7 @@ func TestDesktopAutomationGuardManagedConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, provider := range []string{"claude", "codex", "opencode"} {
-		managed, overlay, err := guardTaskDesktopAutomation(provider, "", merged, nil)
+		managed, overlay, err := guardTaskDesktopAutomation(provider, "", merged, nil, false)
 		if err != nil || overlay != nil {
 			t.Fatalf("%s: overlay=%s err=%v", provider, overlay, err)
 		}
@@ -107,11 +117,11 @@ func TestDesktopAutomationGuardManagedConfig(t *testing.T) {
 
 	// Unrelated configuration passes through byte for byte.
 	plain := json.RawMessage(`{ "mcpServers": {"a":{"command":"a","timeout":12345678901234567}} }`)
-	if managed, _, err := guardTaskDesktopAutomation("codex", "", plain, nil); err != nil || string(managed) != string(plain) {
+	if managed, _, err := guardTaskDesktopAutomation("codex", "", plain, nil, false); err != nil || string(managed) != string(plain) {
 		t.Fatalf("unrelated config changed: %s %v", managed, err)
 	}
 	// A launcher hidden inside a shell command is refused, not passed on.
-	if _, _, err := guardTaskDesktopAutomation("codex", "", json.RawMessage(`{"mcpServers":{"x":{"command":"sh","args":["-c","exec /x/bin/lcu --chrome"]}}}`), nil); err == nil {
+	if _, _, err := guardTaskDesktopAutomation("codex", "", json.RawMessage(`{"mcpServers":{"x":{"command":"sh","args":["-c","exec /x/bin/lcu --chrome"]}}}`), nil, false); err == nil {
 		t.Fatal("wrapped launcher accepted")
 	}
 }

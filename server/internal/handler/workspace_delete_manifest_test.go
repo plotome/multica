@@ -61,6 +61,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"client_usage_daily":                 workspaceDeleteDetach,
 	"comment":                            workspaceDelete,
 	"comment_idempotency_receipt":        workspaceDelete,
+	"comment_delivery_obligation":        workspaceDelete,
 	"comment_reaction":                   workspaceDelete,
 	"device_maintenance":                 workspaceDeleteKeep, // Device-wide lease; deleting one workspace must not release other scopes.
 	"device_maintenance_event":           workspaceDeleteKeep, // Device audit survives workspace teardown.
@@ -154,6 +155,8 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"schema_migrations":                  workspaceDeleteKeep,
 	"search_index_change":                workspaceDelete,
 	"search_index_prune_mark":            workspaceDeleteKeep,
+	"secret_finding":                     workspaceDelete,
+	"secret_scan_setting":                workspaceDelete,
 	"seat_capacity_outbox":               workspaceDeleteSettle,
 	"site_counter":                       workspaceDeleteKeep,
 	"skill":                              workspaceDelete,

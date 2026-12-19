@@ -3,6 +3,7 @@ package execenv
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -31,7 +32,7 @@ var hookStateHeaderRe = regexp.MustCompile(`^\s*\[\s*hooks\.state\."([^"\\]*)"\s
 // still mismatches its hash. Duplicate targets (both shared forms map to the
 // same task keys) and keys already present in the file are emitted only once,
 // since TOML rejects a table defined twice. All other lines are untouched.
-func rehomeCodexHookTrust(content, sharedHome, taskHome string) string {
+func rehomeCodexHookTrust(content, sharedHome, taskHome string, sources ...string) string {
 	if sharedHome == "" || taskHome == "" || !strings.Contains(content, "hooks.state.") {
 		return content
 	}
@@ -55,6 +56,10 @@ func rehomeCodexHookTrust(content, sharedHome, taskHome string) string {
 		rest, ok := "", false
 		if m != nil {
 			rest, ok = trimCodexHomePrefix(m[1], sharedForms)
+			if ok && len(sources) != 0 {
+				file, _, _ := strings.Cut(rest[1:], ":")
+				ok = slices.Contains(sources, file)
+			}
 		}
 		if !ok {
 			out = append(out, lines[i])

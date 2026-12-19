@@ -12,9 +12,11 @@ import (
 // reach start from the host's guarded root, whatever the host or agent
 // configuration says. config is the task's managed MCP set (nil when the
 // provider inherits its own). For Claude's native inheritance the result is an
-// overlay holding only the registrations that had to change; Codex inherits
+// overlay holding only the registrations that had to change. Connected Apps
+// can add a config alongside native inheritance, so fold guarded inherited
+// entries into that config while preserving its precedence. Codex inherits
 // through its task config.toml, guarded by GuardCodexDesktopAutomation.
-func guardTaskDesktopAutomation(provider, cliVersion string, config json.RawMessage, customEnv map[string]string) (managed, overlay json.RawMessage, err error) {
+func guardTaskDesktopAutomation(provider, cliVersion string, config json.RawMessage, customEnv map[string]string, inheritsAlongsideConfig bool) (managed, overlay json.RawMessage, err error) {
 	guardRoot, err := execenv.DesktopAutomationGuardRoot()
 	if err != nil {
 		return nil, nil, err
@@ -28,11 +30,18 @@ func guardTaskDesktopAutomation(provider, cliVersion string, config json.RawMess
 			return nil, nil, fmt.Errorf("guard computer use: parse MCP config: %w", err)
 		}
 		changed, err := guardMCPDocument(document, guardRoot)
-		if err != nil || !changed {
-			return config, nil, err
+		if err != nil {
+			return nil, nil, err
 		}
-		raw, err := json.Marshal(document)
-		return raw, nil, err
+		if changed {
+			config, err = json.Marshal(document)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		if !inheritsAlongsideConfig {
+			return config, nil, nil
+		}
 	}
 	if provider != "claude" {
 		return config, nil, nil
@@ -41,8 +50,19 @@ func guardTaskDesktopAutomation(provider, cliVersion string, config json.RawMess
 	if err != nil {
 		return nil, nil, fmt.Errorf("guard computer use: read inherited MCP servers: %w", err)
 	}
+	var configured struct {
+		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+	}
+	if inheritsAlongsideConfig && len(trimmed) > 0 {
+		if err := json.Unmarshal(config, &configured); err != nil {
+			return nil, nil, err
+		}
+	}
 	replaced := map[string]any{}
 	for name, entry := range servers {
+		if _, exists := configured.MCPServers[name]; exists {
+			continue
+		}
 		changed, err := guardMCPDocument(entry, guardRoot)
 		if err != nil {
 			return nil, nil, fmt.Errorf("MCP server %s: %w", name, err)
@@ -55,7 +75,11 @@ func guardTaskDesktopAutomation(provider, cliVersion string, config json.RawMess
 		return config, nil, nil
 	}
 	overlay, err = json.Marshal(map[string]any{"mcpServers": replaced})
-	return config, overlay, err
+	if err != nil || !inheritsAlongsideConfig {
+		return config, overlay, err
+	}
+	managed, err = mergeTaskRemoteMCPConfig(config, overlay)
+	return managed, nil, err
 }
 
 // guardMCPDocument guards every object with a command, whichever envelope the

@@ -237,6 +237,23 @@ describe("groupCommentRuns", () => {
     expect(view.runs.get("confirm")).toEqual([{ task: run, commentId: "step3", anchorCommentId: "confirm", hasReply: true }]);
   });
 
+  it("leaves an older comment in place when a later run edits it", () => {
+    const run = task("run", { trigger_comment_id: "input", status: "completed", created_at: "2026-09-08T00:00:00.500Z" });
+    const output = { actor_type: "agent", source_task_id: run.id } as const;
+    const article = comment("article", output);
+    const input = comment("input", { created_at: "2026-09-08T00:00:00Z" });
+    const reply = comment("reply", { ...output, created_at: "2026-09-08T00:00:00Z" });
+
+    const edited = buildCommentRunView([run], [article, input, reply]);
+    expect(edited.timeline.find((entry) => entry.id === "article")?.parent_id).toBeUndefined();
+    expect(edited.timeline.find((entry) => entry.id === "reply")?.parent_id).toBe("input");
+    expect(edited.runs.get("input")?.[0]).toMatchObject({ commentId: "reply", hasReply: true });
+
+    const editOnly = buildCommentRunView([run], [article, input]);
+    expect(editOnly.timeline.find((entry) => entry.id === "article")?.parent_id).toBeUndefined();
+    expect(editOnly.runs.get("input")?.[0]).toMatchObject({ anchorCommentId: "input", hasReply: false });
+  });
+
   it("does not project reply relationships that would create a comment cycle", () => {
     const first = task("first", { trigger_comment_id: "b" });
     const second = task("second", { trigger_comment_id: "a" });

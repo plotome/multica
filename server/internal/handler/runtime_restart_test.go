@@ -142,6 +142,7 @@ func TestRuntimeRestart(t *testing.T) {
 			post["instance_id"] = report.Instance.ID
 			post["previous_id"] = op
 			// An update blocks a new request even if this process is idle.
+			advertiseForkUpdate(t, id)
 			var update UpdateRequest
 			raw = call(h.InitiateUpdate, owner, "POST", "", "", map[string]string{"target_version": "0.1.0"}, http.StatusOK)
 			if err := json.Unmarshal([]byte(raw), &update); err != nil {

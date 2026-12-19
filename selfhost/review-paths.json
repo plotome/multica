@@ -796,7 +796,8 @@
     "server/internal/handler/daemon_token_legacy_owner_test.go",
     "server/internal/integrations/wecom/dedupe_deadline_test.go",
     "server/internal/service/builtin_skills/multica-platform/references/agents.md",
-    "server/pkg/agent/muse_lifecycle_test.go"
+    "server/pkg/agent/muse_lifecycle_test.go",
+    "server/pkg/agent/process_group_unix_test.go"
   ],
   "sqlc-output": [
     "server/pkg/db/generated/agent.sql.go",

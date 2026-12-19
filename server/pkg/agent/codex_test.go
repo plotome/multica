@@ -4544,7 +4544,7 @@ func TestCodexCancellationDuringInitializeStopsProcessImmediately(t *testing.T) 
 		`echo ready > `+marker+"\n"+
 		`sleep 30`+"\n")
 
-	result, elapsed := cancelFakeCodexAfterMarker(t, fakePath, marker, ExecOptions{})
+	result, elapsed := cancelFakeCodexAfterMarker(t, fakePath, marker, ExecOptions{}, slog.Default())
 	if result.Status != "failed" || !strings.Contains(result.Error, "initialize failed") {
 		t.Fatalf("unexpected result: %+v", result)
 	}
@@ -4571,7 +4571,7 @@ func TestCodexCancellationBeforeTurnStartedStopsProcessImmediately(t *testing.T)
 		`echo ready > `+marker+"\n"+
 		`sleep 30`+"\n")
 
-	result, elapsed := cancelFakeCodexAfterMarker(t, fakePath, marker, ExecOptions{})
+	result, elapsed := cancelFakeCodexAfterMarker(t, fakePath, marker, ExecOptions{}, slog.Default())
 	if result.Status != "aborted" {
 		t.Fatalf("unexpected result: %+v", result)
 	}
@@ -4604,7 +4604,7 @@ func TestCodexNonResponsiveInterruptStopsProcessAtConfiguredDeadline(t *testing.
 		`echo interrupt > `+interrupt+"\n"+
 		`sleep 30`+"\n")
 
-	result, elapsed := cancelFakeCodexAfterMarker(t, fakePath, marker, ExecOptions{TurnInterruptTimeout: 150 * time.Millisecond})
+	result, elapsed := cancelFakeCodexAfterMarker(t, fakePath, marker, ExecOptions{TurnInterruptTimeout: 150 * time.Millisecond}, slog.Default())
 	if result.Status != "aborted" {
 		t.Fatalf("unexpected result: %+v", result)
 	}
@@ -4638,24 +4638,33 @@ func TestCodexInterruptCompletesNearConfiguredDeadline(t *testing.T) {
 		`echo '{"jsonrpc":"2.0","method":"thread/tokenUsage/updated","params":{"threadId":"thr-near-deadline","turnId":"turn-near-deadline","tokenUsage":{"total":{"inputTokens":12,"cachedInputTokens":2,"outputTokens":3,"reasoningOutputTokens":0,"totalTokens":15},"last":{"inputTokens":12,"cachedInputTokens":2,"outputTokens":3,"reasoningOutputTokens":0,"totalTokens":15},"modelContextWindow":200000}}}'`+"\n"+
 		`echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"thr-near-deadline","turn":{"id":"turn-near-deadline","status":"interrupted"}}}'`+"\n")
 
-	result, elapsed := cancelFakeCodexAfterMarker(t, fakePath, marker, ExecOptions{
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	result, _ := cancelFakeCodexAfterMarker(t, fakePath, marker, ExecOptions{
 		Model:                "gpt-test",
 		TurnInterruptTimeout: 250 * time.Millisecond,
-	})
-	if result.Status != "aborted" {
+	}, logger)
+	if result.Status != "aborted" || !result.ProcessCleanupConfirmed {
 		t.Fatalf("unexpected result: %+v", result)
 	}
-	if elapsed < 100*time.Millisecond || elapsed >= 250*time.Millisecond {
-		t.Fatalf("interrupt completed in %s, want a near-deadline success below 250ms", elapsed)
+	// Validate interrupt acknowledgement separately from process reaping.
+	var latency time.Duration
+	for _, entry := range parseJSONLogEntries(t, logs.String()) {
+		if entry["msg"] == "codex turn interrupted" {
+			latency, _ = time.ParseDuration(fmt.Sprint(entry["latency"]))
+		}
+	}
+	if latency < 100*time.Millisecond || latency >= 250*time.Millisecond {
+		t.Fatalf("interrupt acknowledgement took %s, want a near-deadline success below 250ms", latency)
 	}
 	if got := result.Usage["gpt-test"]; got.InputTokens != 10 || got.CacheReadTokens != 2 || got.OutputTokens != 3 {
 		t.Fatalf("near-deadline usage = %+v", got)
 	}
 }
 
-func cancelFakeCodexAfterMarker(t *testing.T, fakePath, marker string, opts ExecOptions) (Result, time.Duration) {
+func cancelFakeCodexAfterMarker(t *testing.T, fakePath, marker string, opts ExecOptions, logger *slog.Logger) (Result, time.Duration) {
 	t.Helper()
-	backend, err := New("codex", Config{ExecutablePath: fakePath, Logger: slog.Default()})
+	backend, err := New("codex", Config{ExecutablePath: fakePath, Logger: logger})
 	if err != nil {
 		t.Fatalf("new codex backend: %v", err)
 	}

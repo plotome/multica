@@ -20,7 +20,7 @@ export type {
 export { parseWithFallback, setSchemaLogger } from "./schema";
 export type { ParseOptions } from "./schema";
 export { DuplicateIssueErrorBodySchema, parseAccountDeletionBlockers, parseAccountDeletionChanged } from "./schemas";
-export type { DuplicateIssueErrorBody } from "./schemas";
+export type { RuntimeRestart, DuplicateIssueErrorBody } from "./schemas";
 export { WSClient } from "./ws-client";
 export type {ForkUpdateState,ForkUpdateAction} from "./fork-update-schema";
 export { setApiRequestObserver } from "./request-observer";

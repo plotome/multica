@@ -84,7 +84,7 @@ func sanitizeCopiedCodexConfig(configPath, sharedHome, taskHome string) error {
 		return fmt.Errorf("read config.toml: %w", err)
 	}
 	stripped := stripSkillsConfigEntries(string(data))
-	if rehomed := rehomeCodexHookTrust(stripped, sharedHome, taskHome); rehomed != stripped {
+	if rehomed := rehomeCodexHookTrust(stripped, sharedHome, taskHome, "config.toml"); rehomed != stripped {
 		// The re-key is a line edit; never trade a config Codex could parse for
 		// one it can't (Codex refuses to start on invalid TOML).
 		var probe map[string]any

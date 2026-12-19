@@ -1702,6 +1702,21 @@ func TestGetAttachmentContent_UTF16LimitAppliesToStoredFile(t *testing.T) {
 	if got := w.Body.String(); got != want {
 		t.Errorf("body has %d bytes, want %d bytes of decoded text", len(got), len(want))
 	}
+
+	t.Run("truncation leaves a complete UTF-16 prefix", func(t *testing.T) {
+		h.cfg.MaxPreviewSizeBytes = 1024
+		want := strings.Repeat("中", 510)
+		body := []byte{0xff, 0xfe}
+		for _, unit := range utf16.Encode([]rune(want + "😀")) {
+			body = binary.LittleEndian.AppendUint16(body, unit)
+		}
+		id := seedPreviewAttachment(t, store, "utf16-prefix", "build.log", "text/plain", body)
+		req, w := newPreviewRequest(t, id, testWorkspaceID)
+		h.GetAttachmentContent(w, req)
+		if w.Code != http.StatusOK || w.Header().Get(HeaderPreviewTruncated) != "true" || w.Body.String() != want {
+			t.Fatalf("expected a truncated preview without a partial surrogate, got status %d and %d bytes", w.Code, w.Body.Len())
+		}
+	})
 }
 
 func TestGetAttachmentContent_Unsupported_PDF(t *testing.T) {

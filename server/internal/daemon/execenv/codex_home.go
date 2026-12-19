@@ -288,7 +288,13 @@ func prepareCodexHomeWithOpts(codexHome string, opts CodexHomeOptions, logger *s
 	// user-level registry is redundant here. See codex_skill_strip.go.
 	// Hook trust keyed by the shared home's path is re-keyed to this home so
 	// hooks the user already trusted keep running; see codex_hook_trust.go.
-	if err := sanitizeCopiedCodexConfig(filepath.Join(codexHome, "config.toml"), sharedHome, codexHome); err != nil {
+	trustSource := sharedHome
+	if opts.InheritUserHooks || opts.SkipUserMCP {
+		// Opt-in remaps trust only after definitions are synced. Quick-create
+		// keeps user hook state isolated.
+		trustSource = ""
+	}
+	if err := sanitizeCopiedCodexConfig(filepath.Join(codexHome, "config.toml"), trustSource, codexHome); err != nil {
 		if opts.ConversationHome {
 			return err
 		}

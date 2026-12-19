@@ -44,6 +44,8 @@ func TestIssueDeleteLookupIndexesMigrationAndPlans(t *testing.T) {
 		`CREATE TABLE issue_child_event (id UUID NOT NULL DEFAULT gen_random_uuid(), workspace_id UUID NOT NULL, parent_id UUID NOT NULL, child_id UUID NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), processed_at TIMESTAMPTZ)`,
 		`CREATE INDEX issue_child_event_pending_idx ON issue_child_event (parent_id, created_at) WHERE processed_at IS NULL`,
 		// The rest of DeleteIssue's graph, reduced to the columns it reads.
+		`CREATE TABLE agent_task_queue (id UUID PRIMARY KEY, issue_id UUID)`,
+		`CREATE TABLE task_elicitation (task_id UUID NOT NULL)`,
 		`CREATE TABLE issue_wakeup (id UUID PRIMARY KEY, issue_id UUID NOT NULL)`,
 		`CREATE TABLE issue_wakeup_receipt (wakeup_id UUID NOT NULL)`,
 		`CREATE TABLE issue_blocker (workspace_id UUID NOT NULL, issue_id UUID NOT NULL, blocker_issue_id UUID NOT NULL)`,

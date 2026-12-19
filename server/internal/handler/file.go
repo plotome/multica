@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -1587,15 +1588,30 @@ func (h *Handler) GetAttachmentContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	truncated := int64(len(body)) > limit
+	utf16LE := bytes.HasPrefix(body, []byte{0xff, 0xfe})
+	utf16BE := bytes.HasPrefix(body, []byte{0xfe, 0xff})
 	if truncated {
-		body = truncateUTF8Boundary(body[:limit])
+		body = body[:limit]
+		if utf16LE || utf16BE {
+			body = body[:len(body)/2*2]
+			if len(body) > 2 {
+				last := body[len(body)-2:]
+				unit := binary.BigEndian.Uint16(last)
+				if utf16LE {
+					unit = binary.LittleEndian.Uint16(last)
+				}
+				if unit >= 0xd800 && unit <= 0xdbff {
+					body = body[:len(body)-2]
+				}
+			}
+		} else {
+			body = truncateUTF8Boundary(body)
+		}
 	}
 
-	// Windows PowerShell 5.1 and Excel save text as UTF-16 with a byte order
-	// mark, and the reply is declared as UTF-8. Anything else is sent as is.
-	// The size limit above applies to the stored file, so a converted reply
-	// can be up to about 1.5x the limit.
-	if bytes.HasPrefix(body, []byte{0xff, 0xfe}) || bytes.HasPrefix(body, []byte{0xfe, 0xff}) {
+	// UTF-16 with a byte order mark is decoded after applying the stored
+	// byte limit. UTF-8 output can occupy up to 1.5 times those bytes.
+	if utf16LE || utf16BE {
 		body, _, err = transform.Bytes(unicode.BOMOverride(transform.Nop), body)
 		if err != nil {
 			slog.Error("failed to decode attachment body for preview", "id", attachmentID, "error", err)

@@ -875,7 +875,7 @@ const InlinePreviewContext = createContext(false);
 
 function useNotebookParse(state: PreviewState, enabled: boolean) {
   const query = useAttachmentHtmlText(enabled ? state.attachmentId : null, state.workspaceId);
-  const text = query.data?.text;
+  const text = query.data?.truncated ? undefined : query.data?.text;
   return useMemo(
     () => (enabled && text !== undefined ? parseNotebook(text) : null),
     [enabled, text],

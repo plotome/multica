@@ -494,6 +494,17 @@
     "server/internal/handler/doc_comment_test.go",
     "server/internal/handler/team_app_feature_test.go"
   ],
+  "guarded-desktop-automation": [
+    "docs/runtime-application-approval.md",
+    "server/internal/daemon/daemon.go",
+    "server/internal/daemon/desktop_automation.go",
+    "server/internal/daemon/desktop_automation_test.go",
+    "server/internal/daemon/execenv/codex_runtime_config.go",
+    "server/internal/daemon/execenv/desktop_automation_guard.go",
+    "server/pkg/agent/agent.go",
+    "server/pkg/agent/claude_mcp_overlay_test.go",
+    "server/pkg/agent/claude_process.go"
+  ],
   "host-codex-runtime-config": [
     "packages/core/realtime/use-realtime-sync.ts",
     "packages/core/types/events.ts",

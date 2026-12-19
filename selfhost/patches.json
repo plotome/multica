@@ -730,6 +730,24 @@
       "kind": "environment",
       "reason": "When GitHub-hosted macOS runners starve for hours during peak times, PRs should not be blocked by unscheduled cancellations while nightly full runs and auto-retry continue to exercise macOS tests.",
       "merge_notes": "In ci.yml backend gate, waive ONLY confirmed unscheduled macOS starvation (empty runner_name, runner_id=0, 0 steps, conclusion=cancelled, and all non-macOS installer matrix legs succeeded) on non-schedule plotome/multica runs, printing explicit notice to stdout and GITHUB_STEP_SUMMARY. Real failures, mid-run cancellations, and schedule runs stay strict. Keep ci-macos-retry.yml listening to cancelled runs only when backend actually ran (never manual workflow cancels)."
+    },
+    {
+      "id": "edited-comment-keeps-position",
+      "introduced_by": "c1b82f4f007eeaf0eaed20ffc149a61a1fa1727b",
+      "required_files": [
+        "packages/views/issues/components/comment-runs.ts",
+        "packages/views/issues/components/comment-runs.test.ts"
+      ],
+      "required_tests": [
+        {
+          "file": "packages/views/issues/components/comment-runs.test.ts",
+          "name": "leaves an older comment in place when a later run edits it"
+        }
+      ],
+      "issue": "MYA-3490",
+      "kind": "bugfix",
+      "reason": "An agent editing an older top-level comment made the issue page show that comment under whichever comment triggered the editing run.",
+      "merge_notes": "Comments created before a run are edits by that run, not its output: exclude them from reply selection and top-level projection in buildCommentRunView. Server re-stamping of source_task_id on edit is intentional and stays. Replace with upstream once it passes the same test."
     }
   ]
 }

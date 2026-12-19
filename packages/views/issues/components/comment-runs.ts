@@ -65,6 +65,17 @@ function isObsoleteCommentRun(task: AgentTask): boolean {
     && !task.dispatched_at && !task.started_at && !task.delivered_comment_ids?.length;
 }
 
+/**
+ * Editing a comment re-stamps source_task_id with the editing run, so a comment
+ * older than that run was edited by it, not posted as its output. Compared in
+ * whole seconds because the two timestamps may carry different precision.
+ */
+function predatesRun(entry: TimelineEntry, task: AgentTask | undefined): boolean {
+  if (!task) return false;
+  const seconds = (value: string) => Math.floor(Date.parse(value) / 1000);
+  return seconds(entry.created_at) < seconds(task.created_at);
+}
+
 const EMPTY_ANCHOR_REDIRECTS: ReadonlyMap<string, string | null> = new Map();
 
 /** Anchor each run on its latest covered input; associate replies by task identity. */
@@ -106,9 +117,11 @@ export function buildCommentRunView(
     }
     return entry?.id;
   };
+  const byTask = new Map(inlineTasks.map((task) => [task.id, task]));
   const replies = new Map<string, TimelineEntry>();
   for (const entry of comments.values()) {
     if (!entry.source_task_id || entry.actor_type !== "agent") continue;
+    if (predatesRun(entry, byTask.get(entry.source_task_id))) continue;
     const prior = replies.get(entry.source_task_id);
     if (!prior || entry.created_at > prior.created_at || (entry.created_at === prior.created_at && entry.id > prior.id)) {
       replies.set(entry.source_task_id, entry);
@@ -117,11 +130,11 @@ export function buildCommentRunView(
   const topLevelOutputs = new Map<string, TimelineEntry[]>();
   for (const entry of comments.values()) {
     if (!entry.source_task_id || entry.actor_type !== "agent" || entry.parent_id) continue;
+    if (predatesRun(entry, byTask.get(entry.source_task_id))) continue;
     const outputs = topLevelOutputs.get(entry.source_task_id) ?? [];
     outputs.push(entry);
     topLevelOutputs.set(entry.source_task_id, outputs);
   }
-  const byTask = new Map(inlineTasks.map((task) => [task.id, task]));
   const priorAnchors = new Map([...previous.values()].flatMap((runs) => runs.map((run) => [run.task.id, run.anchorCommentId] as const)));
   const placements: CommentRun[] = [];
   const parents = new Map<string, string | undefined>();

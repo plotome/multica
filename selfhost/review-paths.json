@@ -608,6 +608,7 @@
     "packages/views/editor/content-editor.tsx",
     "packages/views/editor/extensions/code-block.ts",
     "packages/views/editor/extensions/index.ts",
+    "packages/views/editor/extensions/table-view.test.tsx",
     "packages/views/editor/readonly-content-math.test.tsx",
     "packages/views/editor/schema/codec.ts",
     "packages/views/editor/schema/index.ts",

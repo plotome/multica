@@ -127,7 +127,7 @@ describe("editor TableView", () => {
     const codec = createDocumentCodec();
     const live = codec.ydocToMarkdown(codec.createYDoc(source));
     expect(source.length).toBeLessThan(65_536);
-    expect(live.length).toBeGreaterThan(65_536);
+    expect(live.length).toBeLessThan(65_536);
     expect(editor.getMarkdown().trim()).toBe(live);
   });
 

@@ -83,15 +83,10 @@ func TestRuntimeBriefSlimLengthAndKeyRulesByKind(t *testing.T) {
 		t.Errorf("chat brief (%d bytes) should stay under half of issue brief (%d bytes)", len(rendered["chat"]), len(rendered["issue"]))
 	}
 
-	// Cross-kind invariants: CLI, permissions/identity, delivery, lifecycle/wakeup.
+	// CLI and delivery invariants also apply to isolated quick-create runs.
 	for name, out := range rendered {
 		for _, want := range []string{
 			"MULTICA_CLI_PATH",
-			"## Background Task Safety",
-			"multica issue wakeup create",
-			"multica chat wakeup create",
-			"multica daemon status --output json",
-			"## Agent Identity",
 			"## Available Commands",
 			"`multica --help`",
 			"## Shell Safety",
@@ -103,6 +98,15 @@ func TestRuntimeBriefSlimLengthAndKeyRulesByKind(t *testing.T) {
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s brief missing invariant %q", name, want)
+			}
+		}
+	}
+
+	for _, name := range []string{"chat", "issue", "doc_comment", "run_only"} {
+		for _, want := range []string{"## Background Task Safety", "multica issue wakeup create",
+			"multica chat wakeup create", "multica daemon status --output json", "## Agent Identity"} {
+			if !strings.Contains(rendered[name], want) {
+				t.Errorf("%s brief missing lifecycle invariant %q", name, want)
 			}
 		}
 	}
@@ -243,10 +247,9 @@ func TestRuntimeBriefPreservesProviderDifferencesAcrossKinds(t *testing.T) {
 		{Name: "multica-platform", BuiltinName: "multica-platform", Description: "Platform contracts"},
 	}
 	for name, ctx := range map[string]TaskContextForEnv{
-		"chat":         {ChatSessionID: "c-1", AgentSkills: skills},
-		"issue":        {IssueID: "i-1", AgentSkills: skills},
-		"run_only":     {AutopilotRunID: "r-1", AgentSkills: skills},
-		"quick-create": {QuickCreatePrompt: "create", AgentSkills: skills},
+		"chat":     {ChatSessionID: "c-1", AgentSkills: skills},
+		"issue":    {IssueID: "i-1", AgentSkills: skills},
+		"run_only": {AutopilotRunID: "r-1", AgentSkills: skills},
 	} {
 		agy := buildMetaSkillContent("antigravity", ctx)
 		if !strings.Contains(agy, "yield the model subturn while waiting") {

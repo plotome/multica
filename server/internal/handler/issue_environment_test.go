@@ -15,9 +15,9 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-func issueEnvironmentFixture(t *testing.T) (issueID, taskID string) {
+func issueEnvironmentFixture(t *testing.T, runtimeCols ...testutil.Cols) (issueID, taskID string) {
 	t.Helper()
-	runtimeID := dbfx.Runtime(t, "issue-environment runtime")
+	runtimeID := dbfx.Runtime(t, "issue-environment runtime", runtimeCols...)
 	agentID := dbfx.Agent(t, "issue-environment agent", runtimeID)
 	issueID = dbfx.Issue(t, "issue-environment issue")
 	taskID = dbfx.Task(t, agentID, testutil.Cols{"issue_id": issueID, "runtime_id": runtimeID, "status": "running"})
@@ -169,7 +169,8 @@ func (b *beginSpy) Begin(ctx context.Context) (pgx.Tx, error) {
 // repeats what is stored is answered from a single read, with no transaction
 // and no write.
 func TestReportTaskEnvironments_UnchangedSnapshotWritesNothing(t *testing.T) {
-	issueID, taskID := issueEnvironmentFixture(t)
+	daemonID := "env-heartbeat-" + randomID()
+	issueID, taskID := issueEnvironmentFixture(t, testutil.Cols{"daemon_id": daemonID})
 	// Daemons send nanoseconds; Postgres keeps microseconds.
 	started := time.Now().Add(-time.Minute).Format(time.RFC3339Nano)
 	vite := map[string]any{"key": "detected:abc", "source": "detected", "name": "node", "url": "http://localhost:5173", "port": 5173, "state": "running", "started_at": started}
@@ -181,8 +182,6 @@ func TestReportTaskEnvironments_UnchangedSnapshotWritesNothing(t *testing.T) {
 
 	// Report as a daemon token does in production, so the round trips below
 	// are the real ones.
-	daemonID := "env-heartbeat-" + taskID
-	dbfx.Exec(t, `UPDATE agent_runtime SET daemon_id = $2 WHERE id = (SELECT runtime_id FROM agent_task_queue WHERE id = $1)`, taskID, daemonID)
 
 	spy := &roundTripSpy{pool: testPool}
 	tx := &beginSpy{pool: testPool}

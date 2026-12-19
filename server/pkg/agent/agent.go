@@ -131,6 +131,10 @@ type ExecOptions struct {
 	CustomArgs       []string        // per-agent CLI arguments appended after ExtraArgs
 	QwenpawWorkspace string          // per-task QwenPaw workspace directory (passed as --workspace to qwenpaw acp); empty when not applicable
 	McpConfig        json.RawMessage // if non-nil, MCP server config to pass via --mcp-config
+	// McpOverlay replaces same-named servers the runtime would otherwise inherit
+	// natively and leaves every other inherited server in place. Claude only;
+	// ignored when McpConfig is managed, which already replaces the whole set.
+	McpOverlay json.RawMessage
 	// ThinkingLevel is the runtime-native reasoning/effort value (e.g.
 	// Claude's "low|medium|high|xhigh|max", Codex's "none|minimal|low|
 	// medium|high|xhigh", OpenCode's model variant names). Empty means

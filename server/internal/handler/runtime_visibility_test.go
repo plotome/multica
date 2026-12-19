@@ -87,6 +87,10 @@ func TestCanUseRuntimeForAgent_Pure(t *testing.T) {
 // depend on the daemon-registration code path. Returns runtime id, runtime
 // owner user id, and the plain member's user id.
 func runtimeVisibilityFixture(t *testing.T) (runtimeID, runtimeOwnerID, plainMemberID string) {
+	return runtimeVisibilityFixtureWithDaemon(t, nil)
+}
+
+func runtimeVisibilityFixtureWithDaemon(t *testing.T, daemonID *string) (runtimeID, runtimeOwnerID, plainMemberID string) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -133,9 +137,9 @@ func runtimeVisibilityFixture(t *testing.T) (runtimeID, runtimeOwnerID, plainMem
 			workspace_id, daemon_id, name, runtime_mode, provider, status,
 			device_info, metadata, owner_id, visibility, last_seen_at
 		)
-		VALUES ($1, NULL, 'Visibility Test Runtime', 'cloud', 'visibility_test_provider', 'online', 'visibility test', '{}'::jsonb, $2, 'private', now())
+		VALUES ($1, $3, 'Visibility Test Runtime', 'cloud', 'visibility_test_provider', 'online', 'visibility test', '{}'::jsonb, $2, 'private', now())
 		RETURNING id
-	`, testWorkspaceID, runtimeOwnerID).Scan(&runtimeID); err != nil {
+	`, testWorkspaceID, runtimeOwnerID, daemonID).Scan(&runtimeID); err != nil {
 		t.Fatalf("create runtime: %v", err)
 	}
 	t.Cleanup(func() {

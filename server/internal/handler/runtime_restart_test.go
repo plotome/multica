@@ -26,7 +26,8 @@ func TestRuntimeRestart(t *testing.T) {
 				h.ModelListStore, h.LocalSkillListStore = stores.ModelListStore, stores.LocalSkillListStore
 				h.LocalSkillImportStore, h.HeartbeatScheduler = stores.LocalSkillImportStore, stores.HeartbeatScheduler
 			}
-			id, owner, other := runtimeVisibilityFixture(t)
+			daemonID := randomID()
+			id, owner, other := runtimeVisibilityFixtureWithDaemon(t, &daemonID)
 			promoteRuntimeTestMemberToAdmin(t, other)
 			boot := protocol.RestartInstance{ID: randomID(), Profile: "work", PID: 42, ActiveTasks: 2}
 			post := map[string]string{"instance_id": boot.ID}
@@ -44,8 +45,7 @@ func TestRuntimeRestart(t *testing.T) {
 				return w.Body.String()
 			}
 			call(h.RuntimeRestart, owner, "POST", "", "", post, 403) // cloud
-			daemonID := randomID()
-			if _, err := testPool.Exec(t.Context(), `UPDATE agent_runtime SET visibility='public', daemon_id=$1, runtime_mode='local',metadata='{"launched_by":"desktop"}' WHERE id=$2`, daemonID, id); err != nil {
+			if _, err := testPool.Exec(t.Context(), `UPDATE agent_runtime SET visibility='public', runtime_mode='local',metadata='{"launched_by":"desktop"}' WHERE id=$1`, id); err != nil {
 				t.Fatal(err)
 			}
 			call(h.RuntimeRestart, owner, "POST", "", "", post, 403)

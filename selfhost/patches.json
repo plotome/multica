@@ -768,6 +768,25 @@
       "kind": "bugfix",
       "reason": "An agent editing an older top-level comment made the issue page show that comment under whichever comment triggered the editing run.",
       "merge_notes": "Comments created before a run are edits by that run, not its output: exclude them from reply selection and top-level projection in buildCommentRunView. Server re-stamping of source_task_id on edit is intentional and stays. Replace with upstream once it passes the same test."
+    },
+    {
+      "id": "guarded-desktop-automation",
+      "introduced_by": "1c1a6468eeffa30873fa4b122b5547df01ae666c",
+      "required_files": [
+        "server/internal/daemon/desktop_automation.go",
+        "server/internal/daemon/execenv/desktop_automation_guard.go",
+        "docs/runtime-application-approval.md"
+      ],
+      "required_tests": [
+        "TestDesktopAutomationGuardClaudeInheritance",
+        "TestDesktopAutomationGuardManagedConfig",
+        "TestDesktopAutomationGuardCodexTaskHome",
+        "TestClaudeMcpOverlayKeepsNativeInheritance"
+      ],
+      "issue": "MYA-3578, MYA-3580",
+      "kind": "feature",
+      "reason": "An application the owner forbids must stay out of reach of computer use even when its native approval was saved earlier.",
+      "merge_notes": "Every path that hands an MCP registration to a task must still rewrite computer-use launchers to the host's guarded root, with no off switch and no fallback. Recheck Claude's --mcp-config precedence over inherited servers when that launch path changes."
     }
   ]
 }

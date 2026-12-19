@@ -494,6 +494,17 @@
     "server/internal/handler/doc_comment_test.go",
     "server/internal/handler/team_app_feature_test.go"
   ],
+  "guarded-desktop-automation": [
+    "docs/runtime-application-approval.md",
+    "server/internal/daemon/daemon.go",
+    "server/internal/daemon/desktop_automation.go",
+    "server/internal/daemon/desktop_automation_test.go",
+    "server/internal/daemon/execenv/codex_runtime_config.go",
+    "server/internal/daemon/execenv/desktop_automation_guard.go",
+    "server/pkg/agent/agent.go",
+    "server/pkg/agent/claude_mcp_overlay_test.go",
+    "server/pkg/agent/claude_process.go"
+  ],
   "host-codex-runtime-config": [
     "packages/core/realtime/use-realtime-sync.ts",
     "packages/core/types/events.ts",
@@ -793,7 +804,12 @@
     "server/go.mod",
     "server/internal/daemon/health.go",
     "server/internal/daemon/health_test.go",
+    "server/internal/handler/daemon_first_turn_test.go",
+    "server/internal/handler/daemon_heartbeat_batch_test.go",
     "server/internal/handler/daemon_token_legacy_owner_test.go",
+    "server/internal/handler/issue_environment_test.go",
+    "server/internal/handler/runtime_restart_test.go",
+    "server/internal/handler/runtime_visibility_test.go",
     "server/internal/integrations/wecom/dedupe_deadline_test.go",
     "server/internal/service/builtin_skills/multica-platform/references/agents.md",
     "server/pkg/agent/muse_lifecycle_test.go",

@@ -78,6 +78,36 @@ Desktop or a Web browser on the same machine that displays owner approvals,
 prefer single-use grants or a separate approval device so an active run cannot
 click unrelated approval controls on the operator's behalf.
 
+## Applications the owner never allows
+
+An approval bridge cannot enforce a ban: an app with a saved approval never
+reaches it. The host therefore installs a guarded computer-use root, and the
+daemon makes it the only one a task can start. For every task, issue or chat,
+any MCP registration that names a computer-use launcher (`…/bin/lcu`,
+`…/lcu/runtime.mjs` or bare `lcu`) is rewritten to the same file under
+`~/.multica/computer-use-guard/current/`:
+
+- an agent or merged MCP configuration, for every provider, whatever the server
+  is called (an agent entry still wins a same-name merge, then is rewritten);
+- the registration a Codex task home inherits, with or without a host Codex
+  runtime config;
+- a registration Claude inherits natively, replaced by a `--mcp-config` overlay
+  of that name without `--strict-mcp-config`, so other inherited servers stay.
+
+There is no setting and no fallback. A host without the guarded root cannot
+start computer use from a task, and other tools are unaffected. A launcher inside
+a shell command, an inline Codex registration, or an unreadable Claude user
+configuration fails the task instead of launching unguarded.
+
+The guarded root is host software, not part of Multica: it must refuse the
+owner's protected applications by canonical identity on every native request,
+before any launch, read, screenshot or input and regardless of saved approvals,
+and must refuse to start when the runtime it was generated for has changed.
+Install it before upgrading the daemon. Not covered here: providers other than
+Claude and Codex that inherit a launcher from their own user configuration,
+Claude local- and project-scope servers, servers defined on an agent's command
+line, and automation an agent starts itself from a shell.
+
 ## Host Codex runtime config
 
 A locally installed Codex runtime extension (for example a computer-use MCP

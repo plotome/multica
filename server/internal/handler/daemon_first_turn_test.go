@@ -439,14 +439,14 @@ func TestClaimTasksBatchSharedFirstTurnBudgetProtectsBatchThroughput(t *testing.
 		t.Skip("database not available")
 	}
 	withFeatureFlag(t, testHandler, featureflags.IssueDescriptionLive, true)
-	ctx := context.Background()
 	marker := fmt.Sprintf("ftbatch%d", time.Now().UnixNano())
 	daemonID := "daemon-" + marker
 	providers := []string{"claude", "codex", "antigravity"}
 	runtimeIDs := make([]string, 0, len(providers))
 	for i, prov := range providers {
-		rtID := createClaimReclaimRuntime(t, ctx, fmt.Sprintf("%s runtime %d", marker, i))
-		dbfx.Exec(t, `UPDATE agent_runtime SET daemon_id = $1, provider = $2 WHERE id = $3`, daemonID, prov, rtID)
+		rtID := dbfx.Runtime(t, fmt.Sprintf("%s runtime %d", marker, i), testutil.Cols{
+			"daemon_id": daemonID, "provider": prov, "device_info": "claim reclaim fixture",
+		})
 		agentID := dbfx.Agent(t, fmt.Sprintf("%s agent %d", marker, i), rtID)
 		issueID := dbfx.Issue(t, fmt.Sprintf("%s issue %d", marker, i), nil)
 		dbfx.Task(t, agentID, testutil.Cols{"runtime_id": rtID, "issue_id": issueID})

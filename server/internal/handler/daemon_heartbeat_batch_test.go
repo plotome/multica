@@ -119,14 +119,12 @@ func TestDaemonHeartbeatBatch_DaemonTokenBindsEachRuntime(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("database not available")
 	}
-	ctx := context.Background()
 
-	mine := createRuntimeLocalSkillTestRuntime(t, testUserID)
-	peer := createRuntimeLocalSkillTestRuntime(t, testUserID)
 	daemonID := "heartbeat-batch-" + uuid.NewString()
-	if _, err := testPool.Exec(ctx, `UPDATE agent_runtime SET daemon_id = $2 WHERE id = $1`, mine, daemonID); err != nil {
-		t.Fatalf("bind runtime to daemon: %v", err)
-	}
+	mine := dbfx.Runtime(t, "Heartbeat batch token runtime", testutil.Cols{
+		"daemon_id": daemonID, "runtime_mode": "local", "provider": "claude",
+	})
+	peer := createRuntimeLocalSkillTestRuntime(t, testUserID)
 
 	req := newDaemonTokenRequest(http.MethodPost, "/api/daemon/heartbeat", map[string]any{
 		"runtime_ids": []string{mine, peer},

@@ -279,8 +279,14 @@ func (b *claudeBackend) spawnClaudeProcess(ctx context.Context, execPath string,
 	// Both managed configs and additive Apps overlays need --mcp-config.
 	// buildClaudeArgs decides whether the file is the only source.
 	var mcpConfigPath string
-	if hasManagedMcpConfig(opts.McpConfig) {
-		path, err := writeMcpConfigToTemp(opts.McpConfig)
+	// An overlay goes through the same flag without --strict-mcp-config: Claude
+	// gives a --mcp-config server precedence over an inherited one of that name.
+	mcpConfig := opts.McpConfig
+	if !hasManagedMcpConfig(mcpConfig) {
+		mcpConfig = opts.McpOverlay
+	}
+	if hasManagedMcpConfig(mcpConfig) {
+		path, err := writeMcpConfigToTemp(mcpConfig)
 		if err != nil {
 			if sessionDir != "" {
 				_ = os.RemoveAll(sessionDir)
@@ -430,7 +436,8 @@ func (b *claudeBackend) warmFingerprint(execPath string, opts ExecOptions) strin
 		ConfigFiles:   configFiles,
 		BriefHash:     opts.WarmPoolBriefHash,
 		Env:           b.cfg.Env,
-		ExtraFlags:    []string{fmt.Sprintf("supplement=%t", opts.EnableTaskSupplement)},
+		ExtraFlags: []string{fmt.Sprintf("supplement=%t", opts.EnableTaskSupplement),
+			"mcp-overlay=" + string(opts.McpOverlay)},
 	})
 }
 

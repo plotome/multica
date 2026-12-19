@@ -279,6 +279,27 @@ func RehomeCodexMCPServers(configPath, taskHome string, servers []string) error 
 }
 
 func rehomeMCPServer(content, home, name string) (string, error) {
+	return rewriteMCPServer(content, name, func(server map[string]any) error {
+		env, _ := server["env"].(map[string]any)
+		if env == nil {
+			env = map[string]any{}
+			server["env"] = env
+		}
+		env["CODEX_HOME"] = home
+		if tools, ok := server["tools"].(map[string]any); ok {
+			for _, raw := range tools {
+				if tool, ok := raw.(map[string]any); ok {
+					delete(tool, "approval_mode")
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// rewriteMCPServer applies mutate to one MCP registration and leaves the rest
+// of the document as it was, verified by parsing both versions.
+func rewriteMCPServer(content, name string, mutate func(server map[string]any) error) (string, error) {
 	var expected map[string]any
 	if err := toml.Unmarshal([]byte(content), &expected); err != nil {
 		return "", fmt.Errorf("parse config: %w", err)
@@ -288,18 +309,8 @@ func rehomeMCPServer(content, home, name string) (string, error) {
 	if server == nil {
 		return content, nil
 	}
-	env, _ := server["env"].(map[string]any)
-	if env == nil {
-		env = map[string]any{}
-		server["env"] = env
-	}
-	env["CODEX_HOME"] = home
-	if tools, ok := server["tools"].(map[string]any); ok {
-		for _, raw := range tools {
-			if tool, ok := raw.(map[string]any); ok {
-				delete(tool, "approval_mode")
-			}
-		}
+	if err := mutate(server); err != nil {
+		return "", err
 	}
 	table := regexp.MustCompile(`^\s*\[mcp_servers\.` + regexp.QuoteMeta(name) + `(?:\.[^\]]+)?\]\s*(?:#.*)?$`)
 	var kept []string
@@ -326,7 +337,7 @@ func rehomeMCPServer(content, home, name string) (string, error) {
 		return "", err
 	}
 	if !reflect.DeepEqual(parsed, expected) {
-		return "", errors.New("rehome would change unrelated configuration")
+		return "", errors.New("rewrite would change unrelated configuration")
 	}
 	return after, nil
 }

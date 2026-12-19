@@ -9581,6 +9581,14 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			}
 		}
 	}
+	var agentCustomEnvForMCP map[string]string
+	if task.Agent != nil {
+		agentCustomEnvForMCP = sanitizeAgentEnv(task.Agent.CustomEnv)
+	}
+	effectiveMcpConfig, mcpOverlay, err := guardTaskDesktopAutomation(provider, resolvedVersion, effectiveMcpConfig, agentCustomEnvForMCP, claudeMcpOverlayOnly)
+	if err != nil {
+		return TaskResult{}, err
+	}
 	// Decode openclaw-specific runtime_config knobs once so reuse / prepare /
 	// ExecOptions all see the same mode + gateway pin (issue #3260). Parse
 	// failures fail soft to local mode — a broken JSON blob must never block
@@ -10564,6 +10572,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		CustomArgs:             customArgs,
 		McpConfig:              mcpConfig,
 		ClaudeMcpOverlayOnly:   claudeMcpOverlayOnly,
+		McpOverlay:             mcpOverlay,
 		ThinkingLevel:          thinkingLevel,
 		ServiceTier:            serviceTier,
 		OpenclawMode:           openclawMode,
@@ -13124,6 +13133,13 @@ func configureCodexTaskShellEnvironment(provider, codexHome string, inherited []
 		if err := execenv.RehomeCodexMCPServers(configPath, codexHome, runtimeCfg.TaskHomeMCPServers); err != nil {
 			return fmt.Errorf("configure Codex runtime: %w", err)
 		}
+	}
+	guardRoot, err := execenv.DesktopAutomationGuardRoot()
+	if err != nil {
+		return err
+	}
+	if err := execenv.GuardCodexDesktopAutomation(configPath, guardRoot); err != nil {
+		return fmt.Errorf("configure Codex computer use: %w", err)
 	}
 	if err := execenv.EnsureCodexShellEnvPolicyConfig(configPath, includeOnly, set, logger); err != nil {
 		return fmt.Errorf("configure Codex shell environment: %w", err)

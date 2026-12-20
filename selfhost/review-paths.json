@@ -856,5 +856,8 @@
     "server/internal/integrations/telegram/outbound.go",
     "server/internal/integrations/telegram/outbound_delivery_boundaries_test.go",
     "server/internal/integrations/telegram/outbound_delivery_contract_test.go"
+  ],
+  "workspace-child-write-lock-order": [
+    "server/internal/handler/comment.go"
   ]
 }

@@ -371,6 +371,44 @@ func (s *recordingStorage) DeleteKeys(_ context.Context, keys []string) {
 // tombstoned it must not land on the tombstone. The holder transaction stands
 // in for a delete that already holds the comment lock: the write blocks on
 // LockLiveComment, the tombstone commits, and the write must be refused.
+func TestCommentChildWriteTakesWorkspaceFenceFirst(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	issueID := dbfx.Issue(t, "comment child write lock order")
+	commentID := dbfx.Comment(t, issueID, "target")
+
+	holder, err := testPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback(ctx)
+	workspaceID := parseUUID(testWorkspaceID)
+	if _, err := testHandler.Queries.WithTx(holder).LockWorkspaceForDelete(ctx, workspaceID); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- testHandler.withLiveCommentLock(ctx, parseUUID(commentID), workspaceID, func(q *db.Queries) error {
+			_, err := q.LockWorkspaceForChatSessionCreate(ctx, workspaceID)
+			return err
+		})
+	}()
+	waitForCommentMutationLock(t, "LockWorkspaceForChatSessionCreate", done)
+	if _, err := holder.Exec(ctx, "SELECT id FROM issue WHERE id = $1 FOR UPDATE NOWAIT", issueID); err != nil {
+		t.Fatalf("the workspace delete must still be able to lock the issue: %v", err)
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCommentChildWritesWaitingOnDeleteDoNotLandOnTombstone(t *testing.T) {
 	if testHandler == nil || testPool == nil {
 		t.Skip("database not available")

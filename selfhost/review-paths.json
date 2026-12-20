@@ -662,6 +662,8 @@
     "server/cmd/migrate/migrate_user_and_teardown_parent_foreign_keys_test.go",
     "server/cmd/migrate/migrate_workspace_teardown_indexes_test.go",
     "server/internal/datakey/datakey.go",
+    "server/internal/handler/comment.go",
+    "server/internal/handler/comment_delete_test.go",
     "server/internal/migrations/auto_archive_prompt_migration_test.go",
     "server/internal/migrations/weixin_origin_migration_test.go",
     "server/migrations/593_task_elicitation.down.sql",
@@ -856,8 +858,5 @@
     "server/internal/integrations/telegram/outbound.go",
     "server/internal/integrations/telegram/outbound_delivery_boundaries_test.go",
     "server/internal/integrations/telegram/outbound_delivery_contract_test.go"
-  ],
-  "workspace-child-write-lock-order": [
-    "server/internal/handler/comment.go"
   ]
 }

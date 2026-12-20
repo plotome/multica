@@ -166,8 +166,8 @@ type workspaceGoneUploadStorage struct {
 	during func()
 }
 
-func (s workspaceGoneUploadStorage) Upload(ctx context.Context, key string, data []byte, contentType, filename string) (string, error) {
-	link, err := s.mockStorage.Upload(ctx, key, data, contentType, filename)
+func (s workspaceGoneUploadStorage) UploadStream(ctx context.Context, key string, data io.Reader, size int64, contentType, filename string) (string, error) {
+	link, err := s.mockStorage.UploadStream(ctx, key, data, size, contentType, filename)
 	s.during()
 	return link, err
 }

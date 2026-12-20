@@ -103,7 +103,7 @@ func runtimeVisibilityFixtureWithDaemon(t *testing.T, daemonID *string) (runtime
 	}
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(),
-			`DELETE FROM "user" WHERE email = 'runtime-owner@multica.test'`)
+			testutil.DeleteUsersWhere("email = 'runtime-owner@multica.test'"))
 	})
 
 	if _, err := testPool.Exec(ctx, `
@@ -122,7 +122,7 @@ func runtimeVisibilityFixtureWithDaemon(t *testing.T, daemonID *string) (runtime
 	}
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(),
-			`DELETE FROM "user" WHERE email = 'plain-runtime-member@multica.test'`)
+			testutil.DeleteUsersWhere("email = 'plain-runtime-member@multica.test'"))
 	})
 
 	if _, err := testPool.Exec(ctx, `

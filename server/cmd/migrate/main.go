@@ -170,6 +170,9 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"922_workspace_invitation_workspace_idx":                    "idx_workspace_invitation_workspace",
+	"921_feedback_workspace_idx":                                "idx_feedback_workspace",
+	"890_inbox_archived_by_issue_idx":                           "idx_inbox_archived_by_issue",
 	"885_attachment_issue_workspace_idx":                        "idx_attachment_issue_workspace",
 	"878_secret_finding_issue_idx":                              "idx_secret_finding_issue",
 	"877_secret_finding_workspace_status_idx":                   "idx_secret_finding_workspace_status",
@@ -542,6 +545,25 @@ var concurrentIndexCleanups = map[string]string{
 // the retry, while a bare CREATE would stay wedged on "already exists"; both
 // cases need direction-specific cleanup before the rollback can retry safely.
 var concurrentDownIndexCleanups = map[string]string{
+	"902_drop_redundant_agent_task_queue_issue_id_index":    "idx_agent_task_queue_issue_id",
+	"903_drop_redundant_issue_project_index":                "idx_issue_project",
+	"904_drop_redundant_issue_workspace_index":              "idx_issue_workspace",
+	"905_drop_redundant_agent_runtime_workspace_index":      "idx_agent_runtime_workspace",
+	"906_drop_redundant_github_pr_workspace_index":          "idx_github_pull_request_workspace",
+	"907_drop_redundant_skill_file_skill_index":             "idx_skill_file_skill",
+	"908_drop_redundant_agent_skill_agent_index":            "idx_agent_skill_agent",
+	"909_drop_redundant_invocation_target_agent_index":      "agent_invocation_target_agent_id_idx",
+	"910_drop_redundant_agent_workspace_index":              "idx_agent_workspace",
+	"911_drop_redundant_skill_workspace_index":              "idx_skill_workspace",
+	"912_drop_redundant_member_workspace_index":             "idx_member_workspace",
+	"913_drop_redundant_squad_member_squad_index":           "idx_squad_member_squad",
+	"914_drop_task_usage_hourly_workspace_agent_time_index": "idx_task_usage_hourly_workspace_agent_time",
+	"915_drop_issue_first_executed_at_index":                "idx_issue_first_executed_at",
+	"916_drop_autopilot_run_status_index":                   "idx_autopilot_run_status",
+	"917_drop_sys_cron_exec_failed_recent_index":            "idx_sys_cron_exec_failed_recent",
+	"918_drop_agent_task_queue_originator_user_id_index":    "agent_task_queue_originator_user_id_idx",
+	"919_drop_agent_task_queue_escalation_for_index":        "idx_agent_task_queue_escalation_for",
+	"920_drop_agent_task_wakeup_terminal_index":             "agent_task_wakeup_terminal_idx",
 	"889_drop_project_description_trgm_index":               "idx_project_description_trgm",
 	"888_drop_project_title_trgm_index":                     "idx_project_title_trgm",
 	"887_drop_issue_title_trgm_index":                       "idx_issue_title_trgm",

@@ -459,7 +459,8 @@
       "introduced_by": "56bfeea797daf43b10994f872eb42892e044d870",
       "required_files": [
         ".github/workflows/air-desktop.yml",
-        "scripts/pack-desktop-archive.py"
+        "scripts/pack-desktop-archive.py",
+        "scripts/fetch-upstream-version-tags.sh"
       ],
       "required_tests": []
     },
@@ -471,7 +472,8 @@
       "merge_notes": "Require successful main checks for the exact build revision.",
       "introduced_by": "2a48bf516a70d3fa74497254b36f7bd65c743049",
       "required_files": [
-        ".github/workflows/mini-selfhost.yml"
+        ".github/workflows/mini-selfhost.yml",
+        "scripts/fetch-upstream-version-tags.sh"
       ],
       "required_tests": []
     },

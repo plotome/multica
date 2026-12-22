@@ -83,9 +83,7 @@ jobs:
       - name: Fetch upstream version tags
         # Forks do not inherit newly published tags. The Desktop packager and
         # CLI use the nearest version tag reachable from the pinned commit.
-        run: |
-          git fetch --no-tags --no-write-fetch-head https://github.com/multica-ai/multica.git \
-            'refs/tags/v*:refs/tags/v*'
+        run: bash scripts/fetch-upstream-version-tags.sh
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: server/go.mod
@@ -205,9 +203,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch upstream version tags for the bundled CLI
-        run: |
-          git fetch --no-tags --no-write-fetch-head https://github.com/multica-ai/multica.git \
-            'refs/tags/v*:refs/tags/v*'
+        run: bash scripts/fetch-upstream-version-tags.sh
       - name: Choose a new release version
         id: version
         env:

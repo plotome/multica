@@ -720,7 +720,9 @@
     "server/pkg/db/queries/data_encryption_key.sql"
   ],
   "mini-selfhost-build": [
-    ".github/workflows/mini-selfhost.yml"
+    ".github/workflows/mini-selfhost.yml",
+    "scripts/fetch-upstream-version-tags.sh",
+    "scripts/fetch-upstream-version-tags.test.mjs"
   ],
   "per-task-codex-processes": [
     "docs/codex-conversation-state.md",

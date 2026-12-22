@@ -328,7 +328,7 @@
       "issue": "PR #5",
       "kind": "environment",
       "reason": "Fork tags need CLI archives without upstream Homebrew publishing credentials.",
-      "merge_notes": "Keep the fork-only release job and tap-free configuration.",
+      "merge_notes": "Keep the fork-only release job and tap-free configuration. Its actions must match the versions in actions.lock, or GitHub refuses to start the release.",
       "introduced_by": "43cd498ccca8c9a3725916b90819a71fc87af228",
       "required_files": [
         ".github/workflows/release.yml"

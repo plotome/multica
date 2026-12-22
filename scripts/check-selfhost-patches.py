@@ -28,9 +28,38 @@ def resolve(repo, value):
     return result.stdout.strip()
 
 
+def unlocked_actions(repo, target):
+    """Actions a locked workflow uses but its lockfile entry omits.
+
+    GitHub refuses to start such a workflow, and a tag-only one such as the
+    release workflow would first show it after the tag is already public.
+    """
+    lock = git(repo, "show", f"{target}:.github/workflows/actions.lock")
+    if lock.returncode:
+        return []
+    locked, workflow = {}, None
+    for line in lock.stdout.split("\ndependencies:", 1)[0].splitlines():
+        if match := re.fullmatch(r"    '(.+)':(?: \[\])?", line):
+            workflow = locked.setdefault(match[1], set())
+        elif workflow is not None and (match := re.fullmatch(r"        - '(.+)'", line)):
+            workflow.add(match[1])
+    errors = []
+    for path, actions in locked.items():
+        source = git(repo, "show", f"{target}:{path}")
+        if source.returncode:
+            errors.append(f"actions.lock lists missing workflow {path}")
+            continue
+        # A subdirectory action (actions/cache/save) is locked by its repository.
+        used = {f"{name}@{ref}" for name, ref in re.findall(
+            r"^\s*(?:- )?uses:\s*['\"]?([\w.-]+/[\w.-]+)(?:/[^@\s]+)?@([^\s'\"]+)",
+            source.stdout, re.M)}
+        errors += [f"{path}: {action} is not in actions.lock" for action in sorted(used - actions)]
+    return errors
+
+
 def check(repo, manifest, target, current=None):
     target = resolve(repo, target)
-    errors = []
+    errors = unlocked_actions(repo, target)
     if manifest.get("schema_version") != 1 or not manifest.get("patches"):
         raise ValueError("unsupported or empty selfhost patch manifest")
     if current:

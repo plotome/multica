@@ -9747,6 +9747,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		ChatChannelDeliversFiles:      task.ChatChannelDeliversFiles,
 		DocsEnabled:                   task.DocsEnabled,
 		AgentQuestionsEnabled:         task.AgentQuestionsEnabled,
+		ReplyActionsEnabled:           task.ReplyActionsEnabled,
 		AutopilotRunID:                task.AutopilotRunID,
 		AutopilotID:                   task.AutopilotID,
 		AutopilotTitle:                task.AutopilotTitle,
@@ -9892,6 +9893,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	var agentMcpConfig json.RawMessage
 	var effectiveMcpConfig json.RawMessage
 	var claudeMcpOverlayOnly bool
+	var codexMcpAuthHome string
+	if provider == "codex" {
+		codexMcpAuthHome = execenv.CodexMcpAuthHome(d.cfg.WorkspacesRoot, task.AgentID)
+	}
 	var cursorMcpAuthSource string
 	var cursorMcpAuthStore string
 	var cursorUserDataDir string
@@ -10295,6 +10300,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 				CodexConversationHome: codexHomeLease.Home(),
 				OpenclawBin:           openclawBin,
 				McpConfig:             effectiveMcpConfig,
+				CodexMcpAuthHome:      codexMcpAuthHome,
 				CursorMcpAuthSource:   cursorMcpAuthSource,
 				CursorMcpAuthStore:    cursorMcpAuthStore,
 				CursorUserDataDir:     cursorUserDataDir,
@@ -10350,6 +10356,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			OpenclawBin:           openclawBin,
 			CodexConversationHome: codexHomeLease.Home(),
 			McpConfig:             effectiveMcpConfig,
+			CodexMcpAuthHome:      codexMcpAuthHome,
 			CursorMcpAuthSource:   cursorMcpAuthSource,
 			CursorMcpAuthStore:    cursorMcpAuthStore,
 			CursorUserDataDir:     cursorUserDataDir,
@@ -11515,6 +11522,19 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	observeRateLimits, stopRateLimitFlush := d.startRateLimitFlush(ctx, task.ID, task.RuntimeID, taskLog)
 	execOpts.OnRateLimits = observeRateLimits
 	defer stopRateLimitFlush()
+	if provider == "codex" {
+		login := codexMcpLogin{
+			TaskCodexHome: env.CodexHome,
+			AuthHome:      codexMcpAuthHome,
+			Host:          d.cfg.DeviceName,
+			GOOS:          runtime.GOOS,
+			Log:           taskLog,
+		}
+		if !usesCustomProfileCommand {
+			login.Executable = entry.Path
+		}
+		execOpts.McpLoginNotice = login.notice
+	}
 	initialPriorSessionID := task.PriorSessionID
 	ledgerSettled := false
 	defer func() {

@@ -3,6 +3,7 @@
 import { creativePath, useWorkspaceSlug } from "@multica/core/paths";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { FilePen } from "@multica/ui/icons";
+import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { AppLink, useNavigation } from "../navigation";
 import { resolveClickIntent } from "../navigation/click-intent";
@@ -39,5 +40,41 @@ export function CreativeRailLink() {
         <span className="max-w-full truncate px-0.5 text-micro leading-[14px]">{t(($) => $.rail.creative)}</span>
       </AppLink>
     </TooltipHint>
+  );
+}
+
+/** The same entry as a row of the Multica 1.0 single sidebar, which has no rail. */
+export function CreativeSidebarLink() {
+  const { t } = useT("layout");
+  const slug = useWorkspaceSlug();
+  const { pathname } = useNavigation();
+  if (!slug) return null;
+  const href = creativePath(slug);
+  const current = isPathWithin(pathname, href);
+  const label = t(($) => $.rail.creative_full);
+  return (
+    <AppLink
+      href={href}
+      newTabTitle={label}
+      data-mc="nav-item"
+      aria-current={current ? "page" : undefined}
+      onClick={(e) => {
+        if (current && resolveClickIntent(e) === "push" && !e.shiftKey) e.preventDefault();
+      }}
+      className={cn(
+        "flex h-7 items-center gap-2 rounded-nav-item px-2 text-label transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+        current
+          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+          : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+      )}
+    >
+      <span className="flex size-4 shrink-0 items-center justify-center">
+        <FilePen
+          aria-hidden="true"
+          className={cn("size-[15px] shrink-0", current ? "text-foreground" : "text-muted-foreground")}
+        />
+      </span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+    </AppLink>
   );
 }

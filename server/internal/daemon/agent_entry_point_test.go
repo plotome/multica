@@ -107,6 +107,34 @@ func TestFollowEntryPoint_KeepsWorkingReleaseWhenNewTargetIsUnusable(t *testing.
 	}
 }
 
+// Falling back to the release pinned at startup must not report the version of
+// the vanished one: launch policy such as the Codex sandbox is keyed off it.
+func TestFollowEntryPoint_PairsVersionWhenAdoptedReleaseVanishes(t *testing.T) {
+	for name, relink := range map[string]bool{"link restored": true, "link dangling": false} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			entry, stableBin := discoverVersionedCodex(t, root, "0.144.1")
+			d := newSelfHealTestDaemon()
+			d.setAgentVersion("codex", "0.144.1")
+			ctx := context.Background()
+
+			v2 := installVersionedCodex(t, root, "0.144.3", stableBin)
+			if got, _ := d.resolveAgentEntry(ctx, "codex", entry); got.Path != v2 {
+				t.Fatalf("upgrade not adopted: %q", got.Path)
+			}
+			if err := os.Remove(v2); err != nil {
+				t.Fatal(err)
+			}
+			if relink {
+				installVersionedCodex(t, root, "0.144.1", stableBin)
+			}
+			if got, ver := d.resolveAgentEntry(ctx, "codex", entry); got.Path != entry.Path || ver != "0.144.1" {
+				t.Fatalf("got (%q, %q), want (%q, 0.144.1)", got.Path, ver, entry.Path)
+			}
+		})
+	}
+}
+
 // Following the entry point must not turn into following PATH.
 func TestFollowEntryPoint_IgnoresAnotherInstallEarlierOnPath(t *testing.T) {
 	root := t.TempDir()
@@ -120,6 +148,15 @@ func TestFollowEntryPoint_IgnoresAnotherInstallEarlierOnPath(t *testing.T) {
 
 	if got, ver := d.resolveAgentEntry(context.Background(), "codex", entry); got.Path != entry.Path || ver != "0.144.1" {
 		t.Fatalf("PATH change redirected the launch: got (%q, %q), want (%q, 0.144.1)", got.Path, ver, entry.Path)
+	}
+
+	// Nor when the upgrade deletes the old release: the link still decides.
+	if err := os.Remove(entry.Path); err != nil {
+		t.Fatal(err)
+	}
+	v2 := installVersionedCodex(t, root, "0.144.3", stableBin)
+	if got, ver := d.resolveAgentEntry(context.Background(), "codex", entry); got.Path != v2 || ver != "0.144.3" {
+		t.Fatalf("after the old release was deleted: got (%q, %q), want (%q, 0.144.3)", got.Path, ver, v2)
 	}
 }
 

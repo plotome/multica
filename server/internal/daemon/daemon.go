@@ -1330,6 +1330,16 @@ func (d *Daemon) resolveAgentEntryWithHeal(ctx context.Context, provider string,
 	}
 
 	if agentExecutablePresent(entry.Path) {
+		// The release adopted since startup is gone, so the shared version cache
+		// describes that one rather than the pinned path being returned to.
+		if ok && launchOutcome.failure == nil && launchOutcome.rejected == nil {
+			v, _, _ := d.healGroup.Do(provider+"\x00"+entry.Path, func() (any, error) {
+				return d.adoptAgentPath(ctx, provider, entry.Command, entry.Path, "adopted release vanished; returning to pinned path"), nil
+			})
+			if outcome, _ := v.(healOutcome); outcome.adopted.path != "" {
+				return entry, outcome.adopted.version, outcome
+			}
+		}
 		return entry, d.agentVersion(provider), launchOutcome
 	}
 
@@ -1360,8 +1370,8 @@ func (d *Daemon) resolveAgentEntryWithHeal(ctx context.Context, provider string,
 // PATH is not consulted: only the link the running executable was discovered
 // through is followed. ok is false when nothing moved, and also when the new
 // target is missing, fails version detection, or is below the minimum supported
-// version, since the executable in use still works. When that one is gone too,
-// the vanished-path self-heal owns the outcome.
+// version: the caller then keeps the executable in use, or lets the vanished-path
+// self-heal reach a verdict when that one is gone too.
 func (d *Daemon) followEntryPoint(ctx context.Context, provider string, entry AgentEntry) (healedAgent, bool) {
 	if entry.EntryPoint == "" {
 		return healedAgent{}, false
@@ -1376,8 +1386,7 @@ func (d *Daemon) followEntryPoint(ctx context.Context, provider string, entry Ag
 		}
 		return healedAgent{path: entry.Path}
 	}
-	current := inUse()
-	if current.path == target || !agentExecutablePresent(current.path) || !agentExecutablePresent(target) {
+	if inUse().path == target || !agentExecutablePresent(target) {
 		return healedAgent{}, false
 	}
 

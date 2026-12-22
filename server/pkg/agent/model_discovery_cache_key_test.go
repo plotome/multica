@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestDiscoveryCacheKeyScopesByExecutable pins the key shape: an empty path
@@ -79,10 +80,16 @@ func TestCachedDiscoveryDoesNotShareMemoAcrossExecutables(t *testing.T) {
 // release supports.
 func TestDiscoveryCacheKeyChangesWithTheInstalledRelease(t *testing.T) {
 	dir := t.TempDir()
+	// Same size throughout, so only the modification time tells releases apart.
+	installed := time.Unix(1_700_000_000, 0)
 	write := func(name, body string) string {
 		t.Helper()
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		installed = installed.Add(time.Minute)
+		if err := os.Chtimes(path, installed, installed); err != nil {
 			t.Fatal(err)
 		}
 		return path
@@ -93,12 +100,12 @@ func TestDiscoveryCacheKeyChangesWithTheInstalledRelease(t *testing.T) {
 	if again := discoveryCacheKey("claude", Command{Path: overwritten}); again != before {
 		t.Fatalf("key is not stable for an unchanged binary: %q / %q", before, again)
 	}
-	write("claude", "v2 in place")
+	write("claude", "v2")
 	if after := discoveryCacheKey("claude", Command{Path: overwritten}); after == before {
 		t.Fatalf("in-place overwrite kept the key %q", before)
 	}
 
-	v1, v2 := write("claude-1", "one"), write("claude-2", "two, longer")
+	v1, v2 := write("claude-1", "v1"), write("claude-2", "v2")
 	link := filepath.Join(dir, "link")
 	if err := os.Symlink(v1, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)

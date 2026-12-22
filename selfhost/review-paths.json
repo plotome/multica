@@ -1,4 +1,15 @@
 {
+  "agent-cli-upgrade-follow": [
+    "server/internal/daemon/agent_entry_point_test.go",
+    "server/internal/daemon/agents_probe.go",
+    "server/internal/daemon/canonical_path.go",
+    "server/internal/daemon/canonical_path_windows.go",
+    "server/internal/daemon/config.go",
+    "server/internal/daemon/daemon.go",
+    "server/internal/daemon/types.go",
+    "server/pkg/agent/model_discovery_cache_key_test.go",
+    "server/pkg/agent/models.go"
+  ],
   "air-desktop-fork-updates": [
     "apps/desktop/scripts/package.mjs",
     "apps/desktop/scripts/package.test.mjs",

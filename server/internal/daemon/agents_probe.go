@@ -120,11 +120,12 @@ var probeAgentCLIs = func() map[string]AgentEntry {
 	getShellResolved := cachedShellResolvedAgents
 	probe := func(envVar, defaultCmd, modelEnv string) (AgentEntry, bool) {
 		cmd := envOrDefault(envVar, defaultCmd)
-		if path, err := resolveAgentExecutablePath(cmd); err == nil {
+		if path, entryPoint, err := resolveAgentExecutable(cmd); err == nil {
 			return AgentEntry{
-				Path:    path,
-				Command: cmd,
-				Model:   strings.TrimSpace(os.Getenv(modelEnv)),
+				Path:       path,
+				Command:    cmd,
+				EntryPoint: entryPoint,
+				Model:      strings.TrimSpace(os.Getenv(modelEnv)),
 			}, true
 		}
 		// The shell fallback only rescues bare command names. An operator

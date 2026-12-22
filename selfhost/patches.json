@@ -787,6 +787,24 @@
       "kind": "feature",
       "reason": "An application the owner forbids must stay out of reach of computer use even when its native approval was saved earlier.",
       "merge_notes": "Every path that hands an MCP registration to a task must still rewrite computer-use launchers to the host's guarded root, with no off switch and no fallback. Recheck Claude's --mcp-config precedence over inherited servers when that launch path changes."
+    },
+    {
+      "id": "agent-cli-upgrade-follow",
+      "introduced_by": "bf8a987e6177ad3509ae41367f376ab3e56b01f0",
+      "required_files": [
+        "server/internal/daemon/agent_entry_point_test.go"
+      ],
+      "required_tests": [
+        "TestFollowEntryPoint_AdoptsReleaseInstalledBesideTheOldOne",
+        "TestFollowEntryPoint_PairsVersionWhenAdoptedReleaseVanishes",
+        "TestFollowEntryPoint_KeepsWorkingReleaseWhenNewTargetIsUnusable",
+        "TestFollowEntryPoint_IgnoresAnotherInstallEarlierOnPath",
+        "TestDiscoveryCacheKeyChangesWithTheInstalledRelease"
+      ],
+      "issue": "#118",
+      "kind": "bugfix",
+      "reason": "An agent CLI upgraded beside its previous release must be used without restarting the daemon.",
+      "merge_notes": "Retire this if upstream resolves the entry-point symlink per launch on Unix. Keep the version gate before a new target is adopted, and do not follow PATH."
     }
   ]
 }

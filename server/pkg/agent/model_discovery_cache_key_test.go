@@ -1,6 +1,11 @@
 package agent
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
 
 // TestDiscoveryCacheKeyScopesByExecutable pins the key shape: an empty path
 // keeps the bare provider key (what a built-in on PATH resolves to), and two
@@ -67,5 +72,52 @@ func TestCachedDiscoveryDoesNotShareMemoAcrossExecutables(t *testing.T) {
 	}
 	if builtinCalls != 1 {
 		t.Fatalf("built-in discovery should have been served from cache, got %d calls", builtinCalls)
+	}
+}
+
+// A catalog must not outlive the binary it was read from: after an upgrade
+// behind an unchanged path, the old one would reject models only the new
+// release supports.
+func TestDiscoveryCacheKeyChangesWithTheInstalledRelease(t *testing.T) {
+	dir := t.TempDir()
+	// Same size throughout, so only the modification time tells releases apart.
+	installed := time.Unix(1_700_000_000, 0)
+	write := func(name, body string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		installed = installed.Add(time.Minute)
+		if err := os.Chtimes(path, installed, installed); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	overwritten := write("claude", "v1")
+	before := discoveryCacheKey("claude", Command{Path: overwritten})
+	if again := discoveryCacheKey("claude", Command{Path: overwritten}); again != before {
+		t.Fatalf("key is not stable for an unchanged binary: %q / %q", before, again)
+	}
+	write("claude", "v2")
+	if after := discoveryCacheKey("claude", Command{Path: overwritten}); after == before {
+		t.Fatalf("in-place overwrite kept the key %q", before)
+	}
+
+	v1, v2 := write("claude-1", "v1"), write("claude-2", "v2")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(v1, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	before = discoveryCacheKey("claude", Command{Path: link})
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(v2, link); err != nil {
+		t.Fatal(err)
+	}
+	if after := discoveryCacheKey("claude", Command{Path: link}); after == before {
+		t.Fatalf("repointed link kept the key %q", before)
 	}
 }

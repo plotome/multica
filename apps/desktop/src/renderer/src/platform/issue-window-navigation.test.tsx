@@ -26,10 +26,8 @@ import { IssueWindowNavigationProvider } from "./issue-window-navigation";
 
 const openExternal = vi.fn().mockResolvedValue(undefined);
 const setRendererRouteContext = vi.fn();
-const openInMainWindow = vi.fn();
 
 beforeEach(() => {
-  openInMainWindow.mockReset().mockResolvedValue({ ok: false });
   openExternal.mockClear();
   setRendererRouteContext.mockClear();
   Object.defineProperty(window, "desktopAPI", {
@@ -39,7 +37,6 @@ beforeEach(() => {
       openExternal,
       setRendererRouteContext,
       openIssueWindow: vi.fn(),
-      openInMainWindow,
     },
   });
 });
@@ -96,10 +93,14 @@ describe("IssueWindowNavigationProvider content links", () => {
   });
 
   it("gives the creative studio to the main window and stays on the issue", async () => {
+    const openInMainWindow = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false });
+    Object.assign(window.desktopAPI, { openInMainWindow });
     renderWindow();
     const path = "/acme/creative?topic=video&file=%E7%A8%BF%E4%BB%B6.md#intro";
 
-    openInMainWindow.mockResolvedValueOnce({ ok: true });
     await act(async () => navigate(path));
 
     expect(openInMainWindow).toHaveBeenCalledWith(path);

@@ -164,7 +164,8 @@
         "TestConfigureCodexTaskShellEnvironment",
         "TestCodexTaskShellEnvInheritsRealHome",
         "TestCodexIgnoresWarmPoolAndIsolatesTaskCredentials",
-        "TestSelectTaskWarmPoolDisablesCustomProfileCommands"
+        "TestSelectTaskWarmPoolDisablesCustomProfileCommands",
+        "TestCodexRunReportsMissingMcpLogin"
       ],
       "issue": "PR #3 (replaces #1)",
       "kind": "environment",

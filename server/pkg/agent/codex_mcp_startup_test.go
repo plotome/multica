@@ -51,9 +51,10 @@ func TestCodexMcpStartupStatus(t *testing.T) {
 	}
 }
 
-// A parked process would run the next turn without the server's tools even
-// after someone logs in, so it is not kept.
-func TestCodexProcessMissingMcpLoginIsNotParked(t *testing.T) {
+// The notification arrives before the turn starts, so a full run must still
+// post the notice. This fork gives every task its own process: none is parked,
+// whether or not a login is missing.
+func TestCodexRunReportsMissingMcpLogin(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell fixture")
 	}
@@ -61,10 +62,10 @@ func TestCodexProcessMissingMcpLoginIsNotParked(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, status string
-		parked       int
+		notices      int
 	}{
-		{"ready", `"status":"ready"`, 1},
-		{"login missing", `"status":"failed","error":"The canva MCP server is not logged in."`, 0},
+		{"ready", `"status":"ready"`, 0},
+		{"login missing", `"status":"failed","error":"The canva MCP server is not logged in."`, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -82,12 +83,24 @@ read line
 `)
 			pool := NewWarmSessionPool(WarmSessionPoolConfig{IdleTTL: time.Minute, MaxIdle: 1, Logger: slog.New(slog.DiscardHandler)})
 			t.Cleanup(func() { pool.Close() })
-			result, _ := executeFakeCodexCollectingMessagesWithConfig(t, fake, Config{
+			result, messages := executeFakeCodexCollectingMessagesWithConfig(t, fake, Config{
 				Logger: slog.New(slog.DiscardHandler), WarmPool: pool,
 				Env: map[string]string{"CODEX_HOME": t.TempDir()},
-			}, ExecOptions{Timeout: 10 * time.Second}, 15*time.Second)
-			if result.Status != "completed" || pool.Len() != tc.parked {
-				t.Fatalf("result = %+v, parked processes = %d, want %d", result, pool.Len(), tc.parked)
+			}, ExecOptions{
+				Timeout:        10 * time.Second,
+				McpLoginNotice: func(server string) string { return "log in to " + server },
+			}, 15*time.Second)
+			if result.Status != "completed" || pool.Len() != 0 {
+				t.Fatalf("result = %+v, parked processes = %d, want 0", result, pool.Len())
+			}
+			notices := 0
+			for _, m := range messages {
+				if m.Type == MessageNotice && m.Content == "log in to canva" {
+					notices++
+				}
+			}
+			if notices != tc.notices {
+				t.Fatalf("notices = %d, want %d", notices, tc.notices)
 			}
 		})
 	}

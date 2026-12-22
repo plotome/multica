@@ -117,6 +117,8 @@ vi.mock("@multica/core/hooks", () => ({
 }));
 
 vi.mock("@multica/core/paths", () => ({
+  useWorkspaceSlug: () => "acme",
+  creativePath: (slug: string) => `/${slug}/creative`,
   issueRouteRef: (issue: { identifier?: string; id: string }) => issue.identifier ?? issue.id,
   useCurrentWorkspace: () => ({
     id: "ws-1",
@@ -700,7 +702,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     const topNavLinks = Array.from(
       container.querySelectorAll('[data-slot="v1-top-global-nav"] a'),
     ).map((el) => el.textContent?.trim());
-    expect(topNavLinks).toEqual(["Inbox", "Docs", "Automation"]);
+    expect(topNavLinks).toEqual(["Inbox", "Docs", "Automation", "Creative studio"]);
 
     // Sections inside scroll nav: Agents, Projects, Issues — NO Workbench section anywhere
     const scrollSections = Array.from(container.querySelectorAll("nav section")).map((el) =>
@@ -734,7 +736,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
         Array.from(container.querySelectorAll('[data-slot="v1-top-global-nav"] a')).map((el) =>
           el.textContent?.trim(),
         ),
-      ).toEqual(["Inbox"]),
+      ).toEqual(["Inbox", "Creative studio"]),
     );
 
     // Hide Issues section via switch
@@ -778,7 +780,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
         Array.from(container.querySelectorAll('[data-slot="v1-top-global-nav"] a')).map((el) =>
           el.textContent?.trim(),
         ),
-      ).toEqual(["Inbox", "Docs", "Automation"]),
+      ).toEqual(["Inbox", "Docs", "Automation", "Creative studio"]),
     );
     expect(
       Array.from(container.querySelectorAll("nav section")).map((el) =>
@@ -801,6 +803,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     expect(rail.querySelector('a[aria-label="Inbox"]')).not.toBeNull();
     expect(rail.querySelector('a[aria-label="Docs"]')).toBeNull();
     expect(rail.querySelector('a[aria-label="Automation"]')).not.toBeNull();
+    expect(rail.querySelector('a[aria-label="Creative studio"]')).not.toBeNull();
     expect(rail.querySelector('[data-slot="v1-rail-section-agents"]')).toBeNull();
     const railSectionSlots = Array.from(
       rail.querySelectorAll('[data-slot^="v1-rail-section-"]'),
@@ -1006,6 +1009,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
     expect(screen.queryByText("JSquad")).toBeNull();
     expect(screen.queryByText("Automation")).toBeNull();
     expect(screen.queryByText("Docs")).toBeNull();
+    expect(screen.queryByText("Creative studio")).toBeNull();
     expect(screen.queryByText("Needs Review")).toBeNull();
     expect(screen.queryByText("All views")).toBeNull();
     expect(screen.getByText("All issues")).toBeInTheDocument();

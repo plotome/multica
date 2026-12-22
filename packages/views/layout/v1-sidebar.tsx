@@ -2393,6 +2393,7 @@ function V1CollapsedRailContent({
             </AppLink>
           </TooltipHint>
         ) : null}
+        {wsId && !guest ? <CreativeSidebarLink collapsedClassName={railItemClass} /> : null}
 
         {orderedRailSections.map(renderRailSection)}
       </nav>

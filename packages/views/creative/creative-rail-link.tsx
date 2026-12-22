@@ -43,8 +43,15 @@ export function CreativeRailLink() {
   );
 }
 
-/** The same entry as a row of the Multica 1.0 single sidebar, which has no rail. */
-export function CreativeSidebarLink() {
+/**
+ * The same entry in the Multica 1.0 single sidebar, which has no rail: a row,
+ * or an icon in its collapsed state, drawn with the caller's icon styling.
+ */
+export function CreativeSidebarLink({
+  collapsedClassName,
+}: {
+  collapsedClassName?: (current: boolean) => string;
+}) {
   const { t } = useT("layout");
   const slug = useWorkspaceSlug();
   const { pathname } = useNavigation();
@@ -52,29 +59,46 @@ export function CreativeSidebarLink() {
   const href = creativePath(slug);
   const current = isPathWithin(pathname, href);
   const label = t(($) => $.rail.creative_full);
-  return (
+  const link = (
     <AppLink
       href={href}
       newTabTitle={label}
       data-mc="nav-item"
+      aria-label={collapsedClassName ? label : undefined}
       aria-current={current ? "page" : undefined}
       onClick={(e) => {
         if (current && resolveClickIntent(e) === "push" && !e.shiftKey) e.preventDefault();
       }}
-      className={cn(
-        "flex h-7 items-center gap-2 rounded-nav-item px-2 text-label transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-        current
-          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-          : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
-      )}
+      className={
+        collapsedClassName?.(current) ??
+        cn(
+          "flex h-7 items-center gap-2 rounded-nav-item px-2 text-label transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+          current
+            ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+            : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+        )
+      }
     >
-      <span className="flex size-4 shrink-0 items-center justify-center">
-        <FilePen
-          aria-hidden="true"
-          className={cn("size-[15px] shrink-0", current ? "text-foreground" : "text-muted-foreground")}
-        />
-      </span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {collapsedClassName ? (
+        <FilePen aria-hidden="true" className="size-[16px]" />
+      ) : (
+        <>
+          <span className="flex size-4 shrink-0 items-center justify-center">
+            <FilePen
+              aria-hidden="true"
+              className={cn("size-[15px] shrink-0", current ? "text-foreground" : "text-muted-foreground")}
+            />
+          </span>
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+        </>
+      )}
     </AppLink>
+  );
+  return collapsedClassName ? (
+    <TooltipHint label={label} side="right">
+      {link}
+    </TooltipHint>
+  ) : (
+    link
   );
 }

@@ -25,7 +25,7 @@ permissions:
 # Deleting and recreating a tag can enqueue multiple runs for the same ref.
 # Serialize them so publishers never race while replacing same-name assets.
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && 'refs/tags/v0.14.5' || github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && 'refs/tags/v0.17.3' || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -77,9 +77,9 @@ jobs:
           sha="$GITHUB_SHA"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             if [[ "$GITHUB_REPOSITORY" != plotome/multica || "$GITHUB_REPOSITORY_ID" != 1337459851 ||
-                  "$GITHUB_REF" != refs/heads/main || "$RECOVERY_TAG" != v0.14.5 ||
-                  "$RECOVERY_SHA" != 93dc57d4eb51e0f1451bebf54d6ebd55bc942926 ]]; then
-              echo "::error::Recovery requires plotome/multica main and the pinned v0.14.5 tag and commit."
+                  "$GITHUB_REF" != refs/heads/main || "$RECOVERY_TAG" != v0.17.3 ||
+                  "$RECOVERY_SHA" != 58705f15d955bc551406b5909acf536cea686b18 ]]; then
+              echo "::error::Recovery requires plotome/multica main and the pinned v0.17.3 tag and commit."
               exit 1
             fi
             tag="$RECOVERY_TAG"
@@ -214,7 +214,7 @@ jobs:
           ref: ${{ needs.verify.outputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5.6.0
         with:
           go-version: "1.26.x"
           cache-dependency-path: server/go.sum
@@ -237,7 +237,7 @@ jobs:
           if [[ "${{ needs.verify.outputs.is_stable }}" == "true" ]]; then
             sed -i 's/^  make_latest: false$/  make_latest: true/' "$RUNNER_TEMP/goreleaser-fork.yml"
           fi
-      - uses: goreleaser/goreleaser-action@v6
+      - uses: goreleaser/goreleaser-action@v6.4.0
         with:
           version: "~> v2"
           args: release --clean --config ${{ runner.temp }}/goreleaser-fork.yml

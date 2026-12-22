@@ -96,6 +96,24 @@ class IntegrityTest(unittest.TestCase):
         self.commit("restore retired path", ("retired.go",))
         self.assertTrue(any("retired file restored" in e for e in self.errors()))
 
+    def test_locked_workflow_cannot_use_an_unlocked_action(self):
+        paths = (".github/workflows/release.yml", ".github/workflows/free.yml",
+                 ".github/workflows/actions.lock")
+        (self.repo / ".github/workflows").mkdir(parents=True)
+        release, free, lock = (self.repo / path for path in paths)
+        free.write_text("      - uses: actions/checkout@v1\n")
+        lock.write_text("version: 'v0.0.3'\nworkflows:\n    '.github/workflows/release.yml':\n"
+                        "        - 'actions/cache@v6.1.0'\n        - 'actions/setup-go@v5.6.0'\n"
+                        "dependencies:\n    'actions/setup-go@v5':\n        ref: 'v5'\n")
+        release.write_text("      - uses: actions/cache/save@v6.1.0\n        uses: actions/setup-go@v5.6.0\n"
+                           "      - uses: ./.github/actions/local\n")
+        self.commit("locked", paths)
+        self.assertEqual(self.errors(), [])
+        release.write_text("      - uses: actions/setup-go@v5\n")
+        self.commit("drift", paths[:1])
+        self.assertEqual(self.errors(), [
+            ".github/workflows/release.yml: actions/setup-go@v5 is not in actions.lock"])
+
     def test_unknown_current_commit_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "commit unavailable"):
             self.errors(current="0" * 40)

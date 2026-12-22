@@ -536,7 +536,11 @@ func writeAvailableCommands(b *strings.Builder, ctx TaskContextForEnv) {
 	if ctx.DocsEnabled {
 		b.WriteString("- `multica doc list|search|get|edit|update|move|history|restore|comment|folder` — read/maintain existing workspace docs (`doc edit` for partial edits, `doc update --base-revision` for full rewrites, `doc comment` for discussion threads; full flags: `--help`). Creating a doc or folder (`doc create`, `doc folder create`): follow the Workspace Docs rule under `## Output`.\n")
 	}
-	b.WriteString("- `multica issue comment add <issue-id> [--content \"...\" | --content-file <path> | --content-stdin] [--parent <comment-id>] [--attachment <path>]` — Agent-authored bodies MUST use `--content-file` with a file inside your working directory; full flags: `multica issue comment add --help`.\n")
+	if replyActionsInBrief(ctx) {
+		b.WriteString(commentAddCommandLineWithActions)
+	} else {
+		b.WriteString("- `multica issue comment add <issue-id> [--content \"...\" | --content-file <path> | --content-stdin] [--parent <comment-id>] [--attachment <path>]` — Agent-authored bodies MUST use `--content-file` with a file inside your working directory; full flags: `multica issue comment add --help`.\n")
+	}
 	if askQuestionsInBrief(ctx) {
 		b.WriteString(askQuestionCommandLine)
 	}
@@ -1525,6 +1529,9 @@ func buildMetaSkillSegments(provider string, ctx TaskContextForEnv) (string, []b
 		writeWorkflowIssue(&b, ctx)
 		if askQuestionsInBrief(ctx) {
 			writeAskingForDecision(&b)
+		}
+		if replyActionsInBrief(ctx) {
+			writeReplyActionsGuidance(&b)
 		}
 	}
 

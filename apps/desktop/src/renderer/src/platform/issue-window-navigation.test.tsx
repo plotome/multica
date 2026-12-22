@@ -20,17 +20,14 @@ const APP_URL = "https://app.example";
 
 vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ slug: "acme", id: "ws-1" }),
-  workspaceSlugForPath: (path: string) => path.split("/")[1] || null,
 }));
 
 import { IssueWindowNavigationProvider } from "./issue-window-navigation";
 
 const openExternal = vi.fn().mockResolvedValue(undefined);
 const setRendererRouteContext = vi.fn();
-const focusWorkspaceWindow = vi.fn(() => true);
 
 beforeEach(() => {
-  focusWorkspaceWindow.mockClear();
   openExternal.mockClear();
   setRendererRouteContext.mockClear();
   Object.defineProperty(window, "desktopAPI", {
@@ -40,7 +37,6 @@ beforeEach(() => {
       openExternal,
       setRendererRouteContext,
       openIssueWindow: vi.fn(),
-      focusWorkspaceWindow,
     },
   });
 });
@@ -96,19 +92,23 @@ describe("IssueWindowNavigationProvider content links", () => {
     expect(openExternal).toHaveBeenCalledWith(`${APP_URL}/acme/chat`);
   });
 
-  it("gives the creative studio to the main window and stays on the issue", () => {
+  it("gives the creative studio to the main window and stays on the issue", async () => {
+    const openInMainWindow = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false });
+    Object.assign(window.desktopAPI, { openInMainWindow });
     renderWindow();
-    const path = "/acme/creative?topic=video&file=a.md";
+    const path = "/acme/creative?topic=video&file=%E7%A8%BF%E4%BB%B6.md#intro";
 
-    navigate(path);
+    await act(async () => navigate(path));
 
-    expect(focusWorkspaceWindow).toHaveBeenCalledWith("acme", path, { navigate: true });
+    expect(openInMainWindow).toHaveBeenCalledWith(path);
     expect(openExternal).not.toHaveBeenCalled();
     expect(screen.getByTestId("path")).toHaveTextContent("/acme/issues/MUL-1");
 
     // A main process that cannot take it: never a silent no-op.
-    focusWorkspaceWindow.mockReturnValueOnce(false);
-    navigate(path);
+    await act(async () => navigate(path));
     expect(openExternal).toHaveBeenCalledWith(`${APP_URL}${path}`);
   });
 

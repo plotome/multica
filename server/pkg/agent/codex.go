@@ -1383,6 +1383,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		acceptNotification:       turnNotificationGate.accept,
 		guardianRateLimitCircuit: &codexGuardianRateLimitCircuit{},
 		rateLimits:               newRateLimitTracker(opts.OnRateLimits),
+		mcpLoginNotice:           opts.McpLoginNotice,
 		onGuardianRateLimit: func() {
 			guardianRateLimitTripped.Store(true)
 			b.cfg.Logger.Warn("codex Guardian approval rate-limit circuit opened",
@@ -2837,6 +2838,11 @@ type codexClient struct {
 	// rateLimits merges account/rateLimits/updated notifications; nil when
 	// the caller does not collect rate limits.
 	rateLimits *rateLimitTracker
+	// mcpLoginNotice renders the notice for an MCP server that needs a login.
+	mcpLoginNotice func(server string) string
+	// mcpLoginMissing records that this process started without such a server,
+	// so it is not kept warm for the next turn.
+	mcpLoginMissing atomic.Bool
 	// onFinalAnswer fires only for an agent message the app-server itself
 	// labelled `phase: "final_answer"` — the turn's deliverable, as opposed to
 	// the intermediate agent messages that narrate work between tool calls.
@@ -3497,6 +3503,10 @@ func (c *codexClient) handleNotification(raw map[string]json.RawMessage) {
 	if method == "serverRequest/resolved" {
 		c.resolveElicitation(params)
 		return
+	}
+	// MCP servers start with the thread, before the current-turn gate opens.
+	if method == "mcpServer/startupStatus/updated" {
+		c.handleMcpStartupStatus(params)
 	}
 	if c.acceptNotification != nil && !c.acceptNotification(method, params) {
 		if c.onDiscardedNotification != nil {

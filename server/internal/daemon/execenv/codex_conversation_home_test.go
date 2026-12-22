@@ -106,6 +106,7 @@ func TestCodexConversationHomePreparationHelperTwoTurns(t *testing.T) {
 	p := conversationHomeParams()
 	workspace := t.TempDir()
 	workdir := t.TempDir()
+	authHome := CodexMcpAuthHome(workspace, p.Task.AgentID)
 	var firstHome, firstSkill string
 	var firstSkillInfo os.FileInfo
 	for round := 0; round < 2; round++ {
@@ -116,7 +117,7 @@ func TestCodexConversationHomePreparationHelperTwoTurns(t *testing.T) {
 		func() {
 			defer lease.Release()
 			params := PrepareParams{WorkspacesRoot: workspace, WorkspaceID: p.WorkspaceID, TaskID: p.TaskID,
-				Provider: "codex", Profile: p.Profile, LocalWorkDir: workdir, CodexConversationHome: lease.Home(), Task: p.Task}
+				Provider: "codex", Profile: p.Profile, LocalWorkDir: workdir, CodexConversationHome: lease.Home(), CodexMcpAuthHome: authHome, Task: p.Task}
 			params.Task.AgentSkills = []SkillContextForEnv{{Name: "test-skill", Content: "# Stable skill\n"}}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -130,6 +131,15 @@ func TestCodexConversationHomePreparationHelperTwoTurns(t *testing.T) {
 			config, err := os.ReadFile(filepath.Join(env.CodexHome, "config.toml"))
 			if err != nil {
 				t.Fatal(err)
+			}
+			// The conversation keeps its home, but the login belongs to the agent.
+			if !codexMcpCredentialsLinked(env.CodexHome, authHome) {
+				t.Fatal("conversation home does not share the agent's MCP login")
+			}
+			if round == 0 {
+				codexSetCredential(t, authHome, "canva", "agent-login")
+			} else if !strings.Contains(readCredentials(t, env.CodexHome), "agent-login") {
+				t.Fatal("second turn lost the agent's MCP login")
 			}
 			if round == 0 {
 				firstHome = env.CodexHome

@@ -96,12 +96,16 @@
         {
           "file": "packages/views/common/task-transcript/chat-approval-panel.test.tsx",
           "name": "announces failures loading the session"
+        },
+        {
+          "file": "packages/views/chat/components/chat-conversation-body.test.tsx",
+          "name": "shows native approvals on every surface that owns its messages, and leaves floating Chat to its own list"
         }
       ],
       "issue": "MYA-1161, MYA-1964, MYA-2806, MYA-3077, MYA-3078 (#21, #23, #57)",
       "kind": "feature",
       "reason": "A device owner must be able to answer native application approval requests for the originating turn.",
-      "merge_notes": "Keep deferred delivery, owner authorization, cancellation and single-use consumption. Direct chats bind grants to the chat session; the chat page and floating chat list the session's pending approvals across runs. A direct owner response commits its receipt and continuation in one transaction."
+      "merge_notes": "Keep deferred delivery, owner authorization, cancellation and single-use consumption. Direct chats bind grants to the chat session; the chat page and floating chat list the session's pending approvals across runs. A direct owner response commits its receipt and continuation in one transaction. ChatConversationBody renders the panel for full-page Chat and the project main chat; ChatWindowMessages renders it for floating Chat, which owns its own message pages."
     },
     {
       "id": "persistent-conversation-worktrees",
@@ -140,7 +144,7 @@
       "issue": "MYA-789, MYA-830, MYA-1537 (#4, #8, #40, #61, #62)",
       "kind": "feature",
       "reason": "Conversation work must survive separate daemon tasks, interrupted preparation and growing local ref counts.",
-      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4."
+      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4. Upstream's stable worktree path (#13434) still removes the checkout after each task, so it does not replace this patch; its reuse path runs only when persistent worktrees are off."
     },
     {
       "id": "per-task-codex-processes",
@@ -159,12 +163,13 @@
         "TestCodexTurnNotificationGateDropsResumeReplayAndOtherTurns",
         "TestConfigureCodexTaskShellEnvironment",
         "TestCodexTaskShellEnvInheritsRealHome",
-        "TestCodexIgnoresWarmPoolAndIsolatesTaskCredentials"
+        "TestCodexIgnoresWarmPoolAndIsolatesTaskCredentials",
+        "TestSelectTaskWarmPoolDisablesCustomProfileCommands"
       ],
       "issue": "PR #3 (replaces #1)",
       "kind": "environment",
       "reason": "A shared warm Codex process carries task environment and credentials across runs.",
-      "merge_notes": "Preserve per-task process isolation while allowing conversation resume."
+      "merge_notes": "Preserve per-task process isolation while allowing conversation resume. SupportsWarmPool must stay false for codex, so upstream warm-pool and parked session-proxy work never applies to it."
     },
     {
       "id": "conversation-codex-homes",
@@ -769,7 +774,7 @@
       "issue": "MYA-3490",
       "kind": "bugfix",
       "reason": "An agent editing an older top-level comment made the issue page show that comment under whichever comment triggered the editing run.",
-      "merge_notes": "Comments created before a run are edits by that run, not its output: exclude them from reply selection and top-level projection in buildCommentRunView. Server re-stamping of source_task_id on edit is intentional and stays. Replace with upstream once it passes the same test."
+      "merge_notes": "Comments created before a run are edits by that run, not its output: exclude them from reply selection and top-level projection in buildCommentRunView. Server re-stamping of source_task_id on edit is intentional and stays. Replace with upstream once it passes the same test. issue-timeline-index.test.ts gives its commented run a created_at before the comment; keep that when upstream rewrites the fixture."
     },
     {
       "id": "guarded-desktop-automation",
@@ -783,12 +788,13 @@
         "TestDesktopAutomationGuardClaudeInheritance",
         "TestDesktopAutomationGuardManagedConfig",
         "TestDesktopAutomationGuardCodexTaskHome",
-        "TestClaudeMcpOverlayKeepsNativeInheritance"
+        "TestClaudeMcpOverlayKeepsNativeInheritance",
+        "TestDesktopAutomationGuardSessionMCPConfig"
       ],
       "issue": "MYA-3578, MYA-3580",
       "kind": "feature",
       "reason": "An application the owner forbids must stay out of reach of computer use even when its native approval was saved earlier.",
-      "merge_notes": "Every path that hands an MCP registration to a task must still rewrite computer-use launchers to the host's guarded root, with no off switch and no fallback. Recheck Claude's --mcp-config precedence over inherited servers when that launch path changes."
+      "merge_notes": "Every path that hands an MCP registration to a task must still rewrite computer-use launchers to the host's guarded root, with no off switch and no fallback. Recheck Claude's --mcp-config precedence over inherited servers when that launch path changes. Claude and Codex rebuild their MCP config when the process launches (PrepareSessionMCP), so guardSessionMCPConfig must wrap that builder too."
     },
     {
       "id": "agent-cli-upgrade-follow",

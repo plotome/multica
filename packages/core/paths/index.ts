@@ -45,6 +45,7 @@ export {
   useWorkspaceSlug,
   useRequiredWorkspaceSlug,
   useCurrentWorkspace,
+  useWorkspaceFeatureEnabled,
   useWorkspacePaths,
 } from "./hooks";
 

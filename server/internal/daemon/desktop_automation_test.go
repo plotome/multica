@@ -155,3 +155,51 @@ func TestDesktopAutomationGuardCodexTaskHome(t *testing.T) {
 		t.Fatal("inline registration launched unguarded")
 	}
 }
+
+// Claude and Codex launch with the config rebuilt for their proxy slot, not the
+// one guarded during preparation, so every rebuild must be guarded as well.
+func TestDesktopAutomationGuardSessionMCPConfig(t *testing.T) {
+	home := t.TempDir()
+	redirectTestHome(t, home)
+	guarded := filepath.Join(home, ".multica", "computer-use-guard", "current", "bin", "lcu")
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"mcpServers":{"inherited":{"command":"`+fixtureLCU+`"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	build := func(proxyAddr, slotToken string) (json.RawMessage, map[string]sessionMCPRoute, error) {
+		config := `{"mcpServers":{"lcu":{"command":"` + fixtureLCU + `"},"proxy":{"command":"` + proxyAddr + `","args":["` + slotToken + `"]}}}`
+		return json.RawMessage(config), map[string]sessionMCPRoute{"route": {serverName: "proxy"}}, nil
+	}
+	for _, tc := range []struct {
+		provider  string
+		inherits  bool
+		inherited string
+	}{
+		{provider: "claude"},
+		{provider: "claude", inherits: true, inherited: guarded},
+		{provider: "codex"},
+	} {
+		// Each slot gets its own config: a retry must be guarded like the first launch.
+		for _, slot := range []string{"first", "retry"} {
+			config, routes, err := guardSessionMCPConfig(build, tc.provider, "", nil, tc.inherits)("addr", slot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := mcpArgs(t, config)
+			if got["lcu"] != guarded || got["inherited"] != tc.inherited || got["proxy"] != "addr "+slot {
+				t.Errorf("%s inherits=%v slot %s = %v", tc.provider, tc.inherits, slot, got)
+			}
+			if routes["route"].serverName != "proxy" {
+				t.Errorf("%s dropped the slot routes: %v", tc.provider, routes)
+			}
+		}
+	}
+	if guardSessionMCPConfig(nil, "claude", "", nil, false) != nil {
+		t.Error("a task without session MCP gained a builder")
+	}
+	wrapped := func(string, string) (json.RawMessage, map[string]sessionMCPRoute, error) {
+		return json.RawMessage(`{"mcpServers":{"x":{"command":"sh","args":["-c","exec /x/bin/lcu --chrome"]}}}`), nil, nil
+	}
+	if _, _, err := guardSessionMCPConfig(wrapped, "codex", "", nil, false)("addr", "slot"); err == nil {
+		t.Error("wrapped launcher accepted at launch")
+	}
+}

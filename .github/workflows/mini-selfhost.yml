@@ -124,7 +124,9 @@ jobs:
 
   package:
     needs: [checks, images]
-    runs-on: macos-15
+    # The CLI is pure Go, so Linux cross-compiles it. Hosted macOS runners are
+    # often never assigned, which left main without an attested CLI.
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
@@ -150,19 +152,24 @@ jobs:
           INTEGRITY_RUN: ${{ needs.checks.outputs.integrity_run }}
         run: |
           set -euo pipefail
-          [[ "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" == darwin/arm64 ]]
           [[ "$BACKEND" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$FRONTEND" =~ ^sha256:[0-9a-f]{64}$ ]]
           mkdir mini
           date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           (
             cd server
-            go build -trimpath -ldflags "-X main.version=$VERSION -X main.commit=$GITHUB_SHA -X main.buildCommit=$GITHUB_SHA -X main.date=$date" \
+            CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X main.version=$VERSION -X main.commit=$GITHUB_SHA -X main.buildCommit=$GITHUB_SHA -X main.date=$date" \
               -o ../mini/multica ./cmd/multica
           )
-          mini/multica version --output json | jq -e --arg commit "$GITHUB_SHA" --arg version "$VERSION" \
-            '.commit == $commit and .version == $version' >/dev/null
-          cli_sha=$(shasum -a 256 mini/multica | cut -d ' ' -f1)
+          # This runner cannot execute the binary; the installing Mac checks the
+          # version it reports. Check here what the file itself shows.
+          go version -m mini/multica > "$RUNNER_TEMP/buildinfo"
+          for setting in GOOS=darwin GOARCH=arm64 CGO_ENABLED=0; do
+            grep -qE "^[[:space:]]build[[:space:]]$setting$" "$RUNNER_TEMP/buildinfo"
+          done
+          grep -qaF -- "$GITHUB_SHA" mini/multica
+          grep -qaF -- "$VERSION" mini/multica
+          cli_sha=$(sha256sum mini/multica | cut -d ' ' -f1)
           jq -n --arg commit "$GITHUB_SHA" --arg version "$VERSION" --arg cli_sha "$cli_sha" \
             --argjson run_id "$GITHUB_RUN_ID" --argjson ci_run "$CI_RUN" --argjson integrity_run "$INTEGRITY_RUN" \
             --arg backend "$BACKEND" --arg frontend "$FRONTEND" \

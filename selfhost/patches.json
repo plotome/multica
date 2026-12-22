@@ -469,7 +469,7 @@
       "issue": "MYA-2451 (#70)",
       "kind": "environment",
       "reason": "Mini needs prebuilt selfhost artifacts tied to a verified integration commit.",
-      "merge_notes": "Require successful main checks for the exact build revision.",
+      "merge_notes": "Require successful main checks for the exact build revision. Keep the CLI job on Linux: the fork cannot rely on hosted macOS runners being assigned.",
       "introduced_by": "2a48bf516a70d3fa74497254b36f7bd65c743049",
       "required_files": [
         ".github/workflows/mini-selfhost.yml",

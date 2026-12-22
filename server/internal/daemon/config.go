@@ -983,19 +983,27 @@ func shellArgsFromEnv(name string) ([]string, error) {
 // previously generated hook wrappers can execute the same command name and
 // recurse forever if the daemon records or launches the wrapper.
 func resolveAgentExecutablePath(cmd string) (string, error) {
+	path, _, err := resolveAgentExecutable(cmd)
+	return path, err
+}
+
+// resolveAgentExecutable is resolveAgentExecutablePath plus the entry point the
+// path was canonicalized from (see AgentEntry.EntryPoint).
+func resolveAgentExecutable(cmd string) (path, entryPoint string, err error) {
 	resolved, err := exec.LookPath(cmd)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if strings.ContainsAny(cmd, "/\\") {
-		return canonicalConfiguredExecutablePath(resolved), nil
+		return canonicalConfiguredExecutablePath(resolved), "", nil
 	}
 	if isInMulticaHooksDir(resolved) {
 		if unshadowed, err := lookPathExcludingMulticaHooks(cmd); err == nil {
-			return unshadowed, nil
+			resolved = unshadowed
 		}
 	}
-	return discoveredExecutablePath(resolved), nil
+	path = discoveredExecutablePath(resolved)
+	return path, retargetableEntryPoint(resolved, path), nil
 }
 
 // agentExecutablePresent reports whether path currently resolves to a runnable
@@ -1049,7 +1057,7 @@ func lookPathExcludingMulticaHooks(cmd string) (string, error) {
 		}
 		candidate := filepath.Join(dir, cmd)
 		if isExecutableFile(candidate) {
-			return discoveredExecutablePath(candidate), nil
+			return candidate, nil
 		}
 	}
 	return "", exec.ErrNotFound

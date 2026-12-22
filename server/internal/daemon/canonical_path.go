@@ -31,11 +31,31 @@ func discoveredExecutablePath(path string) string {
 	if err != nil {
 		return real
 	}
+	return withCanonicalParent(abs)
+}
+
+// withCanonicalParent resolves the directory of abs but keeps its basename.
+func withCanonicalParent(abs string) string {
 	realDir, err := filepath.EvalSymlinks(filepath.Dir(abs))
 	if err != nil {
 		return abs
 	}
 	return filepath.Join(realDir, filepath.Base(abs))
+}
+
+// retargetableEntryPoint returns the symlink an installer can repoint to move
+// the command invoked at path away from resolved, or "" when resolved already
+// is that entry point. Only the final link is kept: its parent is canonicalized
+// so a per-shell version-manager prefix is never followed later.
+func retargetableEntryPoint(path, resolved string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	if entryPoint := withCanonicalParent(abs); entryPoint != resolved {
+		return entryPoint
+	}
+	return ""
 }
 
 func isNameDispatchingAgentShim(path string) bool {

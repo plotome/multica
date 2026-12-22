@@ -677,11 +677,20 @@ func storeModelCacheEntry(key string, catalog Catalog) {
 // The key spans the launch prefix too, not just the path: two profiles can
 // wrap one binary with different fixed_args — `ccms start q36` and `ccms
 // start opus` — and enumerate genuinely different catalogs out of it.
+//
+// It also carries the size and modification time of the file behind the path.
+// A path can outlive the binary it names (a repointed symlink, a package manager
+// overwriting in place), and the previous release's catalog would otherwise
+// reject models and effort levels the installed one supports.
 func discoveryCacheKey(providerType string, runtimeCmd Command) string {
 	if runtimeCmd.Path == "" && len(runtimeCmd.Prefix) == 0 {
 		return providerType
 	}
-	return providerType + ":" + runtimeCmd.cacheKey()
+	key := providerType + ":" + runtimeCmd.cacheKey()
+	if info, err := os.Stat(runtimeCmd.Path); err == nil {
+		key += fmt.Sprintf("\x00%d@%d", info.Size(), info.ModTime().UnixNano())
+	}
+	return key
 }
 
 // ── Static catalogs ──

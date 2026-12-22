@@ -1237,9 +1237,10 @@ type healedAgent struct {
 }
 
 // resolveAgentEntry returns a usable executable and its matching version.
-// Resolve retargetable Windows junctions per launch. Prefer an existing healed
-// path over a reappearing old path; otherwise keep a live pinned path even when
-// PATH changes, so task launches cannot be redirected incidentally.
+// Resolve retargetable Windows junctions and Unix entry-point symlinks per
+// launch. Prefer an existing healed path over a reappearing old path; otherwise
+// keep a live pinned path even when PATH changes, so task launches cannot be
+// redirected incidentally.
 //
 // If the pinned path vanished, rediscover the command with the normal hooks
 // exclusion and login-shell fallback. Adopt only a version-detectable candidate
@@ -1295,8 +1296,8 @@ func (d *Daemon) resolveAgentEntryWithHeal(ctx context.Context, provider string,
 	// Windows installer entry points are stable junctions whose final target can
 	// change while the old release remains installed. Resolve the final path on
 	// every launch and adopt a changed target only after pairing it with a freshly
-	// detected, supported version. Other platforms return handled=false and keep
-	// the existing pinned-path self-heal semantics below.
+	// detected, supported version. Other platforms return handled=false and use
+	// followEntryPoint plus the pinned-path self-heal below.
 	var launchOutcome healOutcome
 	if launchPath, handled, err := executablePathForLaunch(entry.Path); handled {
 		if err != nil {
@@ -1309,6 +1310,11 @@ func (d *Daemon) resolveAgentEntryWithHeal(ctx context.Context, provider string,
 		} else {
 			launchOutcome = outcome
 		}
+	}
+
+	if adopted, ok := d.followEntryPoint(ctx, provider, entry); ok {
+		entry.Path = adopted.path
+		return entry, adopted.version, healOutcome{adopted: adopted}
 	}
 
 	// A prior self-heal wins over the original pinned path: it carries a
@@ -1344,6 +1350,46 @@ func (d *Daemon) resolveAgentEntryWithHeal(ctx context.Context, provider string,
 	}
 	entry.Path = outcome.adopted.path
 	return entry, outcome.adopted.version, outcome
+}
+
+// followEntryPoint moves a provider to the release its entry-point symlink now
+// names. Installers that keep earlier releases on disk upgrade by repointing the
+// link, so the executable in use never vanishes and the self-heal below would
+// keep launching the old release until the daemon restarts.
+//
+// PATH is not consulted: only the link the running executable was discovered
+// through is followed. ok is false when nothing moved, and also when the new
+// target is missing, fails version detection, or is below the minimum supported
+// version, since the executable in use still works. When that one is gone too,
+// the vanished-path self-heal owns the outcome.
+func (d *Daemon) followEntryPoint(ctx context.Context, provider string, entry AgentEntry) (healedAgent, bool) {
+	if entry.EntryPoint == "" {
+		return healedAgent{}, false
+	}
+	target := discoveredExecutablePath(entry.EntryPoint)
+
+	inUse := func() healedAgent {
+		d.resolvedPathsMu.RLock()
+		defer d.resolvedPathsMu.RUnlock()
+		if healed, ok := d.resolvedPaths[provider]; ok && agentExecutablePresent(healed.path) {
+			return healed
+		}
+		return healedAgent{path: entry.Path}
+	}
+	current := inUse()
+	if current.path == target || !agentExecutablePresent(current.path) || !agentExecutablePresent(target) {
+		return healedAgent{}, false
+	}
+
+	// Keyed by target so callers that saw different releases never share a result.
+	v, _, _ := d.healGroup.Do(provider+"\x00"+target, func() (any, error) {
+		if current := inUse(); current.path == target && current.version != "" {
+			return healOutcome{adopted: current}, nil
+		}
+		return d.adoptAgentPath(ctx, provider, entry.Command, target, "entry point moved to another release"), nil
+	})
+	outcome, _ := v.(healOutcome)
+	return outcome.adopted, outcome.adopted.path != ""
 }
 
 // resolveAgentLaunchTarget handles platforms whose stable discovered entry

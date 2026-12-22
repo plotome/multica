@@ -111,6 +111,12 @@ func discoveredExecutablePath(path string) string {
 	return abs
 }
 
+// retargetableEntryPoint is empty on Windows: discovery keeps the stable entry
+// point as the path itself and executablePathForLaunch follows it.
+func retargetableEntryPoint(string, string) string {
+	return ""
+}
+
 func canonicalConfiguredExecutablePath(path string) string {
 	return discoveredExecutablePath(path)
 }

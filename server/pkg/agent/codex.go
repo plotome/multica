@@ -1212,6 +1212,42 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		})
 	}
 	codexArgs := buildCodexArgs(opts, b.cfg.Logger)
+	// The session MCP proxy hands out credentials per launch, so every attempt
+	// binds its own slot and rewrites the task config before it starts.
+	var mcpBinding *SessionMCPBinding
+	releaseMCPBinding := func() {
+		if mcpBinding == nil {
+			return
+		}
+		if mcpBinding.Unbind != nil {
+			mcpBinding.Unbind()
+		}
+		if mcpBinding.Finish != nil {
+			mcpBinding.Finish(false, "")
+		}
+		mcpBinding = nil
+	}
+	if opts.PrepareSessionMCP != nil {
+		binding, bindErr := opts.PrepareSessionMCP(false)
+		if bindErr != nil {
+			cancel()
+			return nil, bindErr
+		}
+		mcpBinding = binding
+		defer func() {
+			if launchErr != nil {
+				releaseMCPBinding()
+			}
+		}()
+		opts.McpConfig = binding.McpConfig
+		if codexHome != "" {
+			if err := ensureCodexMcpConfig(filepath.Join(codexHome, "config.toml"), opts.McpConfig, b.cfg.Logger); err != nil {
+				cancel()
+				return nil, fmt.Errorf("apply fresh codex mcp_config: %w", err)
+			}
+		}
+		codexArgs = buildCodexArgs(opts, b.cfg.Logger)
+	}
 	// Keep the app-server alive long enough to handle turn/interrupt when the
 	// task context is cancelled. The lifecycle goroutine remains governed by
 	// runCtx and explicitly stops this process context during bounded cleanup.
@@ -1455,6 +1491,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 	drainAndWait := func() {
 		waitOnce.Do(func() {
 			c.cancelElicitations(true)
+			defer releaseMCPBinding()
 			stdin.Close()
 
 			grace := codexGracefulShutdown()
@@ -1463,7 +1500,8 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			startProcessWait := func() {
 				startWait.Do(func() {
 					go func() {
-						cleanupWaitErr = cmd.Wait()
+						// Stops what codex left behind before reaping it.
+						cleanupWaitErr = waitOwnedProcessLeader(cmd)
 						close(waitCh)
 					}()
 				})
@@ -1704,10 +1742,14 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		// Whether that notice asks the agent to tell the USER is the caller's
 		// call, not ours: it depends on whether this surface's conversation is
 		// still readable, which this package cannot see (MUL-5722).
-		turnPrompt := b.skillTurnPrompt(runCtx, c, prompt, opts)
+		selectedPrompt := prompt
+		if opts.ResumeExpected && !resumed && opts.FreshFallbackPrompt != "" {
+			selectedPrompt = opts.FreshFallbackPrompt
+		}
+		turnPrompt := b.skillTurnPrompt(runCtx, c, selectedPrompt, opts)
 		turnParams := map[string]any{
 			"threadId": threadID,
-			"input":    codexTurnInput(turnPrompt, opts.ResumeExpected, resumed, opts.ResumeContinuityNotice),
+			"input":    codexTurnInputWithFallback(turnPrompt, "", opts.ResumeExpected, resumed, opts.ResumeContinuityNotice),
 		}
 		// Per-turn reasoning override. Mirrors the per-thread injection in
 		// startOrResumeThread; keeping both in sync is enforced by the
@@ -2064,6 +2106,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			DurationMs:                   duration.Milliseconds(),
 			Usage:                        usageMap,
 			QuotaRefusedModel:            quotaRefusedModel,
+			ContextCompacted:             c.contextCompacted.Load(),
 			codexStartupRefreshRetrySafe: startupRefreshRetrySafe,
 			ProcessCleanupConfirmed:      cleanupConfirmed,
 		}
@@ -2129,9 +2172,16 @@ func resolveCodexHandshakeTimeouts(opts ExecOptions) (time.Duration, time.Durati
 // itself, so this must add nothing — that is the whole guard against a turn
 // carrying the same paragraph twice.
 func codexTurnInput(prompt string, resumeExpected, resumed bool, notice string) []map[string]any {
+	return codexTurnInputWithFallback(prompt, "", resumeExpected, resumed, notice)
+}
+
+func codexTurnInputWithFallback(prompt, freshFallbackPrompt string, resumeExpected, resumed bool, notice string) []map[string]any {
 	text := prompt
 	if resumeExpected && !resumed {
-		text = notice + prompt
+		if freshFallbackPrompt != "" {
+			text = freshFallbackPrompt
+		}
+		text = notice + text
 	}
 	return []map[string]any{{"type": "text", "text": text}}
 }
@@ -2830,6 +2880,7 @@ type codexClient struct {
 	turnQuotaRefused       bool
 	turnMayHaveModelWork   bool
 	quotaRefusedBeforeWork atomic.Bool
+	contextCompacted       atomic.Bool
 
 	usageMu sync.Mutex
 	usage   TokenUsage // accumulated from turn events
@@ -3818,6 +3869,132 @@ func codexMCPToolResultOutput(item map[string]any) string {
 	return strings.Join(segments, "\n")
 }
 
+// codexWebSearchInput normalizes v2 `webSearch` items and legacy
+// `web_search_begin` events into a compact, redacted tool input map so the
+// Chat thinking stream can show live web search queries and opened URLs.
+func codexWebSearchInput(item map[string]any) map[string]any {
+	input := make(map[string]any, 4)
+	query := strings.TrimSpace(codexString(item, "query"))
+	action, _ := item["action"].(map[string]any)
+	actionType := strings.TrimSpace(codexString(action, "type"))
+	actionURL := strings.TrimSpace(codexString(action, "url"))
+	actionQuery := strings.TrimSpace(codexString(action, "query"))
+	actionPattern := strings.TrimSpace(codexString(action, "pattern"))
+	if actionQuery == "" && action != nil {
+		if rawQueries, ok := action["queries"].([]any); ok {
+			for _, q := range rawQueries {
+				if s, ok := q.(string); ok && strings.TrimSpace(s) != "" {
+					actionQuery = strings.TrimSpace(s)
+					break
+				}
+			}
+		}
+	}
+	if actionURL != "" {
+		input["url"] = actionURL
+	}
+	if query != "" {
+		input["query"] = query
+	} else if actionQuery != "" {
+		input["query"] = actionQuery
+	}
+	if actionType != "" && actionType != "other" {
+		input["action"] = actionType
+	}
+	if actionPattern != "" {
+		input["pattern"] = actionPattern
+	}
+	if len(input) == 0 {
+		return nil
+	}
+	return redact.InputMap(input)
+}
+
+// codexWebSearchResultOutput produces a compact, sanitized summary of a
+// completed Codex webSearch item (query, opened URL, and up to 12 public
+// title+URL source entries) without dumping raw page snippets or private fields.
+func codexWebSearchResultOutput(item map[string]any) string {
+	type webSearchResultItem struct {
+		Title string `json:"title,omitempty"`
+		URL   string `json:"url"`
+	}
+	payload := make(map[string]any, 3)
+	if input := codexWebSearchInput(item); input != nil {
+		if q, ok := input["query"].(string); ok && q != "" {
+			payload["query"] = q
+		}
+		if u, ok := input["url"].(string); ok && u != "" {
+			payload["url"] = u
+		}
+	}
+	if rawResults, ok := item["results"].([]any); ok {
+		results := make([]webSearchResultItem, 0, min(len(rawResults), 12))
+		for _, raw := range rawResults {
+			if len(results) >= 12 {
+				break
+			}
+			rec, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			rawURL := strings.TrimSpace(codexString(rec, "url"))
+			if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
+				continue
+			}
+			title := strings.TrimSpace(codexString(rec, "title"))
+			results = append(results, webSearchResultItem{
+				Title: redact.Text(title),
+				URL:   redact.Text(rawURL),
+			})
+		}
+		if len(results) > 0 {
+			payload["results"] = results
+		}
+	}
+	if len(payload) == 0 {
+		return "completed"
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "completed"
+	}
+	return string(encoded)
+}
+
+// codexReasoningSummary extracts human-readable reasoning summary text when
+// present on a completed Codex reasoning item, returning "" for encrypted
+// reasoning blocks that carry no summary.
+func codexReasoningSummary(item map[string]any) string {
+	var rawList []any
+	if list, ok := item["summary"].([]any); ok {
+		rawList = list
+	} else if list, ok := item["summary_text"].([]any); ok {
+		rawList = list
+	}
+	parts := make([]string, 0, len(rawList))
+	for _, entry := range rawList {
+		switch v := entry.(type) {
+		case string:
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				parts = append(parts, trimmed)
+			}
+		case map[string]any:
+			if trimmed := strings.TrimSpace(codexString(v, "text")); trimmed != "" {
+				parts = append(parts, trimmed)
+			}
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func codexString(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	s, _ := m[key].(string)
+	return s
+}
+
 func codexPatchHeadline(status string, fileCount int) string {
 	switch {
 	case status == "" && fileCount == 0:
@@ -3942,6 +4119,35 @@ func (c *codexClient) handleEvent(msg map[string]any) {
 				Output: codexPatchResultOutput(codexNormalizePatchStatus(status), changes, stdout, stderr),
 			})
 		}
+	case "web_search_begin":
+		callID, _ := msg["call_id"].(string)
+		if callID == "" {
+			callID, _ = msg["callId"].(string)
+		}
+		if c.onMessage != nil {
+			c.onMessage(Message{
+				Type:   MessageToolUse,
+				Tool:   "web_search",
+				CallID: callID,
+				Input:  codexWebSearchInput(msg),
+			})
+		}
+	case "web_search_end":
+		callID, _ := msg["call_id"].(string)
+		if callID == "" {
+			callID, _ = msg["callId"].(string)
+		}
+		if c.onMessage != nil {
+			c.onMessage(Message{
+				Type:   MessageToolResult,
+				Tool:   "web_search",
+				CallID: callID,
+				Output: codexWebSearchResultOutput(msg),
+				Status: "completed",
+			})
+		}
+	case "context_compacted":
+		c.contextCompacted.Store(true)
 	case "task_complete":
 		c.cancelElicitations(true)
 		// Extract usage from legacy task_complete if present.
@@ -3987,6 +4193,7 @@ func (c *codexClient) handleRawNotification(method string, params map[string]any
 		c.updateThreadTokenUsage(params)
 	case "thread/compacted":
 		c.turnMayHaveModelWork = true
+		c.contextCompacted.Store(true)
 
 	case "turn/started":
 		if turnID := extractNestedString(params, "turn", "id"); turnID != "" {
@@ -4291,6 +4498,9 @@ func (c *codexClient) handleItemNotification(method string, params map[string]an
 		// spawn/message/interrupt/completion as subAgentActivity.
 		c.turnUsedSubagents = true
 
+	case itemType == "contextCompaction":
+		c.contextCompacted.Store(true)
+
 	case method == "item/started" && itemType == "commandExecution":
 		c.markCommandOpen(itemID)
 		command, _ := item["command"].(string)
@@ -4356,6 +4566,35 @@ func (c *codexClient) handleItemNotification(method string, params map[string]an
 				CallID: itemID,
 				Output: codexMCPToolResultOutput(item),
 				Status: codexNormalizePatchStatus(status),
+			})
+		}
+
+	case method == "item/started" && itemType == "webSearch":
+		if c.onMessage != nil {
+			c.onMessage(Message{
+				Type:   MessageToolUse,
+				Tool:   "web_search",
+				CallID: itemID,
+				Input:  codexWebSearchInput(item),
+			})
+		}
+
+	case method == "item/completed" && itemType == "webSearch":
+		if c.onMessage != nil {
+			c.onMessage(Message{
+				Type:   MessageToolResult,
+				Tool:   "web_search",
+				CallID: itemID,
+				Output: codexWebSearchResultOutput(item),
+				Status: "completed",
+			})
+		}
+
+	case method == "item/completed" && itemType == "reasoning":
+		if summary := codexReasoningSummary(item); summary != "" && c.onMessage != nil {
+			c.onMessage(Message{
+				Type:    MessageThinking,
+				Content: redact.Text(summary),
 			})
 		}
 
@@ -4437,8 +4676,8 @@ func codexRawTokenUsageFromV2(usage map[string]any) codexRawTokenUsage {
 
 // codexToolItemTypes are the v2 thread item types that are tool calls, as
 // opposed to messages, reasoning, plans and review/compaction markers. Several
-// (webSearch, dynamicToolCall, imageGeneration, ...) never reach the
-// transcript, but they still mark the text before them as narration.
+// (dynamicToolCall, imageGeneration, ...) never reach the transcript,
+// but they still mark the text before them as narration.
 var codexToolItemTypes = map[string]struct{}{
 	"commandExecution":    {},
 	"fileChange":          {},

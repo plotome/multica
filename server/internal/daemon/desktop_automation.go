@@ -82,6 +82,31 @@ func guardTaskDesktopAutomation(provider, cliVersion string, config json.RawMess
 	return managed, nil, err
 }
 
+// sessionMCPConfigBuilder rebuilds a task's MCP config for one session proxy slot.
+type sessionMCPConfigBuilder func(proxyAddr, slotToken string) (json.RawMessage, map[string]sessionMCPRoute, error)
+
+// guardSessionMCPConfig guards every config build produces. Claude and Codex
+// rebuild their config when the process launches and drop the one guarded
+// during preparation, so guarding that one alone would leave them unguarded.
+func guardSessionMCPConfig(build sessionMCPConfigBuilder, provider, cliVersion string, customEnv map[string]string, inheritsAlongsideConfig bool) sessionMCPConfigBuilder {
+	if build == nil {
+		return nil
+	}
+	return func(proxyAddr, slotToken string) (json.RawMessage, map[string]sessionMCPRoute, error) {
+		config, routes, err := build(proxyAddr, slotToken)
+		if err != nil {
+			return nil, nil, err
+		}
+		// A session config is never empty, so any inherited registration that
+		// had to change is already folded into it and there is no overlay.
+		guarded, _, err := guardTaskDesktopAutomation(provider, cliVersion, config, customEnv, inheritsAlongsideConfig)
+		if err != nil {
+			return nil, nil, err
+		}
+		return guarded, routes, nil
+	}
+}
+
 // guardMCPDocument guards every object with a command, whichever envelope the
 // provider stores its servers in.
 func guardMCPDocument(value any, guardRoot string) (bool, error) {

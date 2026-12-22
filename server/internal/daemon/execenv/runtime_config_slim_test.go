@@ -67,14 +67,14 @@ func TestRuntimeBriefSlimLengthAndKeyRulesByKind(t *testing.T) {
 
 	// Length ceilings: non-issue kinds stay substantially smaller than issue
 	// because detailed issue manuals are deferred to --help / multica-platform.
-	if len(rendered["chat"]) >= 9500 {
-		t.Errorf("chat brief grew too large: %d bytes (want < 9500)", len(rendered["chat"]))
+	if len(rendered["chat"]) >= 10000 {
+		t.Errorf("chat brief grew too large: %d bytes (want < 10000)", len(rendered["chat"]))
 	}
-	if len(rendered["doc_comment"]) >= 9500 {
-		t.Errorf("doc discussion brief grew too large: %d bytes (want < 9500)", len(rendered["doc_comment"]))
+	if len(rendered["doc_comment"]) >= 10000 {
+		t.Errorf("doc discussion brief grew too large: %d bytes (want < 10000)", len(rendered["doc_comment"]))
 	}
-	if len(rendered["run_only"]) >= 9500 {
-		t.Errorf("run_only brief grew too large: %d bytes (want < 9500)", len(rendered["run_only"]))
+	if len(rendered["run_only"]) >= 10000 {
+		t.Errorf("run_only brief grew too large: %d bytes (want < 10000)", len(rendered["run_only"]))
 	}
 	if len(rendered["quick-create"]) >= 7000 {
 		t.Errorf("quick-create brief grew too large: %d bytes (want < 7000)", len(rendered["quick-create"]))

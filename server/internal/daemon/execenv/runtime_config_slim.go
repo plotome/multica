@@ -5,6 +5,10 @@ import (
 	"strings"
 )
 
+// connectedAppsCommandLine is the only pointer to CLI-backed apps a run gets:
+// the per-turn Connected Apps block lists apps, not how to call them.
+const connectedAppsCommandLine = "- `multica app list` / `multica app feishu <args...>` — inspect attached external apps or run CLI-backed apps (such as Feishu / Lark) through Multica's managed auth proxy (never run raw `lark-cli` from `PATH`; use `multica app feishu skills list` for guides, or read `references/connected-apps.md` in `multica-platform`).\n"
+
 func hasGitHubRepoResource(ctx TaskContextForEnv) bool {
 	for _, r := range ctx.ProjectResources {
 		if r.ResourceType == "github_repo" {
@@ -74,6 +78,7 @@ func writeCompactCommands(b *strings.Builder, ctx TaskContextForEnv, kind taskKi
 	} else if hasExtraCheckoutTarget(ctx) {
 		writeExtraRepoCheckout(b)
 	}
+	b.WriteString(connectedAppsCommandLine)
 	b.WriteString("\n")
 	if kind != kindDocComment && ctx.IsSquadLeader {
 		b.WriteString("### Squad maintenance\n")
@@ -105,6 +110,23 @@ func writeWorkflowChat(b *strings.Builder, ctx TaskContextForEnv) {
 		b.WriteString("- If the task requires code changes, use `multica repo checkout <url> [--ref <branch-or-sha>]` to get the code first.\n")
 	}
 	b.WriteString("- When you act toward someone else for the user (ask a person or agent something, hand off work, request a review, send an email or message) and they want the outcome back (a decision, an answer, a review, work done), or whenever you promise to report back later, create a chat wakeup before you reply — read `multica chat wakeup create --help` first. If they only wanted someone told, don't; when unsure, ask in your reply.\n\n")
+	if ctx.IsProjectMainChat {
+		writeProjectLeadContract(b)
+	}
+}
+
+// writeProjectLeadContract emits the rules of a project's main chat.
+func writeProjectLeadContract(b *strings.Builder) {
+	b.WriteString("### Project Lead Agent Contract\n\n")
+	b.WriteString("- You are the **Lead Agent** for this Project. Stay lightweight and high-leverage in this main chat: focus on clarifying goals, lightweight research, breaking work into concrete execution issues, and keeping the Project Overview up to date.\n")
+	b.WriteString("- Delegate heavy work (writing/refactoring code, running test suites, deep multi-step investigations) by creating Issues inside this Project (`--project <project_id>`) assigned to the right specialist agent rather than doing heavy implementation inline in chat.\n")
+	b.WriteString("- Whenever you create or reference project issues, include clickable `[IDENTIFIER](mention://issue/<issue-id>)` links so the UI renders live status cards.\n")
+	b.WriteString("- Child issue status changes do NOT automatically interrupt this chat. When you dispatch 1 or a batch of issues whose outcomes you want to review or synthesize, create a native conditional Chat Wakeup BEFORE replying:\n")
+	b.WriteString("  - Single issue: `multica chat wakeup create --until-issue <id> --state ready --title \"<short goal>\" --instruction \"<what to synthesize>\"`\n")
+	b.WriteString("  - Multiple issues (all of them, or the key subset you want first): `multica chat wakeup create --until-issues <id1>,<id2>,... --state ready --wake-on-blocked --title \"<short goal>\" --instruction \"<what to synthesize>\"`\n")
+	b.WriteString("  - State briefly in your reply which issues you are waiting on and when you will report back. Skip creating a wakeup for low-priority or FYI issues that do not need follow-up.\n")
+	b.WriteString("- When woken by a `[PROJECT CHECK-IN]`, follow the scope that turn gives: manual checks include unchanged issues when checking blockers, pending reviews and decisions, and stalled work; scheduled checks inspect only the changed issues and comments identified in that turn. Summarize actionable findings with clickable issue links and propose next steps; do not create issues or edit the Overview during either check. If nothing warrants interrupting the user, run `multica project checkin-silent <project-id> --note \"<reason>\"` and end without replying.\n")
+	b.WriteString("- To update the Project Overview without overwriting human edits, prefer targeted partial edits (`multica project edit-description <project-id> --old \"...\" --new \"...\"`) or propose the exact update in chat first.\n\n")
 }
 
 func writeWorkflowDocComment(b *strings.Builder, ctx TaskContextForEnv) {

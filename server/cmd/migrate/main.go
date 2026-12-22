@@ -170,6 +170,11 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"1003_qoder_session_cleanup_due_idx":                        "idx_qoder_session_cleanup_due",
+	"1002_qoder_session_cleanup_dedupe_idx":                     "uq_qoder_session_cleanup_session",
+	"1000_activity_log_project_feed_idx":                        "idx_activity_log_project_feed",
+	"999_agent_task_queue_agent_completed_activity_idx":         "idx_agent_task_queue_agent_completed_activity",
+	"968_issue_wakeup_pr_checks_index":                          "idx_issue_wakeup_pr_checks_issue",
 	"922_workspace_invitation_workspace_idx":                    "idx_workspace_invitation_workspace",
 	"921_feedback_workspace_idx":                                "idx_feedback_workspace",
 	"890_inbox_archived_by_issue_idx":                           "idx_inbox_archived_by_issue",
@@ -537,6 +542,10 @@ var concurrentIndexCleanups = map[string]string{
 	"537_issue_duplicate_of_index":                              "idx_issue_duplicate_of",
 	"594_task_elicitation_unique_index":                         "task_elicitation_id_idx",
 	"595_task_elicitation_task_index":                           "task_elicitation_task_idx",
+	"971_project_chat_session_index":                            "idx_project_chat_session",
+	"972_project_checkin_due_index":                             "idx_project_checkin_due",
+	"979_github_pr_local_open_workspace_index":                  "idx_github_pull_request_local_open_workspace",
+	"980_activity_log_unlinked_workspace_index":                 "idx_activity_log_unlinked_workspace",
 }
 
 // concurrentDownIndexCleanups covers every migration whose down direction

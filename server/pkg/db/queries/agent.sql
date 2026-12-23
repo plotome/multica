@@ -918,11 +918,13 @@ SELECT
         )
     END,
     CASE WHEN p.failure_reason IS NOT DISTINCT FROM 'codex_semantic_inactivity'
+              OR COALESCE((p.context->>'isolated_session')::boolean, FALSE)
               OR COALESCE(a.runtime_id, p.runtime_id) IS DISTINCT FROM p.runtime_id THEN NULL
          ELSE p.session_id END,
     p.work_dir,
     p.attempt + 1, COALESCE(sqlc.narg(max_attempts)::int, p.max_attempts), p.id,
-    p.failure_reason IS NOT DISTINCT FROM 'codex_semantic_inactivity',
+    p.failure_reason IS NOT DISTINCT FROM 'codex_semantic_inactivity'
+      OR COALESCE((p.context->>'isolated_session')::boolean, FALSE),
     p.is_leader_task,
     p.squad_id,
     p.usage_squad_id,
@@ -1233,8 +1235,9 @@ WHERE parent_task_id = $1
 
 -- name: GetAgentTaskInWorkspace :one
 -- Loads a task only when its owning agent lives in the given workspace.
--- agent_id is NOT NULL on every task row (and ON DELETE CASCADE, so the agent
--- always exists), which makes this the universal tenant guard for
+-- agent_id is NOT NULL on every task row (and every agent delete deletes the
+-- agent's tasks first, so the agent always exists), which makes this the
+-- universal tenant guard for
 -- user-initiated cancellation — independent of which optional source FK
 -- (issue / chat_session / autopilot_run) happens to be set. It is what lets
 -- run_only autopilot tasks and quick_create tasks (whose issue does not exist
@@ -2323,14 +2326,15 @@ FOR UPDATE OF t;
 -- name: ReassignQueuedChatTaskToAgent :one
 -- The new runtime comes from an agent read before the caller's transaction, so
 -- it may have been unbound and deleted since. The EXISTS checks take FOR KEY
--- SHARE on the new agent and runtime, the locks the agent_id and runtime_id
--- foreign keys take, so the move either waits for a concurrent delete of either
--- row or writes nothing (pgx.ErrNoRows) once it is gone, and the caller cancels
--- the task. They deliberately skip lock_task_owner_rows: the Lead Agent swap
--- calls this while holding chat_session and agent FOR UPDATE, and that
--- function's FOR KEY SHARE on the workspace would invert DeleteWorkspace's
--- workspace -> chat_session order and deadlock with it. The swap does not
--- change the task's workspace, so the workspace lock adds nothing here.
+-- SHARE on the new agent and runtime, the locks the dropped agent_id and
+-- runtime_id foreign keys took (MUL-11577), so the move either waits for a
+-- concurrent delete of either row or writes nothing (pgx.ErrNoRows) once it is
+-- gone, and the caller cancels the task. They deliberately skip
+-- lock_task_owner_rows: the Lead Agent swap calls this while holding
+-- chat_session and agent FOR UPDATE, and that function's FOR KEY SHARE on the
+-- workspace would invert DeleteWorkspace's workspace -> chat_session order and
+-- deadlock with it. The swap does not change the task's workspace, so the
+-- workspace lock adds nothing here.
 UPDATE agent_task_queue
 SET agent_id = sqlc.arg('agent_id'),
     runtime_id = sqlc.arg('runtime_id'),

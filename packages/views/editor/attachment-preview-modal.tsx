@@ -1235,7 +1235,7 @@ function PreviewPanel({
             files={files}
           />
         ) : (
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2">
             {onBack && (
               <ChromeButton label={t(($) => $.attachment.back)} onClick={onBack}>
                 <ArrowLeft className="size-4" />
@@ -2582,7 +2582,7 @@ function TextBackedPreview({
       <div
         role="status"
         data-testid="truncated-preview-banner"
-        className="dark mx-auto flex w-full max-w-5xl shrink-0 items-center justify-between gap-3 rounded-md border border-border bg-secondary/80 px-3.5 py-2 text-body text-foreground"
+        className="dark mx-auto flex w-full max-w-5xl shrink-0 items-center justify-between gap-3 rounded-md border border-border bg-secondary/80 px-4 py-2 text-body text-foreground"
       >
         <span className="min-w-0 text-muted-foreground">{notice}</span>
         <button

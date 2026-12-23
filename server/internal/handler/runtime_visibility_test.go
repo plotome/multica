@@ -144,7 +144,7 @@ func runtimeVisibilityFixtureWithDaemon(t *testing.T, daemonID *string) (runtime
 	}
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(),
-			`DELETE FROM agent_runtime WHERE id = $1`, runtimeID)
+			testutil.DeleteRuntimeByID, runtimeID)
 	})
 
 	return runtimeID, runtimeOwnerID, plainMemberID
@@ -394,7 +394,7 @@ func TestUpdateAgent_RejectsRebindToPrivateRuntime(t *testing.T) {
 		t.Fatalf("create public runtime: %v", err)
 	}
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent_runtime WHERE id = $1`, publicRuntimeID)
+		testPool.Exec(context.Background(), testutil.DeleteRuntimeByID, publicRuntimeID)
 	})
 
 	var agentID string

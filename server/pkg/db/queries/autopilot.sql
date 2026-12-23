@@ -219,9 +219,9 @@ JOIN autopilot a ON a.id = t.autopilot_id
 WHERE t.id = $1 AND t.autopilot_id = $2 AND a.workspace_id = $3;
 
 -- name: CreateAutopilotTrigger :one
--- Takes FOR KEY SHARE on the autopilot, the lock the autopilot_id foreign key
--- takes, so the write stays fenced against workspace teardown once that key is
--- gone (see LockWorkspaceAutopilotsForDelete). An autopilot deleted meanwhile
+-- Takes FOR KEY SHARE on the autopilot, the lock the dropped autopilot_id
+-- foreign key took, so the write is fenced against workspace teardown (see
+-- LockWorkspaceAutopilotsForDelete). An autopilot deleted meanwhile
 -- writes no row (pgx.ErrNoRows).
 INSERT INTO autopilot_trigger (
     autopilot_id, kind, enabled, cron_expression, timezone,
@@ -398,9 +398,9 @@ RETURNING *;
 -- key's 23503 used to refuse it. The trigger must also belong to the run's
 -- autopilot, which that cleanup's autopilot_id filter relies on.
 --
--- The run also takes FOR KEY SHARE on the autopilot, the lock the autopilot_id
--- foreign key takes, so the write stays fenced against workspace teardown once
--- that key is gone (see LockWorkspaceAutopilotsForDelete). The trigger check
+-- The run also takes FOR KEY SHARE on the autopilot, the lock the dropped
+-- autopilot_id foreign key took, so the write is fenced against workspace
+-- teardown (see LockWorkspaceAutopilotsForDelete). The trigger check
 -- sits inside the autopilot's so the trigger is locked first: teardown deletes
 -- the triggers before it locks the autopilots.
 INSERT INTO autopilot_run (
@@ -557,7 +557,11 @@ WHERE a.workspace_id = sqlc.arg('workspace_id')
   AND ar.id = ANY(sqlc.arg('run_ids')::uuid[]);
 
 -- name: ListAutopilotRuns :many
-SELECT * FROM autopilot_run
+-- The list shows the result but never the webhook body (up to 256 KiB
+-- per run). GetAutopilotRun fetches trigger_payload for the detail view.
+SELECT id, autopilot_id, trigger_id, source, status, issue_id, task_id,
+       triggered_at, completed_at, failure_reason, reason_code, result, created_at
+FROM autopilot_run
 WHERE autopilot_id = $1
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3;
@@ -979,6 +983,13 @@ SELECT count(*)::bigint FROM updated_runs;
 -- finalizes its still-reserved quota slot. CAS-guarded on non-terminal
 -- autopilot_run.status and absence of any active task for the run so
 -- concurrent reconciler replicas settle each run at most once.
+--
+-- The reconciler calls this outside a transaction, so nothing else holds the
+-- task while its id is copied into autopilot_run.task_id. FOR KEY SHARE takes
+-- the lock that column's dropped foreign key took (MUL-11577): the statement
+-- waits for a concurrent delete of the task and then settles nothing
+-- (pgx.ErrNoRows). It locks the task before the run, as
+-- SettleAutopilotRunsByTasks does.
 WITH task_outcome AS MATERIALIZED (
     SELECT t.id AS task_id,
            t.status AS task_status,
@@ -991,6 +1002,7 @@ WITH task_outcome AS MATERIALIZED (
     FROM agent_task_queue t
     WHERE t.id = @task_id
       AND t.status IN ('completed', 'failed', 'cancelled')
+    FOR KEY SHARE
 ), locked_run AS MATERIALIZED (
     SELECT ar.id,
            o.task_id,

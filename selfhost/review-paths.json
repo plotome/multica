@@ -818,6 +818,7 @@
     "server/internal/daemon/daemon_test.go",
     "server/internal/daemon/execenv/execenv.go",
     "server/internal/daemon/execenv/local_worktree.go",
+    "server/internal/daemon/execenv/local_worktree_materialize_test.go",
     "server/internal/daemon/execenv/local_worktree_test.go",
     "server/internal/daemon/execenv/persistent_add_failure_unix_test.go",
     "server/internal/daemon/execenv/persistent_local_worktree.go",

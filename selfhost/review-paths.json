@@ -727,6 +727,8 @@
     "server/internal/testutil/small_aggregates_test.go",
     "server/internal/testutil/users.go",
     "server/internal/testutil/workspaces.go",
+    "server/migrations/1035_chat_draft_restore_quoted_message.up.sql",
+    "server/migrations/1052_chat_draft_restore_quoted_message.up.sql",
     "server/migrations/593_task_elicitation.down.sql",
     "server/migrations/593_task_elicitation.up.sql",
     "server/migrations/594_task_elicitation_unique_index.down.sql",

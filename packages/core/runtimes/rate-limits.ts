@@ -21,6 +21,24 @@ export function runtimeReportsRateLimits(provider: string): boolean {
   return RATE_LIMIT_PROVIDERS.has(provider);
 }
 
+/**
+ * Identifies the account a snapshot's quota belongs to, or null when unknown.
+ * Antigravity never names its account, but a used weekly window starts with the
+ * account's own first request, so equal reset times mean the same account.
+ */
+export function rateLimitAccountId(
+  provider: string,
+  limits: RuntimeRateLimits,
+): string | null {
+  if (limits.account_key) return limits.account_key;
+  if (provider !== "antigravity") return null;
+  const resets = limits.windows
+    .filter((w) => w.kind === "weekly" && w.resets_at && (w.used_percent ?? 0) > 0)
+    .map((w) => `${w.label ?? ""}@${w.resets_at}`)
+    .sort();
+  return resets.length > 0 ? resets.join("|") : null;
+}
+
 /** Used % that triggers warning when consumption runs ahead of elapsed time. */
 export const RATE_LIMIT_WARNING_PERCENT = 70;
 /** Used % that triggers critical when consumption runs ahead of elapsed time. */
@@ -96,7 +114,8 @@ function detectPeriodSuffix(raw: string): RateLimitPeriodHint | null {
     .trim()
     .toLowerCase()
     .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " ")
+    .replace(/ remaining$/, "");
   if (/^(5\s*h|5\s*hour|five\s*hour|session)(\s*limit)?$/.test(normalized)) {
     return "session";
   }

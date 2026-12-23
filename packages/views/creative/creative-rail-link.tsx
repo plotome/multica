@@ -14,7 +14,7 @@ import { isPathWithin } from "../layout/panel-nav";
  * rather than among them: the studio is a single embedded page with no panel
  * of its own, so it has no space to join.
  */
-export function CreativeRailLink() {
+export function CreativeRailLink({ showLabel = false }: { showLabel?: boolean }) {
   const { t } = useT("layout");
   const slug = useWorkspaceSlug();
   const { pathname } = useNavigation();
@@ -23,7 +23,7 @@ export function CreativeRailLink() {
   const current = isPathWithin(pathname, href);
   const fullLabel = t(($) => $.rail.creative_full);
   return (
-    <TooltipHint label={fullLabel} side="right">
+    <TooltipHint label={fullLabel} side="right" delay={showLabel ? undefined : 0}>
       <AppLink
         href={href}
         newTabTitle={fullLabel}
@@ -34,10 +34,17 @@ export function CreativeRailLink() {
         onClick={(e) => {
           if (current && resolveClickIntent(e) === "push" && !e.shiftKey) e.preventDefault();
         }}
-        className="group relative mt-0.5 flex size-12 flex-col items-center justify-center gap-1 rounded-rail-item text-rail-item transition-colors outline-none hover:bg-rail-item-hover hover:text-rail-item-active-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring aria-[current=page]:bg-rail-item-active aria-[current=page]:font-medium aria-[current=page]:text-rail-item-active-foreground"
+        className={cn(
+          "group relative flex items-center justify-center rounded-rail-item text-rail-item transition-colors outline-none hover:bg-rail-item-hover hover:text-rail-item-active-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring aria-[current=page]:bg-rail-item-active aria-[current=page]:font-medium aria-[current=page]:text-rail-item-active-foreground",
+          showLabel ? "mt-0.5 size-12 flex-col gap-1" : "mt-1.5 size-8",
+        )}
       >
-        <FilePen className="size-5" />
-        <span className="max-w-full truncate px-0.5 text-micro leading-[14px]">{t(($) => $.rail.creative)}</span>
+        <FilePen className={showLabel ? "size-5" : "size-4"} />
+        {showLabel ? (
+          <span className="max-w-full truncate px-0.5 text-micro leading-[14px]">{t(($) => $.rail.creative)}</span>
+        ) : (
+          <span className="sr-only">{fullLabel}</span>
+        )}
       </AppLink>
     </TooltipHint>
   );

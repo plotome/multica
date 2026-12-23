@@ -336,6 +336,45 @@ describe("RuntimeQuotaStatus", () => {
     expect(screen.getAllByText("· Studio")).toHaveLength(2);
   });
 
+  it("shows one card per account with its newest report and every machine", async () => {
+    const on = (id: string, host: string, extra: Partial<AgentRuntime> = {}) =>
+      makeRuntime({ id, daemon_id: `d-${host}`, name: `Claude (${host})`, device_info: host, ...extra });
+    mocks.listRuntimes.mockResolvedValue([
+      on("a-air", "air", {
+        name: "Claude Air (air)",
+        status: "offline",
+        last_seen_at: new Date(NOW - 2 * 60 * 60_000).toISOString(),
+      }),
+      on("a-mini", "mini"),
+      on("b-mini", "mini", { name: "ClaudeMax (mini)" }),
+      on("unknown", "studio"),
+    ]);
+    mocks.listRuntimeRateLimits.mockResolvedValue({
+      rate_limits: {
+        "a-air": makeSnapshot(20, "allowed", { account_key: "acct-a" }),
+        "a-mini": makeSnapshot(10, "allowed", {
+          account_key: "acct-a",
+          observed_at: new Date(NOW - 60 * 60_000).toISOString(),
+        }),
+        "b-mini": makeSnapshot(30, "allowed", { account_key: "acct-b" }),
+        // No account reported: stays on its own rather than guessing.
+        unknown: makeSnapshot(20),
+      },
+    });
+
+    render(<RuntimeQuotaStatus wsId="ws-1" />, { wrapper: Wrapper });
+    fireEvent.click(await screen.findByRole("button", { name: "Runtime quota" }));
+
+    // The offline machine joins its account's online card instead of a tab.
+    expect(await screen.findByText("· air, mini")).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("meter")).toHaveLength(3);
+    expect(screen.getAllByText("80% left")).toHaveLength(2);
+    expect(screen.queryByText("90% left")).not.toBeInTheDocument();
+    expect(screen.getByText("ClaudeMax")).toBeInTheDocument();
+    expect(screen.getByText("· studio")).toBeInTheDocument();
+  });
+
   it("does not query runtimes or rate limits for guests or while membership is unresolved", () => {
     mocks.role = "guest";
     const { unmount } = render(<RuntimeQuotaStatus wsId="ws-1" />, { wrapper: Wrapper });

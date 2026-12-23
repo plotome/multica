@@ -2620,6 +2620,7 @@ const RuntimeRateLimitWindowSchema = z.object({
 
 const RuntimeRateLimitsSchema = z.object({
   plan_type: z.string().default("").catch(""),
+  account_key: z.string().optional().catch(undefined),
   status: RuntimeRateLimitStatusSchema.default(""),
   windows: z
     .array(z.unknown())

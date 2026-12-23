@@ -842,6 +842,22 @@
     "server/pkg/db/queries/task_message.sql",
     "server/pkg/protocol/task_diagnostics.go"
   ],
+  "runtime-quota-by-account": [
+    "packages/core/api/schemas.ts",
+    "packages/core/runtimes/rate-limits.test.ts",
+    "packages/core/runtimes/rate-limits.ts",
+    "packages/core/types/agent.ts",
+    "packages/views/runtimes/components/runtime-quota-popover.test.tsx",
+    "packages/views/runtimes/components/runtime-quota-popover.tsx",
+    "server/internal/daemon/daemon.go",
+    "server/internal/daemon/rate_limits.go",
+    "server/internal/daemon/rate_limits_test.go",
+    "server/internal/handler/runtime_rate_limit.go",
+    "server/internal/handler/runtime_rate_limit_test.go",
+    "server/pkg/agent/rate_limit_probe.go",
+    "server/pkg/agent/rate_limit_probe_test.go",
+    "server/pkg/agent/rate_limits.go"
+  ],
   "selfhost-integrity-and-build": [
     ".env.example",
     ".github/workflows/ci.yml",

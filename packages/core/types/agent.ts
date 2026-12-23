@@ -1203,6 +1203,8 @@ export interface RuntimeRateLimitWindow {
 
 export interface RuntimeRateLimits {
   plan_type: string;
+  /** Opaque digest of the signed-in account; equal keys share one quota. */
+  account_key?: string;
   status: RuntimeRateLimitStatus;
   windows: RuntimeRateLimitWindow[];
   credits?: { has_credits: boolean; unlimited: boolean; balance: string };

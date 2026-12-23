@@ -223,12 +223,12 @@ func TestCollectRateLimitProbeTargetsSkipsUnsupportedAndUnresolvedProfiles(t *te
 			gotIDs[id] = true
 		}
 	}
-	for _, skipped := range []string{"rt-claude-builtin", "rt-kimi-builtin", "rt-copilot-builtin", "rt-codex-unresolved"} {
+	for _, skipped := range []string{"rt-kimi-builtin", "rt-copilot-builtin", "rt-codex-unresolved"} {
 		if gotIDs[skipped] {
 			t.Fatalf("runtime %s must not be actively probed, got %v", skipped, gotIDs)
 		}
 	}
-	for _, wanted := range []string{"rt-codex-builtin", "rt-codex-custom", "rt-agy-builtin", "rt-grok-builtin"} {
+	for _, wanted := range []string{"rt-claude-builtin", "rt-codex-builtin", "rt-codex-custom", "rt-agy-builtin", "rt-grok-builtin"} {
 		if !gotIDs[wanted] {
 			t.Fatalf("expected runtime %s to be actively probed, got %v", wanted, gotIDs)
 		}
@@ -651,4 +651,48 @@ exit 1
 			}
 		}
 	})
+}
+
+func TestProbeRateLimitsRoundLearnsClaudeAccountWithoutPosting(t *testing.T) {
+	d := &Daemon{
+		cfg:          Config{Agents: map[string]AgentEntry{"claude": {Path: "/nonexistent/claude"}}},
+		client:       NewClient("http://127.0.0.1:1"),
+		logger:       slog.Default(),
+		workspaces:   map[string]*workspaceState{"ws-1": {runtimeIDs: []string{"rt-1"}}},
+		runtimeIndex: map[string]Runtime{"rt-1": {ID: "rt-1", Provider: "claude"}},
+	}
+	origProbe, origAccount := probeRateLimits, probeAccountKey
+	t.Cleanup(func() { probeRateLimits, probeAccountKey = origProbe, origAccount })
+	probeRateLimits = func(context.Context, string, agent.Command) (*agent.RateLimitSnapshot, error) {
+		t.Error("claude quota must not be probed")
+		return nil, nil
+	}
+	key, probeErr := "acct-a", error(nil)
+	probeAccountKey = func(context.Context, string, agent.Command) (string, error) { return key, probeErr }
+
+	state := newRateLimitProbeState()
+	d.probeRateLimitsRound(context.Background(), state)
+	if got := d.rateLimitAccount("rt-1"); got != "acct-a" {
+		t.Fatalf("account = %q, want acct-a", got)
+	}
+	// A failed probe keeps the last answer; signing out clears it.
+	key, probeErr = "", errors.New("timeout")
+	d.probeRateLimitsRound(context.Background(), state)
+	if got := d.rateLimitAccount("rt-1"); got != "acct-a" {
+		t.Fatalf("account after failed probe = %q, want acct-a", got)
+	}
+	probeErr = nil
+	d.probeRateLimitsRound(context.Background(), state)
+	if got := d.rateLimitAccount("rt-1"); got != "" {
+		t.Fatalf("account after sign-out = %q, want none", got)
+	}
+}
+
+func TestOverridesCLILogin(t *testing.T) {
+	if overridesCLILogin(nil) || overridesCLILogin(map[string]string{"FOO": "1", "CODEX_HOME": " "}) {
+		t.Fatal("ordinary agent env must keep the runtime's account")
+	}
+	if !overridesCLILogin(map[string]string{"CLAUDE_CONFIG_DIR": "/other"}) {
+		t.Fatal("an agent with its own CLI login must not claim the runtime's account")
+	}
 }

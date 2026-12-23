@@ -27,8 +27,9 @@ func rateLimitFixture(t *testing.T, label string) (runtimeID, taskID string) {
 
 func sampleRateLimits(observedAt time.Time, sessionUsed float64) map[string]any {
 	return map[string]any{
-		"plan_type": "pro",
-		"status":    "warning",
+		"plan_type":   "pro",
+		"account_key": "acct-digest",
+		"status":      "warning",
 		"windows": []map[string]any{
 			{"kind": "session", "used_percent": sessionUsed, "window_minutes": 300, "resets_at": "2026-11-16T06:00:00Z", "status": "warning"},
 			{"kind": "weekly", "used_percent": 41, "window_minutes": 10080, "resets_at": "2026-11-19T01:00:00Z"},
@@ -73,7 +74,7 @@ func TestRuntimeRateLimits_ReportThenRead(t *testing.T) {
 	reportRateLimits(t, taskID, sampleRateLimits(observed, 72)).Want(http.StatusNoContent)
 
 	got := getRateLimits(t, runtimeID).RateLimits
-	if got == nil || got.PlanType != "pro" || got.Status != "warning" || len(got.Windows) != 2 {
+	if got == nil || got.PlanType != "pro" || got.AccountKey != "acct-digest" || got.Status != "warning" || len(got.Windows) != 2 {
 		t.Fatalf("rate limits = %+v", got)
 	}
 	if w := got.Windows[0]; w.Kind != "session" || w.UsedPercent == nil || *w.UsedPercent != 72 || w.WindowMinutes != 300 || w.ResetsAt == nil {
@@ -130,6 +131,10 @@ func TestRuntimeRateLimits_RejectsMalformed(t *testing.T) {
 	noTime := sampleRateLimits(now, 10)
 	delete(noTime, "observed_at")
 	reportRateLimits(t, taskID, noTime).Want(http.StatusBadRequest)
+
+	longKey := sampleRateLimits(now, 10)
+	longKey["account_key"] = strings.Repeat("a", maxRateLimitString+1)
+	reportRateLimits(t, taskID, longKey).Want(http.StatusBadRequest)
 
 	badStatus := sampleRateLimits(now, 10)
 	badStatus["status"] = "throttled"

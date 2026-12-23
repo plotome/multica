@@ -113,6 +113,32 @@ func (d *Daemon) recordPostedRateLimits(runtimeID string, snap agent.RateLimitSn
 	d.rateLimitLastPosted[runtimeID] = snap
 }
 
+func (d *Daemon) setRateLimitAccount(runtimeID, accountKey string) {
+	d.rateLimitMu.Lock()
+	defer d.rateLimitMu.Unlock()
+	if d.rateLimitAccounts == nil {
+		d.rateLimitAccounts = make(map[string]string)
+	}
+	d.rateLimitAccounts[runtimeID] = accountKey
+}
+
+func (d *Daemon) rateLimitAccount(runtimeID string) string {
+	d.rateLimitMu.Lock()
+	defer d.rateLimitMu.Unlock()
+	return d.rateLimitAccounts[runtimeID]
+}
+
+// overridesCLILogin reports whether an agent's own environment can sign its
+// CLI in to a different account than the runtime's probed one.
+func overridesCLILogin(env map[string]string) bool {
+	for _, key := range []string{"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_HOME"} {
+		if strings.TrimSpace(env[key]) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Daemon) hasPostedRateLimits(runtimeID string, snap agent.RateLimitSnapshot) bool {
 	d.rateLimitMu.Lock()
 	prev, ok := d.rateLimitLastPosted[runtimeID]
@@ -205,7 +231,7 @@ func (d *Daemon) collectRateLimitProbeTargets(ctx context.Context) []rateLimitPr
 	var order []string
 	for _, id := range ids {
 		rt := d.findRuntime(id)
-		if rt == nil || !agent.SupportsRateLimitProbe(rt.Provider) {
+		if rt == nil || (!agent.SupportsRateLimitProbe(rt.Provider) && !agent.SupportsAccountProbe(rt.Provider)) {
 			continue
 		}
 		var execPath string
@@ -257,6 +283,17 @@ func (d *Daemon) probeRateLimitsRound(ctx context.Context, state *rateLimitProbe
 		if state.skipped[target.key] {
 			continue
 		}
+		if agent.SupportsAccountProbe(target.provider) {
+			key, err := probeAccountKey(ctx, target.provider, target.cmd)
+			if err != nil {
+				d.logger.Debug("account probe failed", "provider", target.provider, "error", err)
+				continue
+			}
+			for _, runtimeID := range target.runtimeIDs {
+				d.setRateLimitAccount(runtimeID, key)
+			}
+			continue
+		}
 		snap, err := probeRateLimits(ctx, target.provider, target.cmd)
 		if errors.Is(err, agent.ErrRateLimitProbePermanentSkip) {
 			state.skipped[target.key] = true
@@ -274,6 +311,7 @@ func (d *Daemon) probeRateLimitsRound(ctx context.Context, state *rateLimitProbe
 			if ctx.Err() != nil || state.disabled {
 				return
 			}
+			d.setRateLimitAccount(runtimeID, snap.AccountKey)
 			if d.hasPostedRateLimits(runtimeID, *snap) {
 				continue
 			}

@@ -54,6 +54,7 @@ var rateLimitStatuses = map[string]bool{
 // are built for.
 type runtimeRateLimitSnapshot struct {
 	PlanType   string                   `json:"plan_type,omitempty"`
+	AccountKey string                   `json:"account_key,omitempty"`
 	Status     string                   `json:"status,omitempty"`
 	Windows    []runtimeRateLimitWindow `json:"windows"`
 	Credits    *runtimeRateLimitCredits `json:"credits,omitempty"`
@@ -82,7 +83,7 @@ func (s *runtimeRateLimitSnapshot) normalize(now time.Time) bool {
 	if s.ObservedAt.IsZero() || len(s.Windows) > maxRateLimitWindows {
 		return false
 	}
-	if len(s.PlanType) > maxRateLimitString || !rateLimitStatuses[s.Status] {
+	if len(s.PlanType) > maxRateLimitString || len(s.AccountKey) > maxRateLimitString || !rateLimitStatuses[s.Status] {
 		return false
 	}
 	if s.Credits != nil && len(s.Credits.Balance) > maxRateLimitString {

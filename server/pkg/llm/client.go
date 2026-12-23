@@ -582,9 +582,11 @@ func isDeepSeekAPI(baseURL string) bool {
 	return strings.EqualFold(u.Hostname(), deepSeekAPIHost)
 }
 
-// claudeTextMaxCompletionTokens bounds GenerateText on Claude. Its callers want
-// one short line, so this is headroom, mostly for reasoning.
-const claudeTextMaxCompletionTokens = 2048
+// claudeTextMaxCompletionTokens bounds GenerateText on Claude. Its longest reply
+// is the project chat's rolling summary, kept up to 3500 runes; the rest is
+// headroom for reasoning. A reply that reaches the limit is an error, so a tight
+// one would keep long project chats from ever being summarized.
+const claudeTextMaxCompletionTokens = 8192
 
 // isClaudeModel matches Claude ids and gateway aliases for them, such as
 // "claude-haiku-5-5", "anthropic/claude-haiku-5.5" or "my-anthropic-haiku".

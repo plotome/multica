@@ -580,7 +580,7 @@
       "issue": "MYA-3037",
       "kind": "feature",
       "reason": "Authors open the creative studio from the Multica rail on web and desktop instead of a separate browser tab, signed in as themselves.",
-      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink /> after the sortable spaces, and v1-sidebar.tsx renders <CreativeSidebarLink /> under its top rows for workspaces on the multica_v1 single sidebar. The iframe lives in <CreativeStudioHost />, mounted once beside the routed content in DashboardLayout (web) and next to <TabContent /> in both desktop-layout.tsx shells (classic and V1), so leaving the page hides the studio instead of reloading it; CreativePage only marks it shown. Keep creative-bridge/v1 messages and the `creative` reserved slug. The page's address names the open manuscript and is the only history (useStudioAddress), so tab-subject.ts, tab-presentation.ts and the desktop resourceKeyForUrl tell manuscripts apart; openLink rewrites manuscript links, with earlier studio origins from MULTICA_CREATIVE_LINK_ORIGINS via /api/config; a desktop issue or doc window hands creative pages to a main window through upstream's openInMainWindow (#13524), which replaced the fork's own handoff. Drop the patch only if the studio stops being embedded.",
+      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink showLabel={showLabels} /> after the sortable spaces, sized like RailSpaceLink (follow it when upstream restyles the rail), and v1-sidebar.tsx renders <CreativeSidebarLink /> under its top rows for workspaces on the multica_v1 single sidebar. The iframe lives in <CreativeStudioHost />, mounted once beside the routed content in DashboardLayout (web) and next to <TabContent /> in both desktop-layout.tsx shells (classic and V1), so leaving the page hides the studio instead of reloading it; CreativePage only marks it shown. Keep creative-bridge/v1 messages and the `creative` reserved slug. The page's address names the open manuscript and is the only history (useStudioAddress), so tab-subject.ts, tab-presentation.ts and the desktop resourceKeyForUrl tell manuscripts apart; openLink rewrites manuscript links, with earlier studio origins from MULTICA_CREATIVE_LINK_ORIGINS via /api/config; a desktop issue or doc window hands creative pages to a main window through upstream's openInMainWindow (#13524), which replaced the fork's own handoff. Drop the patch only if the studio stops being embedded.",
       "introduced_by": "517bd7c96a852c4459c8ab4e2a58aa89660ec704",
       "required_files": [
         "packages/views/creative/bridge.ts",
@@ -628,6 +628,10 @@
         {
           "file": "apps/desktop/src/renderer/src/platform/issue-window-navigation.test.tsx",
           "name": "gives the creative studio to the main window and stays on the issue"
+        },
+        {
+          "file": "packages/views/creative/creative-rail-link.test.tsx",
+          "name": "shows its short label only where the rail shows labels"
         }
       ]
     },
@@ -837,6 +841,33 @@
       "kind": "feature",
       "reason": "A vague first message leaves a chat unrecognizable in the sidebar, so the title is generated again from the agent's reply.",
       "merge_notes": "Never replace a title the user typed. Keep the output limit and omitted sampling parameters for Claude models; without them the gateway rejects every assist request. Retire this if upstream titles chats from the reply."
+    },
+    {
+      "id": "runtime-quota-by-account",
+      "introduced_by": "4d3ecff37fdd4dc5f4ab6194179c842fed9a5415",
+      "required_files": [
+        "server/pkg/agent/rate_limit_probe.go",
+        "packages/core/runtimes/rate-limits.ts",
+        "packages/views/runtimes/components/runtime-quota-popover.tsx"
+      ],
+      "required_tests": [
+        "TestParseClaudeAuthStatusAccountKey",
+        "TestProbeCodexRateLimitsAccountKey",
+        "TestProbeRateLimitsRoundLearnsClaudeAccountWithoutPosting",
+        "TestOverridesCLILogin",
+        {
+          "file": "packages/views/runtimes/components/runtime-quota-popover.test.tsx",
+          "name": "shows one card per account with its newest report and every machine"
+        },
+        {
+          "file": "packages/core/runtimes/rate-limits.test.ts",
+          "name": "falls back to a used weekly reset time for Antigravity only"
+        }
+      ],
+      "issue": "Owner request in chat, 2026-12-23",
+      "kind": "feature",
+      "reason": "Several machines signed in to one account share its quota, so the popover repeated the same limits once per machine.",
+      "merge_notes": "The daemon asks each official CLI for its account and reports only a digest (account_key); never send an email or account ID, and never read token files. Runtimes without a known account stay separate. Antigravity names no account, so equal reset times of a used weekly window stand in. Retire this if upstream groups quota by account."
     }
   ]
 }

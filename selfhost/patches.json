@@ -818,6 +818,25 @@
       "kind": "bugfix",
       "reason": "An agent CLI upgraded beside its previous release must be used without restarting the daemon.",
       "merge_notes": "Retire this if upstream resolves the entry-point symlink per launch on Unix. Keep the version gate before a new target is adopted, and do not follow PATH."
+    },
+    {
+      "id": "chat-title-from-reply",
+      "introduced_by": "e236795324f91adb33d26addb99babdbff74e94b",
+      "required_files": [
+        "server/internal/handler/chat_title_reply.go",
+        "server/internal/handler/chat_title_reply_test.go"
+      ],
+      "required_tests": [
+        "TestChatTitleReply_ReplacesDerivedTitle",
+        "TestChatTitleReply_KeepsManualTitle",
+        "TestChatTitleReply_RefinesGeneratedTitleOnce",
+        "TestChatTitleReply_RunsWhenTurnCompletes",
+        "TestGenerateTextSendsOutputLimitToClaudeOnly"
+      ],
+      "issue": "Owner request in chat, 2026-12-23",
+      "kind": "feature",
+      "reason": "A vague first message leaves a chat unrecognizable in the sidebar, so the title is generated again from the agent's reply.",
+      "merge_notes": "Never replace a title the user typed. Keep the output limit and omitted sampling parameters for Claude models; without them the gateway rejects every assist request. Retire this if upstream titles chats from the reply."
     }
   ]
 }

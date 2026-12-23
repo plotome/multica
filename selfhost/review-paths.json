@@ -52,6 +52,25 @@
     "packages/views/chat/components/chat-window.tsx",
     "packages/views/chat/components/new-chat-button.tsx"
   ],
+  "chat-title-from-reply": [
+    ".env.example",
+    "apps/docs/content/docs/environment-variables.fr.mdx",
+    "apps/docs/content/docs/environment-variables.ja.mdx",
+    "apps/docs/content/docs/environment-variables.ko.mdx",
+    "apps/docs/content/docs/environment-variables.mdx",
+    "apps/docs/content/docs/environment-variables.pt-BR.mdx",
+    "apps/docs/content/docs/environment-variables.zh-Hant.mdx",
+    "apps/docs/content/docs/environment-variables.zh.mdx",
+    "server/internal/handler/chat_title.go",
+    "server/internal/handler/chat_title_reply.go",
+    "server/internal/handler/chat_title_reply_test.go",
+    "server/internal/handler/handler.go",
+    "server/internal/service/task.go",
+    "server/pkg/db/generated/chat.sql.go",
+    "server/pkg/db/queries/chat.sql",
+    "server/pkg/llm/client.go",
+    "server/pkg/llm/client_test.go"
+  ],
   "ci-macos-starvation-retry": [
     ".github/workflows/ci-macos-retry.yml",
     "scripts/ci-macos-retry.mjs",

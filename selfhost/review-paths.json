@@ -521,7 +521,8 @@
     "apps/desktop/scripts/bundle-cli.mjs",
     "server/cmd/multica/cmd_update.go",
     "server/internal/cli/update.go",
-    "server/internal/cli/update_source_test.go"
+    "server/internal/cli/update_source_test.go",
+    "server/internal/handler/property_test.go"
   ],
   "formatting": [
     "apps/docs/content/docs/providers.mdx",

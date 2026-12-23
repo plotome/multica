@@ -336,11 +336,11 @@ func RemovePersistentLocalWorktree(record PersistentLocalWorktreeRecord, logger 
 		return errors.New("persistent local worktree identity changed before cleanup")
 	}
 
-	unlock, err := lockGitRoot(current.GitRoot, logger)
+	lease, err := lockGitRoot(current.GitRoot, gitSection{Op: "remove_persistent"}, logger)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lease.unlock()
 
 	if _, err := os.Stat(current.WorktreePath); errors.Is(err, os.ErrNotExist) {
 		return os.RemoveAll(current.EntryRoot)

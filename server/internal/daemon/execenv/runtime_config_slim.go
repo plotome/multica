@@ -109,7 +109,8 @@ func writeWorkflowChat(b *strings.Builder, ctx TaskContextForEnv) {
 	} else {
 		b.WriteString("- If the task requires code changes, use `multica repo checkout <url> [--ref <branch-or-sha>]` to get the code first.\n")
 	}
-	b.WriteString("- When you act toward someone else for the user (ask a person or agent something, hand off work, request a review, send an email or message) and they want the outcome back (a decision, an answer, a review, work done), or whenever you promise to report back later, create a chat wakeup before you reply — read `multica chat wakeup create --help` first. If they only wanted someone told, don't; when unsure, ask in your reply.\n\n")
+	b.WriteString("- When you act toward someone else for the user (ask a person or agent something, hand off work, request a review, send an email or message) and they want the outcome back (a decision, an answer, a review, work done), or whenever you promise to report back later, create a chat wakeup before you reply — read `multica chat wakeup create --help` first. If they only wanted someone told, don't; when unsure, ask in your reply.\n")
+	b.WriteString("- To recall an earlier detail from this conversation that is not in your current context window, search stored messages with `multica chat search \"<keywords>\"` and inspect nearby turns with `multica chat history --around <message_id>`.\n\n")
 	if ctx.IsProjectMainChat {
 		writeProjectLeadContract(b)
 	}

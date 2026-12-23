@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/agentquestion"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
@@ -30,10 +31,19 @@ func exportQuestionBody(parentID string) map[string]any {
 	}
 }
 
+func answerQuestionWithNote(t *testing.T, commentID string, answers []map[string]any, note string) *testutil.Response {
+	t.Helper()
+	body := map[string]any{"answers": answers}
+	if note != "" {
+		body["note"] = note
+	}
+	req := newRequest(http.MethodPost, "/api/comments/"+commentID+"/question-answer", body)
+	return testutil.Call(t, testHandler.AnswerCommentQuestion, withURLParam(req, "commentId", commentID))
+}
+
 func answerQuestion(t *testing.T, commentID string, answers []map[string]any) *testutil.Response {
 	t.Helper()
-	req := newRequest(http.MethodPost, "/api/comments/"+commentID+"/question-answer", map[string]any{"answers": answers})
-	return testutil.Call(t, testHandler.AnswerCommentQuestion, withURLParam(req, "commentId", commentID))
+	return answerQuestionWithNote(t, commentID, answers, "")
 }
 
 // The whole exchange: an agent run asks under its trigger comment, a member
@@ -41,7 +51,7 @@ func answerQuestion(t *testing.T, commentID string, answers []map[string]any) *t
 // starts exactly the asking agent with the answer as its trigger comment.
 func TestAgentQuestionAnswerStartsTheAskingAgent(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	if len(question.Question) == 0 {
@@ -105,7 +115,7 @@ func TestAgentQuestionAnswerStartsTheAskingAgent(t *testing.T) {
 
 func TestAgentQuestionRequestsAreGuarded(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 
 	t.Run("a member cannot post a question", func(t *testing.T) {
 		req := newRequest(http.MethodPost, "/api/issues/"+f.issueID+"/comments", exportQuestionBody(f.triggerID))
@@ -159,7 +169,7 @@ func questionTaskCount(t *testing.T, issueID, agentID string) int {
 // question: the card stays open for someone who can.
 func TestAgentQuestionAnswerNeedsPermissionToStartTheAgent(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 
@@ -196,7 +206,7 @@ func TestAgentQuestionAnswerNeedsPermissionToStartTheAgent(t *testing.T) {
 // author-chosen skips still suppress the trigger.
 func TestAgentQuestionPlainReplyStartsTheAskingAgent(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 
@@ -262,7 +272,7 @@ func TestAgentQuestionPlainReplyStartsTheAskingAgent(t *testing.T) {
 // (MUL-11773).
 func TestAgentQuestionPlainReplyContinuesSquadLeaderRole(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 
 	var squadID string
 	if err := testPool.QueryRow(context.Background(), `
@@ -273,7 +283,7 @@ func TestAgentQuestionPlainReplyContinuesSquadLeaderRole(t *testing.T) {
 		t.Fatalf("create squad: %v", err)
 	}
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM squad WHERE id = $1`, squadID)
+		testPool.Exec(context.Background(), testutil.DeleteSquadByID, squadID)
 	})
 	dbfx.Exec(t, `UPDATE issue SET assignee_type = 'squad', assignee_id = $2 WHERE id = $1`, f.issueID, squadID)
 	dbfx.Exec(t, `UPDATE agent_task_queue SET squad_id = $2, is_leader_task = true WHERE id = $1`, f.taskID, squadID)
@@ -302,7 +312,7 @@ func TestAgentQuestionPlainReplyContinuesSquadLeaderRole(t *testing.T) {
 // and takes a new answer.
 func TestAgentQuestionReopensWhenAnswerIsDeleted(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 
@@ -330,7 +340,7 @@ func TestAgentQuestionReopensWhenAnswerIsDeleted(t *testing.T) {
 // quiet.
 func TestAgentQuestionFollowUpSurvivesAnswerDeletion(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 
@@ -382,7 +392,7 @@ func TestAgentQuestionFollowUpSurvivesAnswerDeletion(t *testing.T) {
 // in the same commit as the delete, even when the request is already gone.
 func TestWithdrawQuestionAnswerReopensAtomically(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 
@@ -420,7 +430,7 @@ func TestWithdrawQuestionAnswerReopensAtomically(t *testing.T) {
 // Only a member deleting a published answer brings the reminder back.
 func TestWithdrawQuestionAnswerLeavesAManuallyArchivedReminder(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere("issue_id = $1"), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 	dbfx.Exec(t, `
@@ -456,7 +466,7 @@ func TestWithdrawQuestionAnswerLeavesAManuallyArchivedReminder(t *testing.T) {
 // starts the agent, now and on replay.
 func TestAgentQuestionExplicitMentionStillStartsTheAgent(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 
@@ -479,7 +489,7 @@ func TestAgentQuestionExplicitMentionStillStartsTheAgent(t *testing.T) {
 // answered, and the run keeps its trigger.
 func TestWithdrawQuestionAnswerKeepsAnAnswerARunTook(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 
@@ -524,7 +534,7 @@ func questionAgent(t *testing.T, agentID string) db.Agent {
 // withdrawing the answer then would have the agent act on a second answer.
 func TestWithdrawQuestionAnswerKeepsAnAnswerAFinishedRunReceived(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 
@@ -561,7 +571,7 @@ func dismissQuestion(t *testing.T, commentID string) *testutil.Response {
 // discussion with the agent that asked.
 func TestAgentQuestionDismissClosesWithoutStartingTheAgent(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere("issue_id = $1"), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 	dbfx.Exec(t, `
@@ -606,7 +616,7 @@ func TestAgentQuestionDismissClosesWithoutStartingTheAgent(t *testing.T) {
 // agent's record exists, archived included, and opens up once it is deleted.
 func TestAgentQuestionDismissNeedsPermissionWhileTheAgentExists(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere("issue_id = $1"), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 
 	t.Run("an agent cannot dismiss", func(t *testing.T) {
@@ -648,7 +658,7 @@ func TestAgentQuestionDismissNeedsPermissionWhileTheAgentExists(t *testing.T) {
 // notification step cannot bring it back for a closed question (MUL-11760).
 func TestAgentQuestionDismissAfterAnswerDeleteKeepsReminderArchived(t *testing.T) {
 	f := newSupplementFixture(t, "claude", "running", false)
-	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, f.issueID)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere("issue_id = $1"), f.issueID)
 	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
 
@@ -688,5 +698,40 @@ func TestAgentQuestionDismissAfterAnswerDeleteKeepsReminderArchived(t *testing.T
 	testHandler.announceReopenedQuestions(del, deleted, "member", testUserID)
 	if n := openReminders(); n != 0 {
 		t.Fatalf("a closed question's reminder must stay archived, %d open", n)
+	}
+}
+
+func TestAgentQuestionAnswerWithSupplementalNote(t *testing.T) {
+	f := newSupplementFixture(t, "claude", "running", false)
+	dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
+	question := postAgentComment(t, f.issueID, f.agentID, f.taskID, exportQuestionBody(f.triggerID))
+	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'completed', completed_at = now() WHERE id = $1`, f.taskID)
+
+	// Over-limit note is rejected without closing the question.
+	answerQuestionWithNote(
+		t,
+		question.ID,
+		[]map[string]any{{"question_id": "scope", "option_ids": []string{"filtered"}}},
+		strings.Repeat("x", agentquestion.MaxNoteRunes+1),
+	).Want(http.StatusBadRequest)
+
+	var answered AnswerCommentQuestionResponse
+	answerQuestionWithNote(
+		t,
+		question.ID,
+		[]map[string]any{{"question_id": "scope", "option_ids": []string{"filtered"}}},
+		"  Keep legacy projects untouched.\nSkip mobile for now.  ",
+	).Want(http.StatusCreated).JSON(&answered)
+
+	var payload agentquestion.AnswerPayload
+	if err := json.Unmarshal(answered.Answer.QuestionAnswer, &payload); err != nil {
+		t.Fatalf("decode answer payload: %v", err)
+	}
+	if payload.Note != "Keep legacy projects untouched.\nSkip mobile for now." {
+		t.Fatalf("stored note mismatch: %q", payload.Note)
+	}
+	wantSuffix := "\n\nAdditional note:\nKeep legacy projects untouched.\nSkip mobile for now."
+	if !strings.HasSuffix(answered.Answer.Content, wantSuffix) {
+		t.Fatalf("rendered answer content missing note suffix %q:\n%s", wantSuffix, answered.Answer.Content)
 	}
 }

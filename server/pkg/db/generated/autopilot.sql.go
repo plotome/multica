@@ -291,9 +291,9 @@ type CreateAutopilotRunParams struct {
 // key's 23503 used to refuse it. The trigger must also belong to the run's
 // autopilot, which that cleanup's autopilot_id filter relies on.
 //
-// The run also takes FOR KEY SHARE on the autopilot, the lock the autopilot_id
-// foreign key takes, so the write stays fenced against workspace teardown once
-// that key is gone (see LockWorkspaceAutopilotsForDelete). The trigger check
+// The run also takes FOR KEY SHARE on the autopilot, the lock the dropped
+// autopilot_id foreign key took, so the write is fenced against workspace
+// teardown (see LockWorkspaceAutopilotsForDelete). The trigger check
 // sits inside the autopilot's so the trigger is locked first: teardown deletes
 // the triggers before it locks the autopilots.
 func (q *Queries) CreateAutopilotRun(ctx context.Context, arg CreateAutopilotRunParams) (AutopilotRun, error) {
@@ -528,9 +528,9 @@ type CreateAutopilotTriggerParams struct {
 	CreatedByID     pgtype.UUID        `json:"created_by_id"`
 }
 
-// Takes FOR KEY SHARE on the autopilot, the lock the autopilot_id foreign key
-// takes, so the write stays fenced against workspace teardown once that key is
-// gone (see LockWorkspaceAutopilotsForDelete). An autopilot deleted meanwhile
+// Takes FOR KEY SHARE on the autopilot, the lock the dropped autopilot_id
+// foreign key took, so the write is fenced against workspace teardown (see
+// LockWorkspaceAutopilotsForDelete). An autopilot deleted meanwhile
 // writes no row (pgx.ErrNoRows).
 func (q *Queries) CreateAutopilotTrigger(ctx context.Context, arg CreateAutopilotTriggerParams) (AutopilotTrigger, error) {
 	row := q.db.QueryRow(ctx, createAutopilotTrigger,
@@ -1640,7 +1640,9 @@ func (q *Queries) ListAutopilotRunGCStatuses(ctx context.Context, arg ListAutopi
 }
 
 const listAutopilotRuns = `-- name: ListAutopilotRuns :many
-SELECT id, autopilot_id, trigger_id, source, status, issue_id, task_id, triggered_at, completed_at, failure_reason, trigger_payload, result, created_at, squad_id, planned_at, webhook_delivery_id, quota_reservation_id, reason_code, idempotency_key FROM autopilot_run
+SELECT id, autopilot_id, trigger_id, source, status, issue_id, task_id,
+       triggered_at, completed_at, failure_reason, reason_code, result, created_at
+FROM autopilot_run
 WHERE autopilot_id = $1
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3
@@ -1652,15 +1654,33 @@ type ListAutopilotRunsParams struct {
 	Offset      int32       `json:"offset"`
 }
 
-func (q *Queries) ListAutopilotRuns(ctx context.Context, arg ListAutopilotRunsParams) ([]AutopilotRun, error) {
+type ListAutopilotRunsRow struct {
+	ID            pgtype.UUID        `json:"id"`
+	AutopilotID   pgtype.UUID        `json:"autopilot_id"`
+	TriggerID     pgtype.UUID        `json:"trigger_id"`
+	Source        string             `json:"source"`
+	Status        string             `json:"status"`
+	IssueID       pgtype.UUID        `json:"issue_id"`
+	TaskID        pgtype.UUID        `json:"task_id"`
+	TriggeredAt   pgtype.Timestamptz `json:"triggered_at"`
+	CompletedAt   pgtype.Timestamptz `json:"completed_at"`
+	FailureReason pgtype.Text        `json:"failure_reason"`
+	ReasonCode    pgtype.Text        `json:"reason_code"`
+	Result        []byte             `json:"result"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+// The list shows the result but never the webhook body (up to 256 KiB
+// per run). GetAutopilotRun fetches trigger_payload for the detail view.
+func (q *Queries) ListAutopilotRuns(ctx context.Context, arg ListAutopilotRunsParams) ([]ListAutopilotRunsRow, error) {
 	rows, err := q.db.Query(ctx, listAutopilotRuns, arg.AutopilotID, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AutopilotRun{}
+	items := []ListAutopilotRunsRow{}
 	for rows.Next() {
-		var i AutopilotRun
+		var i ListAutopilotRunsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.AutopilotID,
@@ -1672,15 +1692,9 @@ func (q *Queries) ListAutopilotRuns(ctx context.Context, arg ListAutopilotRunsPa
 			&i.TriggeredAt,
 			&i.CompletedAt,
 			&i.FailureReason,
-			&i.TriggerPayload,
+			&i.ReasonCode,
 			&i.Result,
 			&i.CreatedAt,
-			&i.SquadID,
-			&i.PlannedAt,
-			&i.WebhookDeliveryID,
-			&i.QuotaReservationID,
-			&i.ReasonCode,
-			&i.IdempotencyKey,
 		); err != nil {
 			return nil, err
 		}
@@ -2696,6 +2710,7 @@ WITH task_outcome AS MATERIALIZED (
     FROM agent_task_queue t
     WHERE t.id = $1
       AND t.status IN ('completed', 'failed', 'cancelled')
+    FOR KEY SHARE
 ), locked_run AS MATERIALIZED (
     SELECT ar.id,
            o.task_id,
@@ -2806,6 +2821,13 @@ type SettleAutopilotRunFromTaskRow struct {
 // finalizes its still-reserved quota slot. CAS-guarded on non-terminal
 // autopilot_run.status and absence of any active task for the run so
 // concurrent reconciler replicas settle each run at most once.
+//
+// The reconciler calls this outside a transaction, so nothing else holds the
+// task while its id is copied into autopilot_run.task_id. FOR KEY SHARE takes
+// the lock that column's dropped foreign key took (MUL-11577): the statement
+// waits for a concurrent delete of the task and then settles nothing
+// (pgx.ErrNoRows). It locks the task before the run, as
+// SettleAutopilotRunsByTasks does.
 func (q *Queries) SettleAutopilotRunFromTask(ctx context.Context, arg SettleAutopilotRunFromTaskParams) (SettleAutopilotRunFromTaskRow, error) {
 	row := q.db.QueryRow(ctx, settleAutopilotRunFromTask, arg.TaskID, arg.RunID)
 	var i SettleAutopilotRunFromTaskRow

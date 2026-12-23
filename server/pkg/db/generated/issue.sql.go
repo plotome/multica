@@ -501,10 +501,9 @@ type DeleteIssueParams struct {
 // but a future loader bypass or a new caller skipping the loader would be
 // silently catastrophic without this guard. See incident #1661.
 //
-// Rows that name the issue through a legacy foreign key are not left to it:
-// the caller deletes the issue's tasks and runs DeleteIssueDependents first,
-// in the same transaction (deleteIssueRows). That also clears the issue's
-// wakeups.
+// No foreign key cleans up after the issue (MUL-11577): the caller deletes the
+// issue's tasks and runs DeleteIssueDependents first, in the same transaction
+// (deleteIssueRows). That also clears the issue's wakeups.
 //
 // issue_vcs_pull_request (migration 213) has no FK to issue, so the link rows
 // are not cascaded away. Sweep them here so they go atomically with the issue.
@@ -594,8 +593,8 @@ type DeleteIssueDependentsParams struct {
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
 }
 
-// Does what the legacy foreign keys to the issue do when it is deleted
-// (MUL-11573), so the delete no longer depends on them: every row that names
+// Does what the dropped foreign keys to the issue did when it was deleted
+// (MUL-11573, MUL-11577): every row that names
 // the issue is deleted, except autopilot runs, which keep their history with
 // issue_id cleared. The issue's comments go with what hangs off them: their
 // reactions and attachments, and the trigger_comment_id of any task they
@@ -1988,7 +1987,7 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListI
 }
 
 const listOpenIssues = `-- name: ListOpenIssues :many
-SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
+SELECT i.id, i.workspace_id, i.title, NULL::text AS description, i.status, i.priority,
        i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.requester_user_id,
        i.parent_issue_id, i.position, i.start_date, i.due_date, i.created_at, i.updated_at, i.last_activity_at, i.number, i.project_id, i.metadata, i.stage, i.properties,
        i.revision, i.duplicate_of_issue_id
@@ -2128,6 +2127,8 @@ type ListOpenIssuesRow struct {
 
 // See ListIssues for the semantics of involves_user_id (mirrors the 2-branch
 // filter; member-direct assignment is intentionally excluded).
+// description is always NULL: the list does not return it, so the large
+// column is never read from storage.
 func (q *Queries) ListOpenIssues(ctx context.Context, arg ListOpenIssuesParams) ([]ListOpenIssuesRow, error) {
 	rows, err := q.db.Query(ctx, listOpenIssues,
 		arg.WorkspaceID,

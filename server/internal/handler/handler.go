@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -481,6 +482,10 @@ type Handler struct {
 	// back silently.
 	LLM               *llm.Client
 	issueTitleRunning *atomic.Int32
+	// autoChatTitles maps a chat session id to the title generated from its
+	// first message, until the pass after a reply settles it. In memory only: a
+	// restart just leaves such a title as it is.
+	autoChatTitles *sync.Map
 	// VCSSecretBox encrypts/decrypts per-workspace Git provider access tokens and
 	// webhook secrets at rest (Forgejo / Gitea / GitLab). Nil when
 	// MULTICA_VCS_SECRET_KEY is unset; connect returns 403 and webhook returns 404
@@ -613,11 +618,13 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		}),
 		LLM:               llmClient,
 		issueTitleRunning: &atomic.Int32{},
+		autoChatTitles: &sync.Map{},
 		cfg:               cfg,
 	}
 	// Assigned after construction: the Handler that dispatches is itself built
 	// from this TaskService.
 	taskSvc.CommentTriggers = h
+	taskSvc.ChatReplied = h.refineChatTitleAfterReply
 	h.WebhookDeliveryWorker = NewWebhookDeliveryWorker(h)
 	// The default passthrough scheduler reports sweeper-race recoveries so the
 	// daemon:register refresh fires even without the production batched wiring.

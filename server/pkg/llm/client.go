@@ -38,7 +38,8 @@
 //
 //   - Chat auto-titling — server/internal/handler/chat_title.go. Sends the
 //     first user message of a new chat session, cut to its first 1000 and
-//     last 1000 runes when longer than 2000.
+//     last 1000 runes when longer than 2000. After a reply it sends that
+//     message again with the reply, cut the same way.
 //     Attachments are never included.
 //   - Chat follow-up questions, a.k.a. quick actions —
 //     server/internal/service/chat_quick_actions_generate.go.
@@ -344,6 +345,14 @@ func (c *Client) applyDefaultModel(params *openai.ChatCompletionNewParams) {
 	}
 }
 
+// effectiveModel resolves a request's model the way applyDefaultModel does.
+func (c *Client) effectiveModel(model string) string {
+	if model = strings.TrimSpace(model); model != "" {
+		return model
+	}
+	return c.defaultModel
+}
+
 // Chat performs a non-streaming chat completion. The params are passed through
 // to the SDK verbatim (so tools, response_format, temperature, etc. are all
 // honored); only the model default is applied. The returned *ChatCompletion
@@ -399,6 +408,12 @@ func (c *Client) GenerateText(ctx context.Context, model, systemPrompt, userProm
 		Messages: messages,
 		Model:    shared.ChatModel(strings.TrimSpace(model)),
 	}
+	if isClaudeModel(c.effectiveModel(model)) {
+		// Anthropic requires an output limit on every request, and gateways in
+		// front of it may refuse a request without one. Reasoning stays on: with
+		// it off, Haiku sometimes writes its reasoning into the text.
+		params.MaxCompletionTokens = openai.Int(claudeTextMaxCompletionTokens)
+	}
 
 	completion, err := c.Chat(ctx, params)
 	if err != nil {
@@ -423,8 +438,8 @@ func (c *Client) GenerateText(ctx context.Context, model, systemPrompt, userProm
 // word "JSON" has to appear somewhere in the prompt, or OpenAI-compatible
 // endpoints reject the request outright.
 //
-// This helper is for small, latency-sensitive utility work. For GPT-6 Luna and
-// the GPT-5.6 family it disables reasoning and leaves sampling controls at the
+// This helper is for small, latency-sensitive utility work. For GPT-6 Luna, the
+// GPT-5.6 family and Claude it disables reasoning and leaves sampling controls at the
 // model default. That keeps maxCompletionTokens available to the visible JSON
 // instead of spending it on reasoning, and avoids sampling parameters that
 // those models may reject. Other models keep the caller's temperature so a
@@ -449,14 +464,12 @@ func (c *Client) GenerateJSON(ctx context.Context, model, systemPrompt, userProm
 			OfJSONObject: &shared.ResponseFormatJSONObjectParam{},
 		},
 	}
-	effectiveModel := strings.TrimSpace(model)
-	if effectiveModel == "" {
-		effectiveModel = c.defaultModel
-	}
-	if strings.EqualFold(effectiveModel, "gpt-6-luna") || isGPT56Family(effectiveModel) {
+	effectiveModel := c.effectiveModel(model)
+	if strings.EqualFold(effectiveModel, "gpt-6-luna") || isGPT56Family(effectiveModel) || isClaudeModel(effectiveModel) {
 		// These models default to medium reasoning. This path generates a tiny JSON
 		// object under a strict wall-clock budget, so reasoning would add latency
 		// and consume the completion-token limit without improving the contract.
+		// Current Claude models also reject sampling parameters.
 		params.ReasoningEffort = shared.ReasoningEffortNone
 	} else if temperature > 0 {
 		params.Temperature = openai.Float(temperature)
@@ -549,6 +562,17 @@ func isDeepSeekAPI(baseURL string) bool {
 		return false
 	}
 	return strings.EqualFold(u.Hostname(), deepSeekAPIHost)
+}
+
+// claudeTextMaxCompletionTokens bounds GenerateText on Claude. Its callers want
+// one short line, so this is headroom, mostly for reasoning.
+const claudeTextMaxCompletionTokens = 2048
+
+// isClaudeModel matches Claude ids and gateway aliases for them, such as
+// "claude-haiku-5-5", "anthropic/claude-haiku-5.5" or "my-anthropic-haiku".
+func isClaudeModel(model string) bool {
+	model = strings.ToLower(model)
+	return strings.Contains(model, "claude") || strings.Contains(model, "anthropic")
 }
 
 func isGPT56Family(model string) bool {

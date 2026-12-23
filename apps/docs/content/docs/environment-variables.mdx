@@ -281,7 +281,7 @@ DeepSeek's official API needs no extra setting. DeepSeek models think by default
 
 Three features use this layer, and each one sends workspace content to the endpoint you configure:
 
-- **Chat auto-titling** — the first user message of a new chat session; a message over 2000 characters (runes) is cut to its first 1000 and last 1000. Attachments are never included.
+- **Chat auto-titling** — the first user message of a new chat session; a message over 2000 characters (runes) is cut to its first 1000 and last 1000. After a reply, the same message is sent again together with that reply (cut the same way) while the title is still automatic. Attachments are never included.
 - **Follow-up questions** (the suggestion buttons under an agent reply) — the tail of the conversation: up to 6 messages, with the reply being answered capped at 3000 characters and each older message at 800.
 - **Issue auto-titling** — only when an issue is created with an empty title and a non-empty description (short single-line plain text up to 60 characters promotes directly to the title without calling the model). Sends the sanitized issue description (capped at the first 1000 and last 1000 characters when over 2000); when creating a sub-issue from a comment, also includes up to 800 characters of read-only background context from the sanitized source issue title and anchor comment. Attachment URLs, signed download URLs, and internal mention UUIDs are stripped before sending, and attachment files are never included.
 

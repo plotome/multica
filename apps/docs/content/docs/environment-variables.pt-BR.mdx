@@ -280,7 +280,7 @@ A API oficial da DeepSeek não precisa de configuração extra. Os modelos da De
 
 Três recursos usam essa camada, e cada um envia conteúdo correspondente para o endpoint configurado:
 
-- **Titulação automática de chat** — a primeira mensagem do usuário em uma nova sessão de chat; mensagens com mais de 2000 caracteres (runes) enviam os primeiros 1000 e os últimos 1000. Anexos nunca são incluídos.
+- **Titulação automática de chat** — a primeira mensagem do usuário em uma nova sessão de chat; mensagens com mais de 2000 caracteres (runes) enviam os primeiros 1000 e os últimos 1000. Após uma resposta, enquanto o título ainda for automático, a mesma mensagem é reenviada com a resposta (cortada da mesma forma). Anexos nunca são incluídos.
 - **Perguntas de acompanhamento** (os botões de sugestão abaixo de uma resposta do agente) — o trecho final da conversa: até 6 mensagens, com a resposta sendo respondida limitada a 3000 caracteres e cada mensagem anterior a 800.
 - **Titulação automática de tarefas** — apenas quando uma tarefa é criada sem título e com descrição preenchida (texto simples curto de uma única linha com até 60 caracteres vira diretamente o título sem chamar o modelo). Envia a descrição higienizada da tarefa (limitada aos primeiros 1000 e últimos 1000 caracteres quando ultrapassa 2000); ao criar uma subtarefa a partir de um comentário, inclui também até 800 caracteres de contexto somente leitura do título higienizado da tarefa de origem e do comentário selecionado. URLs de anexos, URLs assinadas de download e UUIDs internos de menções são removidos antes do envio, e arquivos anexados nunca são incluídos.
 

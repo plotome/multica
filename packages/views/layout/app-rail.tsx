@@ -551,7 +551,7 @@ export function AppRail({
           </SortableContext>
         </DndContext>
       )}
-      {!guest && <CreativeRailLink />}
+      {!guest && <CreativeRailLink showLabel={showLabels} />}
       <div className="mt-auto flex flex-col items-center gap-1 pt-2">
         {footerSlot}
         {!guest && wsId && (

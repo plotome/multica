@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,4 +67,50 @@ func TestPrepareLocalWorktreeCopiesDependenciesOutsideTheRepositoryLock(t *testi
 		t.Errorf("worktree is dirty after copying dependencies: %q", status)
 	}
 	wt.Discard(worktreeTestLogger())
+}
+
+// Dependencies are copied without the repository lock. When the conversation's
+// record cannot be written afterwards, the new checkout must be rolled back
+// under that lock again and leave nothing in the way of a retry.
+func TestPersistentLocalWorktreeRollsBackWhenRecordCannotBeWritten(t *testing.T) {
+	repo := newTestRepo(t)
+	params := persistentParamsForTest(t, repo, t.TempDir(), testBranchOwner.AgentID)
+	entry, err := PersistentLocalWorktreeEntryPath(params.PersistentRoot, repo, params.WorkspaceID, params.AgentID, params.ConversationKind, params.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branches := gitRun(t, repo, "branch", "--list")
+
+	original := materializeWorktree
+	t.Cleanup(func() { materializeWorktree = original })
+	materializeWorktree = func(ctx context.Context, opts worktreemat.MaterializeOptions) (worktreemat.MaterializeResult, error) {
+		// A directory cannot be replaced by the record file.
+		state := filepath.Join(entry, persistentLocalWorktreeStateFile)
+		if err := os.RemoveAll(state); err != nil {
+			t.Error(err)
+		}
+		if err := os.MkdirAll(filepath.Join(state, "blocked"), 0o755); err != nil {
+			t.Error(err)
+		}
+		return original(ctx, opts)
+	}
+	if _, err := PrepareLocalWorktree(params, worktreeTestLogger()); err == nil {
+		t.Fatal("prepare succeeded without a conversation record")
+	}
+	if got := gitRun(t, repo, "branch", "--list"); got != branches {
+		t.Errorf("branches after rollback = %q, want %q", got, branches)
+	}
+	if got := strings.Count(gitRun(t, repo, "worktree", "list", "--porcelain"), "worktree "); got != 1 {
+		t.Errorf("registered worktrees after rollback = %d, want only the repository", got)
+	}
+	if _, err := os.Stat(entry); !os.IsNotExist(err) {
+		t.Errorf("conversation entry still exists after rollback: %v", err)
+	}
+
+	materializeWorktree = original
+	wt, err := PrepareLocalWorktree(params, worktreeTestLogger())
+	if err != nil {
+		t.Fatalf("retry after rollback: %v", err)
+	}
+	removePersistentForTest(t, wt)
 }

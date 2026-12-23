@@ -139,12 +139,13 @@
         "TestAcquireLocalDirectoryLockSerializesPersistentDocConversation",
         "TestPrunePersistentDocWorktreesUsesIdleRetentionAndLock",
         "TestPrunePersistentLocalWorktreesIgnoresParentUpdatedAt",
-        "TestPrunePersistentLocalWorktreesReportsDeletedRepository"
+        "TestPrunePersistentLocalWorktreesReportsDeletedRepository",
+        "TestPersistentLocalWorktreeRollsBackWhenRecordCannotBeWritten"
       ],
       "issue": "MYA-789, MYA-830, MYA-1537 (#4, #8, #40, #61, #62)",
       "kind": "feature",
       "reason": "Conversation work must survive separate daemon tasks, interrupted preparation and growing local ref counts.",
-      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4. Upstream's stable worktree path (#13434) still removes the checkout after each task, so it does not replace this patch; its reuse path runs only when persistent worktrees are off."
+      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4. Upstream's stable worktree path (#13434) still removes the checkout after each task, so it does not replace this patch; its reuse path runs only when persistent worktrees are off. Dependencies are copied after the repository lock is released, so a record that cannot be written retakes that lock before rolling back a new checkout."
     },
     {
       "id": "per-task-codex-processes",
@@ -580,7 +581,7 @@
       "issue": "MYA-3037",
       "kind": "feature",
       "reason": "Authors open the creative studio from the Multica rail on web and desktop instead of a separate browser tab, signed in as themselves.",
-      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink showLabel={showLabels} /> after the sortable spaces, sized like RailSpaceLink (follow it when upstream restyles the rail), and v1-sidebar.tsx renders <CreativeSidebarLink /> under its top rows for workspaces on the multica_v1 single sidebar. The iframe lives in <CreativeStudioHost />, mounted once beside the routed content in DashboardLayout (web) and next to <TabContent /> in both desktop-layout.tsx shells (classic and V1), so leaving the page hides the studio instead of reloading it; CreativePage only marks it shown. Keep creative-bridge/v1 messages and the `creative` reserved slug. The page's address names the open manuscript and is the only history (useStudioAddress), so tab-subject.ts, tab-presentation.ts and the desktop resourceKeyForUrl tell manuscripts apart; openLink rewrites manuscript links, with earlier studio origins from MULTICA_CREATIVE_LINK_ORIGINS via /api/config; a desktop issue or doc window hands creative pages to a main window through upstream's openInMainWindow (#13524), which replaced the fork's own handoff. Drop the patch only if the studio stops being embedded.",
+      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink showLabel={showLabels} /> after the sortable spaces, sized like RailSpaceLink (follow it when upstream restyles the rail), and v1-sidebar.tsx renders <CreativeSidebarLink /> under its top rows for workspaces on the multica_v1 single sidebar. The iframe lives in <CreativeStudioHost />, mounted once beside the routed content in DashboardLayout (web) and next to <TabContent /> in the single desktop-layout.tsx shell, so leaving the page hides the studio instead of reloading it; CreativePage only marks it shown. Keep creative-bridge/v1 messages and the `creative` reserved slug. The page's address names the open manuscript and is the only history (useStudioAddress), so tab-subject.ts, tab-presentation.ts and the desktop resourceKeyForUrl tell manuscripts apart; openLink rewrites manuscript links, with earlier studio origins from MULTICA_CREATIVE_LINK_ORIGINS via /api/config; a desktop issue or doc window hands creative pages to a main window through upstream's openInMainWindow (#13524), which replaced the fork's own handoff. Drop the patch only if the studio stops being embedded.",
       "introduced_by": "517bd7c96a852c4459c8ab4e2a58aa89660ec704",
       "required_files": [
         "packages/views/creative/bridge.ts",
@@ -840,7 +841,7 @@
       "issue": "Owner request in chat, 2026-12-23",
       "kind": "feature",
       "reason": "A vague first message leaves a chat unrecognizable in the sidebar, so the title is generated again from the agent's reply.",
-      "merge_notes": "Never replace a title the user typed. Keep the output limit and omitted sampling parameters for Claude models; without them the gateway rejects every assist request. Retire this if upstream titles chats from the reply."
+      "merge_notes": "Never replace a title the user typed. Keep the output limit and omitted sampling parameters for Claude models; without them the gateway rejects every assist request. Upstream's rolling project chat summary (#13530) goes through the same call, so the limit must stay large enough for it. Retire this if upstream titles chats from the reply."
     },
     {
       "id": "runtime-quota-by-account",

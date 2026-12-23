@@ -168,9 +168,14 @@ func TestGenerateTextSendsOutputLimitToClaudeOnly(t *testing.T) {
 			if _, err := c.GenerateText(context.Background(), "", "system", "user"); err != nil {
 				t.Fatalf("GenerateText failed: %v", err)
 			}
-			_, hasLimit := gotBody["max_completion_tokens"]
+			limit, hasLimit := gotBody["max_completion_tokens"].(float64)
 			if hasLimit != wantLimit {
 				t.Fatalf("limit=%v, want %v: %#v", hasLimit, wantLimit, gotBody)
+			}
+			// A project chat summary is up to 3500 runes, about two tokens
+			// each in Chinese, and a reply cut at the limit is an error.
+			if hasLimit && limit < 2*3500 {
+				t.Fatalf("limit=%v cannot hold a project chat summary", limit)
 			}
 		})
 	}

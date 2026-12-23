@@ -92,7 +92,7 @@ Rules:
 // currentTitle is the session's title as observed at trigger time (the
 // default/original title). sourceText is the user's first message, which the
 // model condenses into a title.
-func (h *Handler) maybeGenerateChatTitleAsync(workspaceID, userID string, sessionID pgtype.UUID, currentTitle, sourceText string) {
+func (h *Handler) maybeGenerateChatTitleAsync(_, _ string, sessionID pgtype.UUID, currentTitle, sourceText string) {
 	// Short-circuit before spawning a goroutine when the LLM layer is disabled
 	// (self-hosted without MULTICA_LLM_API_KEY / MULTICA_LLM_BASE_URL): the
 	// original title is kept as-is, exactly matching pre-feature behavior.
@@ -103,6 +103,19 @@ func (h *Handler) maybeGenerateChatTitleAsync(workspaceID, userID string, sessio
 		return
 	}
 
+	h.runChatTitleGeneration(sessionID, func(ctx context.Context) (db.ChatSession, bool, error) {
+		updated, applied, err := h.generateChatSessionTitle(ctx, sessionID, currentTitle, sourceText)
+		if applied && h.autoChatTitles != nil {
+			// Lets the pass after the reply tell this title from a manual one.
+			h.autoChatTitles.Store(uuidToString(sessionID), updated.Title)
+		}
+		return updated, applied, err
+	})
+}
+
+// runChatTitleGeneration runs generate on a detached goroutine and publishes
+// the title it wrote. See maybeGenerateChatTitleAsync for the constraints.
+func (h *Handler) runChatTitleGeneration(sessionID pgtype.UUID, generate func(context.Context) (db.ChatSession, bool, error)) {
 	go func() {
 		// Panic containment: this goroutine is detached from the HTTP request,
 		// so chi's Recoverer middleware is NOT in the call stack. A panic
@@ -122,7 +135,7 @@ func (h *Handler) maybeGenerateChatTitleAsync(workspaceID, userID string, sessio
 		ctx, cancel := context.WithTimeout(context.Background(), chatTitleGenTimeout)
 		defer cancel()
 
-		updated, applied, err := h.generateChatSessionTitle(ctx, sessionID, currentTitle, sourceText)
+		updated, applied, err := generate(ctx)
 		if err != nil {
 			// Timeout, upstream 4xx/5xx, empty choices, etc. Log-and-forget:
 			// the send already succeeded and the original title stands.
@@ -141,7 +154,7 @@ func (h *Handler) maybeGenerateChatTitleAsync(workspaceID, userID string, sessio
 		// Reuse the existing chat:session_updated realtime channel so the
 		// frontend refreshes the title in place, identical to a manual rename.
 		resolvedSessionID := uuidToString(updated.ID)
-		h.publishChat(protocol.EventChatSessionUpdated, workspaceID, "member", userID, resolvedSessionID, protocol.ChatSessionUpdatedPayload{
+		h.publishChat(protocol.EventChatSessionUpdated, uuidToString(updated.WorkspaceID), "member", uuidToString(updated.CreatorID), resolvedSessionID, protocol.ChatSessionUpdatedPayload{
 			ChatSessionID: resolvedSessionID,
 			Title:         updated.Title,
 			UpdatedAt:     timestampToString(updated.UpdatedAt),
@@ -162,10 +175,15 @@ func (h *Handler) maybeGenerateChatTitleAsync(workspaceID, userID string, sessio
 //     the CAS write hit a real DB error. Callers treat this as best-effort and
 //     keep the original title.
 func (h *Handler) generateChatSessionTitle(ctx context.Context, sessionID pgtype.UUID, currentTitle, sourceText string) (db.ChatSession, bool, error) {
+	return h.generateChatTitleFrom(ctx, sessionID, currentTitle, chatTitleSystemPrompt, chatTitleSourceText(sourceText))
+}
+
+// generateChatTitleFrom is generateChatSessionTitle for a prepared prompt.
+func (h *Handler) generateChatTitleFrom(ctx context.Context, sessionID pgtype.UUID, currentTitle, systemPrompt, prompt string) (db.ChatSession, bool, error) {
 	// DefaultModel() is used implicitly by GenerateText when model == "": a
 	// deployment configures MULTICA_LLM_DEFAULT_MODEL (or the built-in
 	// gpt-6-luna fallback) — no model is threaded through from the frontend.
-	raw, err := h.LLM.GenerateText(ctx, "", chatTitleSystemPrompt, chatTitleSourceText(sourceText))
+	raw, err := h.LLM.GenerateText(ctx, "", systemPrompt, prompt)
 	if err != nil {
 		return db.ChatSession{}, false, err
 	}
@@ -174,6 +192,9 @@ func (h *Handler) generateChatSessionTitle(ctx context.Context, sessionID pgtype
 	if title == "" {
 		// Model returned only quotes/punctuation/whitespace — treat as "no
 		// usable title" and fall back silently to the original.
+		return db.ChatSession{}, false, nil
+	}
+	if title == currentTitle {
 		return db.ChatSession{}, false, nil
 	}
 

@@ -150,6 +150,31 @@ func TestGenerateText(t *testing.T) {
 	}
 }
 
+func TestGenerateTextSendsOutputLimitToClaudeOnly(t *testing.T) {
+	for model, wantLimit := range map[string]bool{
+		"anthropic/claude-haiku-5.5": true,
+		"gpt-6-luna":                 false,
+		"gateway-model":              false,
+	} {
+		t.Run(model, func(t *testing.T) {
+			var gotBody map[string]any
+			srv := stubUpstream(t, func(w http.ResponseWriter, body map[string]any) {
+				gotBody = body
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"id":"cmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"Title"},"finish_reason":"stop"}]}`)
+			})
+			c := New(Config{APIKey: "k", BaseURL: srv.URL, DefaultModel: model})
+			if _, err := c.GenerateText(context.Background(), "", "system", "user"); err != nil {
+				t.Fatalf("GenerateText failed: %v", err)
+			}
+			_, hasLimit := gotBody["max_completion_tokens"]
+			if hasLimit != wantLimit {
+				t.Fatalf("limit=%v, want %v: %#v", hasLimit, wantLimit, gotBody)
+			}
+		})
+	}
+}
+
 func TestGenerateTextRejectsTruncatedContent(t *testing.T) {
 	srv := stubUpstream(t, func(w http.ResponseWriter, body map[string]any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -173,6 +198,8 @@ func TestGenerateJSONModelParameters(t *testing.T) {
 		{name: "configured GPT-6 Luna", defaultModel: "gpt-6-luna", wantModel: "gpt-6-luna", disableReasoning: true},
 		{name: "requested GPT-6 Luna", defaultModel: "gateway-model", requestModel: "gpt-6-luna", wantModel: "gpt-6-luna", disableReasoning: true},
 		{name: "configured GPT-5.6", defaultModel: "gpt-5.6-luna", wantModel: "gpt-5.6-luna", disableReasoning: true},
+		{name: "configured Claude", defaultModel: "claude-haiku-5-5", wantModel: "claude-haiku-5-5", disableReasoning: true},
+		{name: "gateway alias for Claude", defaultModel: "my-anthropic-haiku", wantModel: "my-anthropic-haiku", disableReasoning: true},
 		{name: "configured gateway", defaultModel: "gateway-model", wantModel: "gateway-model"},
 		{name: "requested gateway", requestModel: "gateway-model", wantModel: "gateway-model"},
 	} {

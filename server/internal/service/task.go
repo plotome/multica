@@ -94,6 +94,9 @@ type TaskService struct {
 	// state for a self-hosted deployment with no MULTICA_LLM_* configuration.
 	// Wired in router.go from the same *llm.Client that backs chat auto-titling.
 	QuickActions ChatQuickActionsLLM
+	// ChatReplied runs after a Chat turn's ordinary text reply is committed and
+	// broadcast. It must not block: completion waits for it. Nil disables it.
+	ChatReplied func(sessionID pgtype.UUID, reply string)
 	// CommentTriggers starts the agents mentioned in a run's final output when
 	// CompleteTask saves that output as the agent's comment. Posted comments run
 	// the trigger pipeline from their own request. Nil disables the dispatch.
@@ -5764,6 +5767,11 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 			// Detached: the reply is already delivered and the user's next turn
 			// must never wait on suggestions.
 			s.GenerateChatQuickActionsAsync(task, ChatQuickActionsAutomatic)
+		}
+		if s.ChatReplied != nil && chatAssistantMsg != nil &&
+			chatAssistantMsg.MessageKind == protocol.ChatMessageKindMessage &&
+			strings.TrimSpace(chatAssistantMsg.Content) != "" {
+			s.ChatReplied(task.ChatSessionID, chatAssistantMsg.Content)
 		}
 	}
 

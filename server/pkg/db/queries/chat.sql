@@ -1361,6 +1361,15 @@ WHERE message.chat_session_id = $1
 ORDER BY message.created_at DESC, message.id DESC
 LIMIT $2;
 
+-- name: GetFirstChatUserMessage :one
+-- The message a Chat's deterministic title was derived from.
+SELECT * FROM chat_message
+WHERE chat_session_id = $1
+  AND role = 'user'
+  AND message_kind = 'message'
+ORDER BY created_at ASC, id ASC
+LIMIT 1;
+
 -- name: GetChatMessage :one
 SELECT * FROM chat_message
 WHERE id = $1;

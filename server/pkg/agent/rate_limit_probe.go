@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,6 +55,7 @@ const (
 	antigravityVersionTimeout  = 5 * time.Second
 	antigravityUsageTimeout    = 25 * time.Second
 	grokUsageTimeout           = 8 * time.Second
+	claudeAuthStatusTimeout    = 5 * time.Second
 )
 
 var rateLimitProbeProviders = map[string]bool{
@@ -81,6 +84,83 @@ func ProbeRateLimits(ctx context.Context, provider string, cmd Command) (*RateLi
 	default:
 		return nil, nil
 	}
+}
+
+// SupportsAccountProbe reports whether provider's CLI can name its signed-in
+// account without reporting quota. Claude Code only reports quota during a
+// task, so the daemon learns the account separately.
+func SupportsAccountProbe(provider string) bool {
+	return provider == "claude"
+}
+
+// ProbeAccountKey returns the AccountKey of the subscription account cmd is
+// signed in to, or "" when there is none.
+func ProbeAccountKey(ctx context.Context, provider string, cmd Command) (string, error) {
+	if !SupportsAccountProbe(provider) {
+		return "", nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, claudeAuthStatusTimeout)
+	defer cancel()
+	probeCmd, miseEnv, cleanup, err := prepareProbeCommand(probeCtx, cmd, "claude")
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	stdout, _, err := runProbeCommand(probeCtx, claudeAuthStatusTimeout, miseEnv, probeCmd, "auth", "status", "--json")
+	// A signed-out CLI exits non-zero but still prints its status.
+	if key, ok := parseClaudeAuthStatus(stdout); ok {
+		return key, nil
+	}
+	if err == nil {
+		err = errors.New("claude auth status returned no status")
+	}
+	return "", err
+}
+
+func parseClaudeAuthStatus(stdout []byte) (key string, ok bool) {
+	var status struct {
+		LoggedIn   *bool  `json:"loggedIn"`
+		AuthMethod string `json:"authMethod"`
+		Email      string `json:"email"`
+		OrgID      string `json:"orgId"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(stdout), &status); err != nil || status.LoggedIn == nil {
+		return "", false
+	}
+	if !*status.LoggedIn || status.AuthMethod != "claude.ai" {
+		return "", true
+	}
+	return rateLimitAccountKey("claude", status.OrgID, status.Email), true
+}
+
+func parseCodexAccount(raw json.RawMessage) string {
+	var result struct {
+		Account *struct {
+			Type  string `json:"type"`
+			Email string `json:"email"`
+		} `json:"account"`
+		WorkspaceRouting *struct {
+			ChatGPTAccountID string `json:"chatgptAccountId"`
+		} `json:"workspaceRouting"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil || result.Account == nil || result.Account.Type != "chatgpt" || result.WorkspaceRouting == nil {
+		return ""
+	}
+	return rateLimitAccountKey("codex", result.WorkspaceRouting.ChatGPTAccountID, result.Account.Email)
+}
+
+// rateLimitAccountKey digests an account identity so the server can match
+// runtimes without learning who is signed in. Both parts are required: plan
+// limits are per member of an organization, and an email alone would make the
+// digest guessable.
+func rateLimitAccountKey(provider, orgID, email string) string {
+	orgID = strings.ToLower(strings.TrimSpace(orgID))
+	email = strings.ToLower(strings.TrimSpace(email))
+	if orgID == "" || email == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(provider + "\x00" + orgID + "\x00" + email))
+	return hex.EncodeToString(sum[:16])
 }
 
 func sortRateLimitWindows(windows []RateLimitWindow) {
@@ -308,6 +388,9 @@ func probeCodexRateLimits(ctx context.Context, cmd Command) (*RateLimitSnapshot,
 	scanner := bufio.NewScanner(stdoutR)
 	scanner.Buffer(make([]byte, 0, 64<<10), rateLimitProbeMaxBodyBytes)
 	sentRead := false
+	var snap *RateLimitSnapshot
+	var accountKey string
+	accountRead := false
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 || line[0] != '{' {
@@ -336,7 +419,17 @@ func probeCodexRateLimits(ctx context.Context, cmd Command) (*RateLimitSnapshot,
 				}
 				return nil, err
 			}
+			// Best effort: a CLI that cannot name the account still reports quota.
+			if err := writeRPC(map[string]any{"jsonrpc": "2.0", "id": 3, "method": "account/read", "params": map[string]any{"refreshToken": false}}); err != nil {
+				accountRead = true
+			}
 			continue
+		}
+		if *env.ID == 3 {
+			accountRead = true
+			if env.Error == nil {
+				accountKey = parseCodexAccount(env.Result)
+			}
 		}
 		if *env.ID == 2 {
 			if env.Error != nil {
@@ -355,14 +448,21 @@ func probeCodexRateLimits(ctx context.Context, cmd Command) (*RateLimitSnapshot,
 				return nil, nil
 			}
 			sortRateLimitWindows(u.windows)
-			return &RateLimitSnapshot{
+			snap = &RateLimitSnapshot{
 				PlanType:   u.planType,
 				Status:     u.status,
 				Windows:    u.windows,
 				Credits:    u.credits,
 				ObservedAt: time.Now().UTC(),
-			}, nil
+			}
 		}
+		if snap != nil && accountRead {
+			break
+		}
+	}
+	if snap != nil {
+		snap.AccountKey = accountKey
+		return snap, nil
 	}
 	if probeCtx.Err() != nil {
 		return nil, probeCtx.Err()

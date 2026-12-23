@@ -437,6 +437,7 @@ var (
 	// probeRateLimits is an indirection over agent.ProbeRateLimits so tests
 	// can exercise periodic runtime quota probing without spawning CLIs.
 	probeRateLimits = agent.ProbeRateLimits
+	probeAccountKey = agent.ProbeAccountKey
 
 	// lookPath is an indirection over exec.LookPath so registration tests can
 	// resolve custom runtime-profile commands without manipulating the
@@ -648,11 +649,12 @@ type Daemon struct {
 	versionsMu    sync.RWMutex      // guards agentVersions
 	agentVersions map[string]string // provider -> detected CLI version (set during registration)
 
-	// rateLimitMu guards rateLimitLastPosted, shared between task-time rate-limit
+	// rateLimitMu guards rateLimitLastPosted and rateLimitAccounts, shared between task-time rate-limit
 	// reporting and periodic daemon probing so a partial task snapshot cannot be
 	// masked by stale probe deduplication state.
 	rateLimitMu         sync.Mutex
 	rateLimitLastPosted map[string]agent.RateLimitSnapshot
+	rateLimitAccounts   map[string]string // runtime ID -> last probed AccountKey
 
 	// registerSerial holds one mutex per workspace (workspace_id ->
 	// *sync.Mutex), serializing the "send Register, record what it carried"
@@ -11520,7 +11522,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// MUL-9427: forward the account's rate-limit state the CLI reports, so the
 	// runtime pages show how much of the plan's windows is left.
 	observeRateLimits, stopRateLimitFlush := d.startRateLimitFlush(ctx, task.ID, task.RuntimeID, taskLog)
-	execOpts.OnRateLimits = observeRateLimits
+	execOpts.OnRateLimits = func(s agent.RateLimitSnapshot) {
+		if !overridesCLILogin(agentEnvOverrides) {
+			s.AccountKey = d.rateLimitAccount(task.RuntimeID)
+		}
+		observeRateLimits(s)
+	}
 	defer stopRateLimitFlush()
 	if provider == "codex" {
 		login := codexMcpLogin{

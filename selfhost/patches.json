@@ -619,6 +619,10 @@
         {
           "file": "packages/views/creative/creative-rail-link.test.tsx",
           "name": "shows its short label only where the rail shows labels"
+        },
+        {
+          "file": "packages/views/creative/creative-page.test.tsx",
+          "name": "follows back when the page never rendered the studio's own move"
         }
       ]
     },

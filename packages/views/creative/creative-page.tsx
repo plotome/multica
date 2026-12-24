@@ -120,6 +120,25 @@ function useStudioAddress(shown: boolean, send: (location: CreativeLocation) => 
     send(location);
   }, [here, search, send]);
 
+  // On the web a query-only move changes the URL before the page renders it.
+  // Going back in that gap returns to the address last rendered, so nothing
+  // above re-runs and the studio would stay on the manuscript just left.
+  useEffect(() => {
+    const onPopState = () => {
+      if (requested.current.length === 0) return;
+      const { slug: workspace } = current.current;
+      if (!workspace || window.location.pathname !== creativePath(workspace)) return;
+      const location = parseCreativeLocation(new URLSearchParams(window.location.search), window.location.hash);
+      if (!location) return;
+      requested.current = [];
+      if (creativeSearch(location) === creativeSearch(studio.current)) return;
+      studio.current = location;
+      send(location);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [send]);
+
   return useMemo(
     () => ({
       /** The manuscript a (re)loading studio starts on; null lets it restore its own. */

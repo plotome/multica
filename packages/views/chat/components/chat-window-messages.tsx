@@ -15,7 +15,6 @@ import { ChatApprovalPanel } from "../../common/task-transcript/task-approval-pa
 import { latestAssistantTaskId } from "../lib/latest-assistant-task";
 import type { ChatAnnotationPagesSource } from "./use-chat-annotations";
 import {
-  CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX,
   isProjectKickoffTurn,
   isVisibleChatMessage,
   mergeOptimisticMessages,
@@ -164,11 +163,6 @@ export function ChatWindowMessages({
     onPromptHistoryChange?.(promptHistory);
   }, [onPromptHistoryChange, promptHistory]);
 
-  // Older pages prepend rows without changing the newest window's indices.
-  const olderMessageCount = useMemo(
-    () => pages.slice(1).reduce((count, page) => count + page.messages.length, 0),
-    [pages],
-  );
   const showSkeleton =
     !!sessionId && optimisticMessages.length === 0 && (isLoading || pendingTaskLoading);
   const visibleMessages = useMemo(
@@ -211,9 +205,6 @@ export function ChatWindowMessages({
             messages={messages}
             pendingTask={pendingTask}
             availability={availability}
-            firstItemIndex={messages.length > 0
-              ? CHAT_VIRTUOSO_INITIAL_FIRST_ITEM_INDEX - olderMessageCount
-              : 0}
             hasOlderMessages={!!hasNextPage}
             isFetchingOlderMessages={isFetchingNextPage}
             onLoadOlderMessages={() => void fetchNextPage()}

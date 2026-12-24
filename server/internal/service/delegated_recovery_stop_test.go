@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -292,7 +293,10 @@ func TestDelegatedRecoveryStopsPendingSignalWithNoticeAndAlert(t *testing.T) {
 // An older daemon reports Claude's hourly limit as a catchall. The server
 // relabels it, so the second refusal already ends the loop.
 func TestFailTaskHourlySubscriptionLimitStopsRecoveryLoop(t *testing.T) {
-	const raw = "claude exited with error: exit status 1\nYou've hit your 5-hour limit · resets 2pm (UTC)"
+	// A reset within five hours continues the run instead of ending it, so name an
+	// hour that has just passed: the next one is always most of a day away.
+	raw := "claude exited with error: exit status 1\nYou've hit your 5-hour limit · resets " +
+		time.Now().UTC().Add(-time.Hour).Format("3pm") + " (UTC)"
 	for _, reported := range []string{"", string(taskfailure.ReasonAgentUnknown), processFailure} {
 		t.Run("reported_"+reported, func(t *testing.T) {
 			f, svc := seedDelegatedFailureFixture(t)

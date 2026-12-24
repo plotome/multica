@@ -2,7 +2,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setApiInstance } from "@multica/core/api";
+import { ApiError, setApiInstance } from "@multica/core/api";
 import type { ApiClient } from "@multica/core/api/client";
 import { projectKeys } from "@multica/core/projects/queries";
 import { useModalStore } from "@multica/core/modals";
@@ -11,7 +11,6 @@ import type { Project } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { useProjectTabStore } from "@multica/core/projects/tab-store";
-import { getIssueSurfaceViewStore } from "@multica/core/issues/stores";
 import { ProjectDetail } from "./project-detail";
 
 const mocks = vi.hoisted(() => ({
@@ -21,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   copyText: vi.fn(),
   copyTextAndHtml: vi.fn(),
   deleteProject: vi.fn(),
+  updateProject: vi.fn(),
   getProject: vi.fn(),
   getProjectMembers: vi.fn(),
   getProjectSubscription: vi.fn(),
@@ -55,6 +55,7 @@ vi.mock("@multica/core/workspace/queries", () => ({
     queryKey: ["members"],
     queryFn: async () => [{ user_id: "user-1", name: "User One", role: mocks.role }],
   }),
+  runtimeListOptions: () => ({ queryKey: ["runtimes"], queryFn: async () => [] }),
   agentListOptions: () => ({ queryKey: ["agents"], queryFn: async () => [] }),
   workspaceListOptions: () => ({
     queryKey: ["workspaces"],
@@ -85,14 +86,6 @@ vi.mock("./project-workbench", () => ({
     >
       {menu}
     </div>
-  ),
-}));
-
-vi.mock("./project-workbench-lead-picker", () => ({
-  ProjectWorkbenchLeadPicker: ({ variant }: { variant: string }) => (
-    <button type="button" data-testid={`project-workbench-lead-picker-${variant}`}>
-      Activate Lead Agent
-    </button>
   ),
 }));
 
@@ -260,13 +253,8 @@ vi.mock("./project-resources-section", () => ({
 }));
 
 vi.mock("./project-insights", () => ({
-  ProjectInsights: ({ onFilter, onShowActivity, readOnly }: {
-    onFilter: (filter: unknown) => void;
-    onShowActivity: () => void;
-    readOnly?: boolean;
-  }) => (
-    <div data-testid="project-insights" data-read-only={String(!!readOnly)}>
-      <button type="button" onClick={() => onFilter({ kind: "label", id: "label-1" })}>Filter by Design</button>
+  ProjectInsights: ({ onShowActivity }: { onShowActivity: () => void }) => (
+    <div data-testid="project-insights">
       <button type="button" onClick={onShowActivity}>View all activity</button>
     </div>
   ),
@@ -322,9 +310,10 @@ vi.mock("../../layout/animated-right-sidebar", () => ({
   useRightSidebarShortcut: vi.fn(),
   useAnimatedRightSidebarState: (initialOpen: boolean) => ({
     open: initialOpen,
-    visualOpen: initialOpen,
-    motionEnabled: false,
-    beginToggle: vi.fn(),
+    defaultOpen: initialOpen,
+    toggle: vi.fn(),
+    panelRef: { current: null },
+    contentRef: { current: null },
     handleResize: vi.fn(),
   }),
 }));
@@ -394,6 +383,7 @@ beforeEach(() => {
   pending = deferred();
   mocks.copyText.mockReset().mockResolvedValue(true);
   mocks.copyTextAndHtml.mockReset().mockResolvedValue(true);
+  mocks.updateProject.mockReset();
   mocks.deleteProject.mockReset().mockReturnValue(pending.promise);
   mocks.getProject.mockReset().mockResolvedValue(PROJECT);
   mocks.getProjectMembers.mockReset().mockResolvedValue({ members: [], manager_id: null });
@@ -401,6 +391,7 @@ beforeEach(() => {
   mocks.setProjectSubscription.mockReset().mockImplementation(async (_id: string, subscribed: boolean) => subscribed);
   setApiInstance({
     deleteProject: mocks.deleteProject,
+    updateProject: mocks.updateProject,
     getProject: mocks.getProject,
     getProjectMembers: mocks.getProjectMembers,
     getProjectSubscription: mocks.getProjectSubscription,
@@ -462,18 +453,6 @@ describe("ProjectDetail tabs", () => {
     renderProjectDetail();
     await userEvent.click(screen.getByRole("button", { name: "View all activity" }));
     expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=activity");
-  });
-
-  it("opens the Issues tab filtered to a breakdown row", async () => {
-    const store = getIssueSurfaceViewStore("project:project-1");
-    store.setState({ statusFilters: ["todo"], assigneeTypeFilter: "members" });
-    renderProjectDetail();
-    await userEvent.click(screen.getByRole("button", { name: "Filter by Design" }));
-    expect(store.getState().labelFilters).toEqual(["label-1"]);
-    expect(store.getState().statusFilters).toEqual([]);
-    expect(store.getState().assigneeTypeFilter).toBe("all");
-    expect(mocks.replace).toHaveBeenCalledWith("/test-workspace/projects/project-1?tab=issues");
-    store.getState().clearFilters();
   });
 
   it("shows the issue views for ?tab=issues and remembers that choice", () => {
@@ -558,12 +537,11 @@ describe("ProjectDetail for a guest", () => {
     expect(screen.getByTestId("project-resources")).toHaveAttribute("data-read-only", "true");
   });
 
-  it("locks the properties and passes read-only to the insights", () => {
+  it("locks the properties for guests", () => {
     renderProjectDetail();
     const properties = screen.getByTestId("project-properties");
     expect(within(properties).getByRole("button", { name: "No lead" }).closest("[inert]")).not.toBeNull();
     expect(within(properties).getByText("Guests can view this project, but cannot change its properties.")).toBeInTheDocument();
-    expect(screen.getByTestId("project-insights")).toHaveAttribute("data-read-only", "true");
   });
 
   it("does not ask for the members of a private project it was shared", async () => {
@@ -665,6 +643,42 @@ describe("ProjectDetail copy link with title", () => {
 
     expect(mocks.toastError).toHaveBeenCalledWith("Failed to copy link");
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProjectDetail access refresh", () => {
+  const queryKey = projectKeys.detail("workspace-1", PROJECT.id);
+
+  it.each([403, 404])("discards a cached project after a %i and allows access to return", async (status) => {
+    renderProjectDetail();
+    expect(screen.getByTestId("project-description")).toBeInTheDocument();
+    const denial = new ApiError("Unavailable", status, "Unavailable");
+    mocks.getProject.mockRejectedValueOnce(denial);
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey, exact: true });
+    });
+    expect(await screen.findByText("Project not found")).toBeInTheDocument();
+    expect(screen.queryByTestId("project-description")).not.toBeInTheDocument();
+    expect(qc.getQueryData(queryKey)).toBeUndefined();
+    expect(qc.getQueryState(queryKey)?.error).toBe(denial);
+    expect(mocks.getProject).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey, exact: true });
+    });
+    expect(await screen.findByTestId("project-description")).toBeInTheDocument();
+  });
+
+  it("keeps the current project on a transient refetch failure", async () => {
+    renderProjectDetail();
+    const failure = new ApiError("Unavailable", 503, "Service Unavailable");
+    mocks.getProject.mockRejectedValueOnce(failure);
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey, exact: true });
+    });
+    expect(qc.getQueryState(queryKey)?.error).toBe(failure);
+    expect(qc.getQueryData(queryKey)).toEqual(PROJECT);
+    expect(screen.getByTestId("project-description")).toBeInTheDocument();
   });
 });
 
@@ -940,6 +954,7 @@ describe("ProjectDetail mobile layout", () => {
 
 describe("ProjectDetail shared project with private Lead chat", () => {
   it("renders standard shared project view and hides owner-only chat actions for a second member", () => {
+    qc.setQueryData(["agents"], [{ id: "agent-lead", name: "Lead" }]);
     qc.setQueryData(["workspaces"], [
       { id: "workspace-1", feature_flags: { multica_v1: true } },
     ]);
@@ -953,7 +968,7 @@ describe("ProjectDetail shared project with private Lead chat", () => {
     renderProjectDetail();
 
     expect(screen.queryByTestId("project-workbench")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("project-workbench-lead-picker-activate")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("activate-project-workbench-btn")).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Overview" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Issues\s*3/ })).toBeInTheDocument();
   });
@@ -1053,7 +1068,47 @@ describe("ProjectDetail shared project with private Lead chat", () => {
     expect(await screen.findByTestId("project-workbench")).toBeInTheDocument();
   });
 
+  it("lets only the private owner confirm the current lead and reopen the existing chat", async () => {
+    qc.setQueryData(["workspaces"], [
+      { id: "workspace-1", feature_flags: { multica_v1: true } },
+    ]);
+    const key = projectKeys.detail("workspace-1", PROJECT.id);
+    const inactive = {
+      ...PROJECT,
+      lead_agent_id: "current-lead",
+      chat_session_id: null,
+      chat_session_owner_id: "another-user",
+    };
+    qc.setQueryData(["agents"], [
+      { id: "previous-lead", name: "Previous" },
+      { id: "current-lead", name: "Current" },
+    ]);
+    qc.setQueryData(key, inactive);
+    renderProjectDetail();
+    const activate = "activate-project-workbench-btn";
+    expect(screen.queryByTestId(activate)).not.toBeInTheDocument();
+    const owned = { ...inactive, chat_session_owner_id: "user-1" };
+    const restored = { ...owned, chat_session_id: "original-chat" };
+    mocks.updateProject.mockResolvedValue(restored);
+    mocks.getProject.mockResolvedValue(restored);
+    act(() => {
+      qc.setQueryData(key, owned);
+    });
+    const button = await screen.findByTestId(activate);
+    const user = userEvent.setup();
+    await user.click(button);
+    expect(screen.getByTestId("adopt-select-agent-row")).toHaveTextContent("Current");
+    expect(mocks.updateProject).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("adopt-confirm-btn"));
+    expect(await screen.findByTestId("project-workbench")).toBeInTheDocument();
+    expect(mocks.updateProject).toHaveBeenCalledExactlyOnceWith(PROJECT.id, {
+      lead_agent_id: "current-lead",
+      trigger_lead_kickoff: true,
+    });
+  });
+
   it("shows Activate Lead Agent on a legacy project without a bound chat session", () => {
+    qc.setQueryData(["agents"], [{ id: "agent-lead", name: "Lead" }]);
     qc.setQueryData(["workspaces"], [
       { id: "workspace-1", feature_flags: { multica_v1: true } },
     ]);
@@ -1067,6 +1122,6 @@ describe("ProjectDetail shared project with private Lead chat", () => {
     renderProjectDetail();
 
     expect(screen.queryByTestId("project-workbench")).not.toBeInTheDocument();
-    expect(screen.getByTestId("project-workbench-lead-picker-activate")).toBeInTheDocument();
+    expect(screen.getByTestId("activate-project-workbench-btn")).toBeInTheDocument();
   });
 });

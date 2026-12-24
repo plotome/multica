@@ -41,6 +41,10 @@ func (d *Daemon) gcLoop(ctx context.Context) {
 		"orphan_ttl", d.cfg.GCOrphanTTL,
 		"artifact_ttl", d.cfg.GCArtifactTTL,
 		"max_bytes", d.cfg.GCMaxBytes,
+		"go_cache_max_bytes", d.cfg.GCGoCacheMaxBytes,
+		"go_cache_dir_managed", d.goCacheDir != "",
+		"disk_low_watermark", d.cfg.GCDiskLowWatermark,
+		"disk_critical_watermark", d.cfg.GCDiskCriticalWatermark,
 		"repo_ttl", d.cfg.GCRepoTTL,
 		"repo_maintenance_enabled", d.cfg.GCRepoMaintenanceEnabled,
 		"persistent_local_worktree_ttl", d.cfg.GCPersistentLocalWorktreeTTL,
@@ -96,6 +100,7 @@ type gcStats struct {
 	taskTempDirsReclaimed         int   // per-task temp dirs under the temp base reclaimed after their owning execution ended
 	taskRootIndexEntriesReclaimed int   // abandoned stable-root records and unpublished entries reclaimed past the orphan TTL
 	persistentWorktreesReclaimed  int   // conversation-scoped local_directory worktrees unregistered past their parent lifecycle TTL
+	goCacheEntriesReclaimed       int   // least recently used entries evicted from the task Go build cache
 	bytesReclaimed                int64 // total bytes freed in this cycle
 	// persistentWorktreeLogicalBytes sums file sizes of the persistent
 	// worktrees reclaimed. It is kept out of bytesReclaimed because cloned
@@ -115,22 +120,34 @@ func (d *Daemon) runGC(ctx context.Context) {
 	d.runGCWithContext(ctx, newGCRunContext(false, d.cfg.GCMaxBytes, nil))
 }
 
-func (d *Daemon) runGCWithContext(ctx context.Context, rc *gcRunContext) {
+// runGCWithContext runs one GC cycle and returns the bytes it reclaimed.
+func (d *Daemon) runGCWithContext(ctx context.Context, rc *gcRunContext) int64 {
+	dryRun := rc != nil && rc.dryRun
+	stats := &gcStats{byPattern: map[string]int{}}
+	if !dryRun {
+		// Build output is the cheapest thing on the disk to lose, so it goes
+		// before anything a task directory holds. It lives outside
+		// WorkspacesRoot, which neither the walk nor the quota below sees.
+		var extraBytes int64
+		if rc != nil {
+			extraBytes = rc.diskShortfall
+		}
+		d.pruneTaskGoCache(ctx, extraBytes, stats)
+	}
+
 	root := d.cfg.WorkspacesRoot
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return
+			return stats.bytesReclaimed
 		}
 		if rc != nil && rc.report != nil {
 			rc.report.Errors = append(rc.report.Errors, err.Error())
 		}
 		d.logger.Warn("gc: read workspaces root failed", "error", err)
-		return
+		return stats.bytesReclaimed
 	}
 
-	dryRun := rc != nil && rc.dryRun
-	stats := &gcStats{byPattern: map[string]int{}}
 	for _, wsEntry := range entries {
 		// Skip every daemon-internal dot directory, not just .repos. A
 		// workspace directory is always a UUID, so a dot-prefixed entry is one
@@ -256,7 +273,7 @@ func (d *Daemon) runGCWithContext(ctx context.Context, rc *gcRunContext) {
 			}
 		}
 
-		if stats.persistentWorktreesReclaimed > 0 || stats.cleaned > 0 || stats.orphaned > 0 || stats.localDirectoriesRetained > 0 || stats.codexHomesReclaimed > 0 || stats.checkoutsReclaimed > 0 || stats.artifactDirs > 0 || stats.storesReclaimed > 0 || stats.claudeSessionsReclaimed > 0 || stats.hermesMemoryStoresReclaimed > 0 || stats.hermesSessionStoresReclaimed > 0 || stats.repoCachesReclaimed > 0 || stats.taskTempDirsReclaimed > 0 || stats.taskRootIndexEntriesReclaimed > 0 || len(stats.persistentWorktreeActions) > 0 || stats.codexConversationIdentitiesRecovered > 0 || stats.codexConversationsUnverified > 0 {
+		if stats.persistentWorktreesReclaimed > 0 || stats.cleaned > 0 || stats.orphaned > 0 || stats.localDirectoriesRetained > 0 || stats.codexHomesReclaimed > 0 || stats.checkoutsReclaimed > 0 || stats.artifactDirs > 0 || stats.storesReclaimed > 0 || stats.claudeSessionsReclaimed > 0 || stats.hermesMemoryStoresReclaimed > 0 || stats.hermesSessionStoresReclaimed > 0 || stats.repoCachesReclaimed > 0 || stats.taskTempDirsReclaimed > 0 || stats.taskRootIndexEntriesReclaimed > 0 || len(stats.persistentWorktreeActions) > 0 || stats.codexConversationIdentitiesRecovered > 0 || stats.codexConversationsUnverified > 0 || stats.goCacheEntriesReclaimed > 0 {
 			d.logger.Info("gc: cycle complete",
 				"cleaned", stats.cleaned,
 				"orphaned", stats.orphaned,
@@ -280,11 +297,13 @@ func (d *Daemon) runGCWithContext(ctx context.Context, rc *gcRunContext) {
 				"persistent_local_worktrees_reclaimed", stats.persistentWorktreesReclaimed,
 				"persistent_local_worktree_logical_bytes", stats.persistentWorktreeLogicalBytes,
 				"persistent_local_worktree_actions", stats.persistentWorktreeActions,
+				"go_cache_entries_reclaimed", stats.goCacheEntriesReclaimed,
 				"bytes_reclaimed", stats.bytesReclaimed,
 				"by_pattern", stats.byPattern,
 			)
 		}
 	}
+	return stats.bytesReclaimed
 }
 
 // prunePersistentLocalWorktrees unregisters persistent checkouts only after

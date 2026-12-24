@@ -417,3 +417,76 @@ func TestParseAntigravityUsageStdout_TruncatesLabelsOnUTF8Boundary(t *testing.T)
 		}
 	}
 }
+
+func TestParseClaudeAuthStatusAccountKey(t *testing.T) {
+	key := func(raw string) string {
+		t.Helper()
+		k, ok := parseClaudeAuthStatus([]byte(raw))
+		if !ok {
+			t.Fatalf("status not recognized: %s", raw)
+		}
+		return k
+	}
+	a := key(`{"loggedIn":true,"authMethod":"claude.ai","email":"A@example.com","orgId":"org-1"}`)
+	if a == "" || a != key(`{"loggedIn":true,"authMethod":"claude.ai","email":"a@example.com","orgId":"org-1","planTier":"x"}`) {
+		t.Fatalf("same login must give one stable key, got %q", a)
+	}
+	if strings.Contains(a, "example") || strings.Contains(a, "org-1") {
+		t.Fatalf("key leaks the identity: %q", a)
+	}
+	if a == key(`{"loggedIn":true,"authMethod":"claude.ai","email":"a@example.com","orgId":"org-2"}`) ||
+		a == key(`{"loggedIn":true,"authMethod":"claude.ai","email":"b@example.com","orgId":"org-1"}`) {
+		t.Fatal("different accounts share a key")
+	}
+	for _, raw := range []string{
+		`{"loggedIn":false}`,
+		`{"loggedIn":true,"authMethod":"api_key","email":"a@example.com","orgId":"org-1"}`,
+		`{"loggedIn":true,"authMethod":"claude.ai","email":"a@example.com"}`,
+	} {
+		if got := key(raw); got != "" {
+			t.Fatalf("%s => %q, want no key", raw, got)
+		}
+	}
+	for _, raw := range []string{"", "Not logged in", "{}"} {
+		if _, ok := parseClaudeAuthStatus([]byte(raw)); ok {
+			t.Fatalf("%q accepted as a status", raw)
+		}
+	}
+}
+
+func TestProbeCodexRateLimitsAccountKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell script test")
+	}
+	t.Setenv("OPENAI_API_KEY", "")
+	probe := func(t *testing.T, accountReply string) *RateLimitSnapshot {
+		t.Helper()
+		script := filepath.Join(t.TempDir(), "fake-codex")
+		body := fmt.Sprintf(`#!/bin/sh
+while read -r line; do
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *account/rateLimits/read*) echo '{"id":2,"result":{"rateLimits":{"planType":"pro","primary":{"usedPercent":25,"windowDurationMins":300}}}}' ;;
+    *account/read*) echo '%s' ;;
+  esac
+done
+`, accountReply)
+		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := probeCodexRateLimits(context.Background(), Command{Path: script})
+		if err != nil || snap == nil || len(snap.Windows) != 1 {
+			t.Fatalf("probe = (%+v, %v), want one window", snap, err)
+		}
+		return snap
+	}
+
+	signedIn := probe(t, `{"id":3,"result":{"account":{"type":"chatgpt","email":"a@example.com","planType":"pro"},"workspaceRouting":{"chatgptAccountId":"acct-1"}}}`)
+	if want := rateLimitAccountKey("codex", "acct-1", "a@example.com"); want == "" || signedIn.AccountKey != want {
+		t.Fatalf("account key = %q, want %q", signedIn.AccountKey, want)
+	}
+	// A CLI that cannot name the account still reports its quota.
+	if got := probe(t, `{"id":3,"error":{"code":-32601,"message":"method not found"}}`); got.AccountKey != "" {
+		t.Fatalf("account key = %q, want none", got.AccountKey)
+	}
+}

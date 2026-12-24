@@ -97,10 +97,19 @@ import {
   type WindowState,
 } from "./window-state";
 import {
-  encodeIssueWindowArgument,
+  encodeEntityWindowArgument,
+  entityWindowDedupeKey,
+  NAVIGATE_ENTITY_WINDOW_CHANNEL,
+  OPEN_ENTITY_WINDOW_CHANNEL,
+  OPEN_IN_MAIN_WINDOW_CHANNEL,
+  parseEntityWindowPath,
+  parseEntityWindowRequest,
+  parseInAppWorkspacePath,
   parseIssueWindowRequest,
-  type IssueWindowContext,
-} from "../shared/issue-window";
+  REPORT_ENTITY_WINDOW_PATH_CHANNEL,
+  type EntityWindowContext,
+  type ParsedEntityWindowPath,
+} from "../shared/entity-window";
 import {
   encodeWorkspaceWindowArgument,
   FOCUS_WORKSPACE_WINDOW_CHANNEL,
@@ -128,11 +137,15 @@ import {
   type MainRendererMessageChannel,
 } from "../shared/main-renderer-messages";
 import { AuthSessionCoordinator } from "./auth-session-coordinator";
-import { PendingDesktopAuthManager } from "./auth-deep-link";
+import {
+  PendingDesktopAuthManager,
+  parseDesktopLoginRequest,
+} from "./auth-deep-link";
 import { MainWindowRegistry } from "./main-window-registry";
 import {
   NotificationGate,
   parseNativeNotificationPayload,
+  ShownNotifications,
 } from "./notification-gate";
 import { rewriteDesktopPdfPreviewHeaders } from "./pdf-preview-csp";
 
@@ -229,16 +242,17 @@ function freezeBreadcrumbPath(): string {
 }
 
 const mainWindows = new MainWindowRegistry<BrowserWindow>();
-const issueWindows = new Set<BrowserWindow>();
-const issueWindowPaths = new WeakMap<BrowserWindow, string>();
+const entityWindows = new Set<BrowserWindow>();
+const entityWindowStates = new WeakMap<BrowserWindow, ParsedEntityWindowPath>();
 const authSessionCoordinator = new AuthSessionCoordinator<BrowserWindow>(
   (window) => {
-    issueWindows.delete(window);
+    entityWindows.delete(window);
     if (!window.isDestroyed()) window.close();
   },
 );
 const pendingDesktopAuth = new PendingDesktopAuthManager();
 const notificationGate = new NotificationGate();
+const shownNotifications = new ShownNotifications<Notification>();
 const mainRendererMessages = new MainRendererMessageQueue<BrowserWindow>(
   (window, channel, payload) => {
     if (!window.isDestroyed()) window.webContents.send(channel, payload);
@@ -299,7 +313,7 @@ function syncWindowChromeTheme(): void {
   for (const window of mainWindows.all()) {
     applyToWindow(window, "main");
   }
-  for (const window of issueWindows) {
+  for (const window of entityWindows) {
     applyToWindow(window, "issue");
   }
   daemonTrayController?.setDark(isSystemTrayDark());
@@ -361,38 +375,32 @@ function mainWindowFor(window: BrowserWindow): BrowserWindow | null {
 /**
  * Give a workspace request from `source` to the other main window showing
  * that workspace: open `path` there when the request has one, else focus it.
- * Returns false when no other window shows the workspace. A dedicated issue
- * window cannot open the path itself, so for it any main window will do.
+ * Returns false when no other window shows the workspace.
  */
 function handOffToWorkspaceWindow(
   source: BrowserWindow | null,
   request: unknown,
 ): boolean {
-  if (!source) return false;
-  const fromIssueWindow = issueWindows.has(source);
-  if (!fromIssueWindow && !mainWindows.has(source)) return false;
+  if (!source || !mainWindows.has(source)) return false;
   if (!request || typeof request !== "object") return false;
-  const {
-    workspaceSlug: rawSlug,
-    path: rawPath,
-    navigate,
-  } = request as Record<string, unknown>;
+  const { workspaceSlug: rawSlug, path: rawPath, navigate } = request as Record<
+    string,
+    unknown
+  >;
   const workspaceSlug = parseWorkspaceSlug(rawSlug);
   if (!workspaceSlug) return false;
   const path =
-    rawPath === undefined
-      ? null
-      : parseWorkspaceWindowPath(workspaceSlug, rawPath);
+    rawPath === undefined ? null : parseWorkspaceWindowPath(workspaceSlug, rawPath);
   if (rawPath !== undefined && !path) return false;
   const target = mainWindows.findByWorkspace(workspaceSlug, source);
-  if (fromIssueWindow ? !path : !target || target.isDestroyed()) return false;
+  if (!target || target.isDestroyed()) return false;
   if (path) {
     dispatchToMainRenderer(
       WORKSPACE_OPEN_PATH_CHANNEL,
       { path, navigate: navigate === true },
       target,
     );
-  } else if (target) {
+  } else {
     focusWindow(target);
   }
   return true;
@@ -480,13 +488,13 @@ function handleDeepLink(url: string): void {
       if (!callback) return;
       const returnPath = callback.returnTo?.split("?")[0] ?? null;
       if (returnPath) {
-        for (const issueWindow of issueWindows) {
+        for (const entityWindow of entityWindows) {
           if (
-            !issueWindow.isDestroyed() &&
-            issueWindowPaths.get(issueWindow) === returnPath
+            !entityWindow.isDestroyed() &&
+            entityWindowStates.get(entityWindow)?.path.split("?")[0] === returnPath
           ) {
-            focusWindow(issueWindow);
-            issueWindow.webContents.send(APP_CONNECT_CALLBACK_CHANNEL, callback);
+            focusWindow(entityWindow);
+            entityWindow.webContents.send(APP_CONNECT_CALLBACK_CHANNEL, callback);
             return;
           }
         }
@@ -802,7 +810,25 @@ function createMainWindow(saved: WindowState = {}): BrowserWindow {
   return window;
 }
 
-function createIssueWindow(context: IssueWindowContext): void {
+function openEntityWindow(context: EntityWindowContext): void {
+  const dedupeKey = entityWindowDedupeKey(context);
+  if (dedupeKey) {
+    for (const existing of entityWindows) {
+      if (existing.isDestroyed()) continue;
+      const state = entityWindowStates.get(existing);
+      if (!state || entityWindowDedupeKey(state) !== dedupeKey) continue;
+      focusWindow(existing);
+      if (state.path !== context.path && !existing.webContents.isDestroyed()) {
+        entityWindowStates.set(existing, context);
+        existing.webContents.send(NAVIGATE_ENTITY_WINDOW_CHANNEL, context.path);
+      }
+      return;
+    }
+  }
+  createEntityWindow(context);
+}
+
+function createEntityWindow(context: EntityWindowContext): void {
   const systemLocale = getSystemLocale();
   lastKnownSystemLocale = systemLocale;
 
@@ -825,15 +851,15 @@ function createIssueWindow(context: IssueWindowContext): void {
     webPreferences: createRendererWebPreferences(
       join(__dirname, "../preload/index.js"),
       systemLocale,
-      [encodeIssueWindowArgument(context)],
+      [encodeEntityWindowArgument(context)],
     ),
   });
 
-  issueWindows.add(window);
-  issueWindowPaths.set(window, context.path);
+  entityWindows.add(window);
+  entityWindowStates.set(window, context);
   authSessionCoordinator.registerIssueWindow(window);
   window.on("closed", () => {
-    issueWindows.delete(window);
+    entityWindows.delete(window);
     authSessionCoordinator.unregisterIssueWindow(window);
   });
 
@@ -873,7 +899,7 @@ function createIssueWindow(context: IssueWindowContext): void {
       ? undefined
       : (payload) =>
           writeFreezeBreadcrumb(freezeBreadcrumbPath(), {
-            ownerId: `issue:${window.id}`,
+            ownerId: `${context.kind}:${window.id}`,
             kind: payload.kind,
             context: payload.context,
             ts: Date.now(),
@@ -882,7 +908,7 @@ function createIssueWindow(context: IssueWindowContext): void {
     clearBreadcrumb: is.dev
       ? undefined
       : () =>
-          clearFreezeBreadcrumb(freezeBreadcrumbPath(), `issue:${window.id}`),
+          clearFreezeBreadcrumb(freezeBreadcrumbPath(), `${context.kind}:${window.id}`),
     log: devLog,
   });
 
@@ -1013,6 +1039,16 @@ if (!gotTheLock) {
 
     app.on("browser-window-created", (_, window) => {
       optimizer.watchWindowShortcuts(window);
+      // Preserve even the last standalone issue window on Cancel. Auth
+      // teardown removes its windows from the registry before closing them.
+      if (process.platform !== "darwin") {
+        window.on("close", (event) => {
+          if (windowSessionFrozen || (!mainWindows.has(window) && !entityWindows.has(window))) return;
+          if (BrowserWindow.getAllWindows().length !== 1) return;
+          event.preventDefault();
+          app.quit();
+        });
+      }
     });
 
     // IPC: open URL in default browser (used by renderer for Google login).
@@ -1027,12 +1063,13 @@ if (!gotTheLock) {
     // IPC: initiate browser-based sign-in with a one-time CSRF nonce owned by
     // the main process. The callback deep link is accepted only if it returns
     // this exact nonce while the login is pending.
-    ipcMain.handle("auth:start-browser-login", () => {
+    ipcMain.handle("auth:start-browser-login", (_event, request: unknown) => {
       if (!runtimeConfigResult.ok) {
         return { ok: false, reason: "no_runtime_config" } as const;
       }
       const { url } = pendingDesktopAuth.beginLogin(
         runtimeConfigResult.config.appUrl,
+        parseDesktopLoginRequest(request),
       );
       void openExternalSafely(url);
       return { ok: true } as const;
@@ -1044,6 +1081,18 @@ if (!gotTheLock) {
       BrowserWindow.fromWebContents(event.sender)?.close();
     });
 
+    ipcMain.handle(OPEN_ENTITY_WINDOW_CHANNEL, (event, request: unknown) => {
+      if (!BrowserWindow.fromWebContents(event.sender)) {
+        return { ok: false, reason: "invalid_request" } as const;
+      }
+      const context = parseEntityWindowRequest(request);
+      if (!context) {
+        return { ok: false, reason: "invalid_request" } as const;
+      }
+      openEntityWindow(context);
+      return { ok: true } as const;
+    });
+
     ipcMain.handle("window:open-issue", (event, request: unknown) => {
       if (!BrowserWindow.fromWebContents(event.sender)) {
         return { ok: false, reason: "invalid_request" } as const;
@@ -1052,7 +1101,32 @@ if (!gotTheLock) {
       if (!context) {
         return { ok: false, reason: "invalid_request" } as const;
       }
-      createIssueWindow(context);
+      openEntityWindow(context);
+      return { ok: true } as const;
+    });
+
+    ipcMain.on(REPORT_ENTITY_WINDOW_PATH_CHANNEL, (event, rawPath: unknown) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      if (!window || !entityWindows.has(window)) return;
+      const parsed = parseEntityWindowPath(rawPath);
+      if (!parsed) return;
+      entityWindowStates.set(window, parsed);
+    });
+
+    ipcMain.handle(OPEN_IN_MAIN_WINDOW_CHANNEL, (event, rawPath: unknown) => {
+      if (!BrowserWindow.fromWebContents(event.sender)) {
+        return { ok: false, reason: "invalid_request" } as const;
+      }
+      const parsed = parseInAppWorkspacePath(rawPath);
+      if (!parsed) {
+        return { ok: false, reason: "invalid_request" } as const;
+      }
+      const target = mainWindows.findByWorkspace(parsed.workspaceSlug);
+      dispatchToMainRenderer(
+        WORKSPACE_OPEN_PATH_CHANNEL,
+        { path: parsed.path, navigate: true },
+        target,
+      );
       return { ok: true } as const;
     });
 
@@ -1207,7 +1281,7 @@ if (!gotTheLock) {
         }
         return;
       }
-      if (issueWindows.has(sourceWindow)) {
+      if (entityWindows.has(sourceWindow)) {
         authSessionCoordinator.reportIssue(sourceWindow, userId);
       }
     });
@@ -1229,7 +1303,7 @@ if (!gotTheLock) {
         else immersiveWindows.delete(window);
         applyWindowsTitleBarOverlay(
           window,
-          issueWindows.has(window) ? "issue" : "main",
+          entityWindows.has(window) ? "issue" : "main",
           isWindowDark(),
         );
       }
@@ -1286,7 +1360,7 @@ if (!gotTheLock) {
       if (mainWindows.has(sourceWindow)) {
         if (!authSessionCoordinator.hasActiveMainSession(sourceWindow)) return;
       } else if (
-        !issueWindows.has(sourceWindow) ||
+        !entityWindows.has(sourceWindow) ||
         !authSessionCoordinator.isCurrentIssueSession(sourceWindow)
       ) {
         return;
@@ -1304,7 +1378,11 @@ if (!gotTheLock) {
         body: payload.body,
       });
       const notificationSessionGeneration = authSessionGeneration;
+      // Not released on "close": Windows also emits it when a banner times out
+      // into the Action Center, where it can still be clicked.
+      shownNotifications.hold(notification);
       notification.on("click", () => {
+        shownNotifications.release(notification);
         // A banner emitted for user A must not navigate after the main window
         // logs out or switches to user B.
         if (notificationSessionGeneration !== authSessionGeneration) return;
@@ -1324,6 +1402,7 @@ if (!gotTheLock) {
         );
       });
       notification.on("failed", (_event, error) => {
+        shownNotifications.release(notification);
         console.warn("Native notification delivery failed:", error);
       });
       notification.on("show", () => console.info("Native notification displayed"));
@@ -1431,6 +1510,7 @@ if (!gotTheLock) {
       () => mainWindows.mostRecent(),
       () => mainWindows.all(),
       {
+        updater: updaterController,
         onStatusChange: (status) => {
           daemonTrayController?.setStatus(status);
         },

@@ -31,11 +31,9 @@ var providerHTTP5xxRe = regexp.MustCompile(`(^|[^0-9a-z])5[0-9][0-9]([^0-9a-z]|$
 // misclassifying process or unknown failures as provider billing / rate-limit
 // errors. That pollutes failure observability: a genuine process crash gets
 // filed under a provider bucket, masking the real cause on failure dashboards.
-// (A misfire here still can't cause a spurious retry: the auth / quota /
-// capacity buckets these regexes guard are all non-retryable. The only
-// agent_error.* reason on internal/service/task.go's retryableReasons
-// allowlist is provider_network — MUL-4910 — and these regexes never route
-// into it.) The 5xx bucket was already anchored for exactly this reason
+// (A misfire on 429 / 529 costs at most the bounded, spaced-out retries of
+// provider_capacity_or_rate_limit. Auth is never retried, and quota only when
+// the daemon also read a reset time from the message.) The 5xx bucket was already anchored for exactly this reason
 // (MUL-1949); these codes were not. #9146 widened every boundary from
 // digits-only to alphanumerics because hex workspace IDs put these digit runs
 // between letters ("...c429f4b...").
@@ -274,7 +272,7 @@ func classifyAgentErrorText(lower string) Reason {
 	switch {
 	// A concurrent-request rejection can contain both "access token" and HTTP
 	// 403. Its specific semantic witness must beat the broader context and auth
-	// rules below; this classification does not itself make the reason retryable.
+	// rules below.
 	case strings.Contains(lower, concurrentRequestLimitWitness):
 		return ReasonAgentProviderCapacityOrRateLimit
 
@@ -368,6 +366,9 @@ func classifyAgentErrorText(lower string) Reason {
 			"rate limit",
 			"overloaded",
 			"no capacity available",
+			// Codex: "Selected model is at capacity. Please try a different
+			// model." The model exists; rule 8's advice to change it is wrong.
+			"model is at capacity",
 			kiroThrottledWitness,
 		):
 		return ReasonAgentProviderCapacityOrRateLimit
@@ -698,14 +699,17 @@ var legacyOpenclawCLITimeoutReasons = map[string]bool{
 	"agent_error":                      true,
 }
 
-// legacyEnvironmentPrepareWitnesses are the two wrappers the daemon puts on a
-// failed execenv.Prepare / execenv.Reuse. Each opens the error at character
-// zero, and no other code path emits them, so the prefix alone establishes
-// that the run died setting up its workspace directory and never reached an
-// agent.
+// legacyEnvironmentPrepareWitnesses are the wrappers the daemon puts on a
+// failed execenv.Prepare / execenv.Reuse, and on a failed per-task temp dir.
+// Each opens the error at character zero, and no other code path emits them,
+// so the prefix alone establishes that the run died setting up its workspace
+// and never reached an agent. The temp-dir wrapper is the same phase: a full
+// /tmp reports "disk quota exceeded", and Classify's billing rule matches the
+// bare word "quota", which blamed the model account for a local disk.
 var legacyEnvironmentPrepareWitnesses = []string{
 	"prepare execution environment:",
 	"reuse execution environment:",
+	"prepare task temp dir:",
 }
 
 // isCursorProviderNetworkError recognizes captured Cursor provider errors,

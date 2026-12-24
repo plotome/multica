@@ -5597,6 +5597,40 @@ func TestReportTaskResult_CompletedHitsCompleteEndpoint(t *testing.T) {
 	}
 }
 
+func TestReportTaskResult_SendsWhenTheQuotaResets(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		reason, comment string
+		want            bool
+	}{
+		"reset time named":  {"agent_error.provider_quota_limit", "You've hit your limit. Resets in 1h43m0s", true},
+		"no reset time":     {"agent_error.provider_quota_limit", "You're out of usage credits", false},
+		"another reason":    {"agent_error.process_failure", "limit resets in 1h43m0s", false},
+		"reason classified": {"", "You've hit your session limit \u00b7 resets 10:20am (UTC)", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := &reportTaskResultRecorder{}
+			srv := httptest.NewServer(rec.handler(t))
+			t.Cleanup(srv.Close)
+			d := &Daemon{client: NewClient(srv.URL), logger: slog.Default()}
+			d.reportTaskResult(t.Context(), "task-1", TaskResult{
+				Status: "blocked", Comment: tc.comment, FailureReason: tc.reason,
+			}, slog.Default())
+
+			rec.mu.Lock()
+			defer rec.mu.Unlock()
+			got, sent := rec.payload["quota_resets_at"].(string)
+			if sent != tc.want {
+				t.Fatalf("quota_resets_at = %v, want sent %v", rec.payload["quota_resets_at"], tc.want)
+			}
+			if at, err := time.Parse(time.RFC3339, got); sent && (err != nil || !at.After(time.Now())) {
+				t.Fatalf("quota_resets_at = %q, want a future time", got)
+			}
+		})
+	}
+}
+
 func TestReportTaskResult_CancelledParentStillReportsTerminalState(t *testing.T) {
 	t.Parallel()
 

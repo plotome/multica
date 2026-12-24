@@ -159,7 +159,8 @@ survive checkout collection.
 
 ## Creative studio entry
 
-The rail's Studio item opens `/{workspace}/creative`, which embeds the creative
+The rail's Studio item (a sidebar row where the single-sidebar layout is on)
+opens `/{workspace}/creative`, which embeds the creative
 studio from `/creative/` on the web app's origin (the app URL on Desktop) in an
 iframe. The host runs `creative-bridge/v1`: after the studio posts `ready`, it
 sends `init` with the server URL, a bearer token, the resolved theme and the
@@ -181,7 +182,7 @@ history, and a host without it never sends the field.
 Content links to a manuscript open on that page: `/creative/?topic=…` on the
 app's origin, and `/?topic=…` on the origins in
 `MULTICA_CREATIVE_LINK_ORIGINS`, which the server passes on in `/api/config`.
-A Desktop issue window hands them to the main window.
+A Desktop issue or doc window hands them to the main window.
 
 The studio checks the protocol version and shows an upgrade prompt on
 a mismatch, so the host only changes when the version does. `creative` is a

@@ -1,6 +1,7 @@
 import type { Issue, IssueMetadata, IssueReaction } from "./issue";
 import type { IssueProperty, IssuePropertyValues } from "./property";
 import type { Agent } from "./agent";
+import type { ChatQuotedMessage } from "./chat";
 import type { InboxItem } from "./inbox";
 import type { Comment, Reaction } from "./comment";
 import type { TimelineEntry } from "./activity";
@@ -82,6 +83,8 @@ export type WSEventType =
   | "project:created"
   | "project:updated"
   | "project:deleted"
+  | "project:members_changed"
+  | "project:access_revoked"
   | "project_resource:created"
   | "project_resource:updated"
   | "project_resource:deleted"
@@ -115,7 +118,8 @@ export type WSEventType =
   | "pull_request:linked"
   | "pull_request:updated"
   | "pull_request:unlinked"
-  | "environment:changed";
+  | "environment:changed"
+  | "wakeup:changed";
 
 export interface WSMessage<T = unknown> {
   type: WSEventType;
@@ -546,6 +550,8 @@ export interface ChatMessageEventPayload {
   content: string;
   task_id?: string;
   created_at: string;
+  /** Set when the message replies to an earlier one. */
+  quoted_message?: ChatQuotedMessage;
 }
 
 /** Owner-only system alert, also received while connected to another workspace. */
@@ -668,6 +674,16 @@ export interface ProjectUpdatedPayload {
 }
 
 export interface ProjectDeletedPayload {
+  project_id: string;
+}
+
+/** A private project's member list changed; sent to whoever can see it afterwards. */
+export interface ProjectMembersChangedPayload {
+  project_id: string;
+}
+
+/** This member can no longer see the project; sent to them alone. */
+export interface ProjectAccessRevokedPayload {
   project_id: string;
 }
 
@@ -801,6 +817,8 @@ export interface WSEventPayloadMap {
   "project:created": ProjectCreatedPayload;
   "project:updated": ProjectUpdatedPayload;
   "project:deleted": ProjectDeletedPayload;
+  "project:members_changed": ProjectMembersChangedPayload;
+  "project:access_revoked": ProjectAccessRevokedPayload;
   "project_resource:created": ProjectResourceCreatedPayload;
   "project_resource:updated": ProjectResourceUpdatedPayload;
   "project_resource:deleted": ProjectResourceDeletedPayload;
@@ -831,6 +849,8 @@ export interface WSEventPayloadMap {
   "pull_request:updated": unknown;
   "pull_request:unlinked": unknown;
   "environment:changed": { issue_id: string };
+  /** Without `issue_id` the change reaches every issue in the workspace. */
+  "wakeup:changed": { issue_id?: string };
 }
 
 /**

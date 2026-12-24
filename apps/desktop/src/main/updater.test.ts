@@ -269,6 +269,10 @@ describe("setupAutoUpdater", () => {
     expect(await controller.checkForUpdates()).toMatchObject({ ok: false, reason: "unavailable" });
     expect(controller.getDownloadState()).toEqual({ status: "idle" });
     await controller.installUpdate();
+    expect(controller.quitUpdate()).toBeUndefined();
+    ctx.appQuit.mockClear();
+    controller.quitAfterConfirmation(false);
+    expect(ctx.appQuit).toHaveBeenCalledOnce();
     expect(ctx.checkForUpdates).not.toHaveBeenCalled();
     expect(ctx.downloadUpdate).not.toHaveBeenCalled();
     expect(ctx.quitAndInstall).not.toHaveBeenCalled();
@@ -349,7 +353,7 @@ describe("setupAutoUpdater", () => {
       confirmInstallWhileBusy: vi.fn(),
     };
     try {
-      setupAutoUpdater(() => [], { platform: "darwin", daemonGate });
+      const updater = setupAutoUpdater(() => [], { platform: "darwin", daemonGate });
       await invokeIpc("updater:check");
       expect(ctx.setFeedURL).toHaveBeenCalledWith(expect.objectContaining({
         provider: "custom", url: "https://github.com/plotome/multica/releases/download/desktop-v0.14.2/",
@@ -357,6 +361,8 @@ describe("setupAutoUpdater", () => {
       expect(autoUpdater.allowDowngrade).toBe(false);
       expect(autoUpdater.autoInstallOnAppQuit).toBe(false);
       emitUpdater("update-downloaded", { version: "0.14.2" });
+      // An ordinary quit never installs: only the explicit action may stop the daemon.
+      expect(updater.quitUpdate()).toBeUndefined();
       await expect(invokeIpc("updater:install")).rejects.toThrow("local daemon is busy");
       expect(daemonGate.prepare).toHaveBeenCalledWith({ interruptActiveTasks: false, requireIdleStop: true });
       expect(daemonGate.resumeAfterAbortedInstall).toHaveBeenCalledOnce();
@@ -890,20 +896,18 @@ describe("Windows update installation", () => {
     expect(ctx.quitAndInstall).not.toHaveBeenCalled();
   });
 
-  it.each(["ready", "busy", "timeout", "error"] as const)("handles ordinary quit with a %s daemon", async (kind) => {
+  it.each([false, true])("leaves stopping to the quit flow and installs only when told to (%s)", async (install) => {
     const gate = makeGate();
-    if (kind === "error") gate.prepare.mockRejectedValue(new Error("probe failed"));
-    else gate.prepare.mockResolvedValue(kind === "busy" ? { kind, activeTasks: 1 } : { kind });
-    setupAutoUpdater(() => [], { daemonGate: gate, platform: "win32" });
-    expect(emitApp("before-quit").preventDefault).not.toHaveBeenCalled();
+    const updater = setupAutoUpdater(() => [], { daemonGate: gate, platform: "win32" });
+    expect(updater.quitUpdate()).toBeUndefined();
     emitUpdater("update-downloaded", { version: "0.7.1" });
-    expect(emitApp("before-quit").preventDefault).toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(gate.confirmInstallWhileBusy).not.toHaveBeenCalled();
-    expect(autoUpdater.autoInstallOnAppQuit).toBe(kind !== "busy");
+    expect(updater.quitUpdate()).toBe("automatic");
+    expect(emitApp("before-quit").preventDefault).not.toHaveBeenCalled();
+    updater.quitAfterConfirmation(install);
+    expect(gate.prepare).not.toHaveBeenCalled();
+    expect(autoUpdater.autoInstallOnAppQuit).toBe(install);
     expect(ctx.appQuit).toHaveBeenCalledTimes(1);
     expect(ctx.quitAndInstall).not.toHaveBeenCalled();
-    expect(emitApp("before-quit").preventDefault).not.toHaveBeenCalled();
   });
 
   it.each([false, true])("recovers a failed install unless the app has reached will-quit (%s)", async (quitting) => {

@@ -139,12 +139,13 @@
         "TestAcquireLocalDirectoryLockSerializesPersistentDocConversation",
         "TestPrunePersistentDocWorktreesUsesIdleRetentionAndLock",
         "TestPrunePersistentLocalWorktreesIgnoresParentUpdatedAt",
-        "TestPrunePersistentLocalWorktreesReportsDeletedRepository"
+        "TestPrunePersistentLocalWorktreesReportsDeletedRepository",
+        "TestPersistentLocalWorktreeRollsBackWhenRecordCannotBeWritten"
       ],
       "issue": "MYA-789, MYA-830, MYA-1537 (#4, #8, #40, #61, #62)",
       "kind": "feature",
       "reason": "Conversation work must survive separate daemon tasks, interrupted preparation and growing local ref counts.",
-      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4. Upstream's stable worktree path (#13434) still removes the checkout after each task, so it does not replace this patch; its reuse path runs only when persistent worktrees are off."
+      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4. Upstream's stable worktree path (#13434) still removes the checkout after each task, so it does not replace this patch; its reuse path runs only when persistent worktrees are off. Dependencies are copied after the repository lock is released, so a record that cannot be written retakes that lock before rolling back a new checkout."
     },
     {
       "id": "per-task-codex-processes",
@@ -164,12 +165,13 @@
         "TestConfigureCodexTaskShellEnvironment",
         "TestCodexTaskShellEnvInheritsRealHome",
         "TestCodexIgnoresWarmPoolAndIsolatesTaskCredentials",
-        "TestSelectTaskWarmPoolDisablesCustomProfileCommands"
+        "TestSelectTaskWarmPoolDisablesCustomProfileCommands",
+        "TestCodexRunReportsMissingMcpLogin"
       ],
       "issue": "PR #3 (replaces #1)",
       "kind": "environment",
       "reason": "A shared warm Codex process carries task environment and credentials across runs.",
-      "merge_notes": "Preserve per-task process isolation while allowing conversation resume. SupportsWarmPool must stay false for codex, so upstream warm-pool and parked session-proxy work never applies to it."
+      "merge_notes": "Preserve per-task process isolation while allowing conversation resume. SupportsWarmPool must stay false for codex, so upstream warm-pool and parked session-proxy work never applies to it; mcpLoginMissing only gates parking upstream and has no reader here."
     },
     {
       "id": "conversation-codex-homes",
@@ -333,7 +335,7 @@
       "issue": "PR #5",
       "kind": "environment",
       "reason": "Fork tags need CLI archives without upstream Homebrew publishing credentials.",
-      "merge_notes": "Keep the fork-only release job and tap-free configuration. Its actions must match the versions in actions.lock, or GitHub refuses to start the release.",
+      "merge_notes": "Keep the fork-only release job and tap-free configuration. Its actions must match the versions in actions.lock, or GitHub refuses to start the release. The release job runs the handler package in one process, so TestListIssuesPropertyFilterAndSort lists newest first; drop that once upstream does the same.",
       "introduced_by": "43cd498ccca8c9a3725916b90819a71fc87af228",
       "required_files": [
         ".github/workflows/release.yml"
@@ -565,7 +567,7 @@
       "issue": "MYA-3037",
       "kind": "feature",
       "reason": "Authors open the creative studio from the Multica rail on web and desktop instead of a separate browser tab, signed in as themselves.",
-      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink /> after the sortable spaces. The iframe lives in <CreativeStudioHost />, mounted once beside the routed content in DashboardLayout (web) and next to <TabContent /> in desktop-layout.tsx, so leaving the page hides the studio instead of reloading it; CreativePage only marks it shown. Keep creative-bridge/v1 messages and the `creative` reserved slug. The page's address names the open manuscript and is the only history (useStudioAddress), so tab-subject.ts, tab-presentation.ts and the desktop resourceKeyForUrl tell manuscripts apart; openLink rewrites manuscript links, with earlier studio origins from MULTICA_CREATIVE_LINK_ORIGINS via /api/config; a desktop issue window hands creative pages to a main window. Drop the patch only if the studio stops being embedded.",
+      "merge_notes": "New files under packages/views/creative plus the web page and one desktop route; app-rail.tsx renders <CreativeRailLink showLabel={showLabels} /> after the sortable spaces, sized like RailSpaceLink (follow it when upstream restyles the rail), and v1-sidebar.tsx renders <CreativeSidebarLink /> under its top rows for workspaces on the multica_v1 single sidebar. The iframe lives in <CreativeStudioHost />, mounted once beside the routed content in DashboardLayout (web) and next to <TabContent /> in the single desktop-layout.tsx shell, so leaving the page hides the studio instead of reloading it; CreativePage only marks it shown. Keep creative-bridge/v1 messages and the `creative` reserved slug. The page's address names the open manuscript and is the only history (useStudioAddress), so tab-subject.ts, tab-presentation.ts and the desktop resourceKeyForUrl tell manuscripts apart; openLink rewrites manuscript links, with earlier studio origins from MULTICA_CREATIVE_LINK_ORIGINS via /api/config; a desktop issue or doc window hands creative pages to a main window through upstream's openInMainWindow (#13524), which replaced the fork's own handoff. Drop the patch only if the studio stops being embedded.",
       "introduced_by": "517bd7c96a852c4459c8ab4e2a58aa89660ec704",
       "required_files": [
         "packages/views/creative/bridge.ts",
@@ -607,8 +609,16 @@
           "name": "opens manuscript links on the in-app creative page, whatever address they were written with"
         },
         {
+          "file": "packages/views/creative/creative-rail-link.test.tsx",
+          "name": "opens the studio from the single sidebar and marks it current there"
+        },
+        {
           "file": "apps/desktop/src/renderer/src/platform/issue-window-navigation.test.tsx",
           "name": "gives the creative studio to the main window and stays on the issue"
+        },
+        {
+          "file": "packages/views/creative/creative-rail-link.test.tsx",
+          "name": "shows its short label only where the rail shows labels"
         }
       ]
     },
@@ -799,6 +809,81 @@
       "kind": "bugfix",
       "reason": "An agent CLI upgraded beside its previous release must be used without restarting the daemon.",
       "merge_notes": "Retire this if upstream resolves the entry-point symlink per launch on Unix. Keep the version gate before a new target is adopted, and do not follow PATH."
+    },
+    {
+      "id": "chat-title-from-reply",
+      "introduced_by": "e236795324f91adb33d26addb99babdbff74e94b",
+      "required_files": [
+        "server/internal/handler/chat_title_reply.go",
+        "server/internal/handler/chat_title_reply_test.go"
+      ],
+      "required_tests": [
+        "TestChatTitleReply_ReplacesDerivedTitle",
+        "TestChatTitleReply_KeepsManualTitle",
+        "TestChatTitleReply_RefinesGeneratedTitleOnce",
+        "TestChatTitleReply_RunsWhenTurnCompletes",
+        "TestGenerateTextSendsOutputLimitToClaudeOnly"
+      ],
+      "issue": "Owner request in chat, 2026-12-23",
+      "kind": "feature",
+      "reason": "A vague first message leaves a chat unrecognizable in the sidebar, so the title is generated again from the agent's reply.",
+      "merge_notes": "Never replace a title the user typed. Keep the output limit and omitted sampling parameters for Claude models; without them the gateway rejects every assist request. Upstream's rolling project chat summary (#13530) goes through the same call, so the limit must stay large enough for it. Retire this if upstream titles chats from the reply."
+    },
+    {
+      "id": "runtime-quota-by-account",
+      "introduced_by": "4d3ecff37fdd4dc5f4ab6194179c842fed9a5415",
+      "required_files": [
+        "server/pkg/agent/rate_limit_probe.go",
+        "packages/core/runtimes/rate-limits.ts",
+        "packages/views/runtimes/components/runtime-quota-popover.tsx"
+      ],
+      "required_tests": [
+        "TestParseClaudeAuthStatusAccountKey",
+        "TestProbeCodexRateLimitsAccountKey",
+        "TestProbeRateLimitsRoundLearnsClaudeAccountWithoutPosting",
+        "TestOverridesCLILogin",
+        {
+          "file": "packages/views/runtimes/components/runtime-quota-popover.test.tsx",
+          "name": "shows one card per account with its newest report and every machine"
+        },
+        {
+          "file": "packages/core/runtimes/rate-limits.test.ts",
+          "name": "falls back to a used weekly reset time for Antigravity only"
+        }
+      ],
+      "issue": "Owner request in chat, 2026-12-23",
+      "kind": "feature",
+      "reason": "Several machines signed in to one account share its quota, so the popover repeated the same limits once per machine.",
+      "merge_notes": "The daemon asks each official CLI for its account and reports only a digest (account_key); never send an email or account ID, and never read token files. Runtimes without a known account stay separate. Antigravity names no account, so equal reset times of a used weekly window stand in. Retire this if upstream groups quota by account."
+    },
+    {
+      "id": "continue-after-usage-limit",
+      "introduced_by": "8d06698a82d24b4b0e6cd3d6720834ff320c29dd",
+      "required_files": [
+        "server/pkg/taskfailure/quota_reset.go",
+        "server/internal/service/quota_retry_test.go",
+        "server/internal/handler/quota_retry_test.go"
+      ],
+      "required_tests": [
+        "TestQuotaResetAt",
+        "TestQuotaRetryAt",
+        "TestQuotaResetFromReport",
+        "TestQuotaFailureFromOlderDaemonContinues",
+        "TestQuotaFailureContinuesIssueRunAfterReset",
+        "TestQuotaFailureThatCannotWaitStaysFailed",
+        "TestChatMessageEndsQuotaWait",
+        "TestReportTaskResult_SendsWhenTheQuotaResets",
+        "TestRestoreLeftoversPutsAnInterruptedAttemptBack",
+        "TestRestoreLeftoversChangesNothingWhenTheyNoLongerApply",
+        {
+          "file": "packages/core/chat/pending.test.ts",
+          "name": "drops the retry time once the task leaves the wait"
+        }
+      ],
+      "issue": "Owner request in chat, 2026-12-24",
+      "kind": "feature",
+      "reason": "A run stopped by a 5-hour usage limit stayed failed until someone restarted it, and a model at capacity was never retried.",
+      "merge_notes": "Quota retries are paced by the reset time the CLI reports, not by max_attempts, and only for resets within five hours; longer limits must still fail so someone can decide. max_attempts=1 keeps every automatic retry off. A retry restores the interrupted attempt's uncommitted changes whole or not at all. Retire this if upstream defers quota failures until the reset. The server reads the time from the message itself when a daemon sends none; drop that once every host sends quota_resets_at."
     }
   ]
 }

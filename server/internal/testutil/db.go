@@ -43,8 +43,10 @@ func New(pool *pgxpool.Pool, workspaceID, userID string) *Fixture {
 // returns the new row's id.
 //
 // Cleanup runs in reverse creation order, so a row inserted after the row it
-// references is deleted before it and foreign keys hold without the test
-// spelling out a teardown order.
+// references is deleted before it without the test spelling out a teardown
+// order. That still matters with no foreign keys: the cleanups of agents and
+// runtimes leave a row in place while a squad or agent names it, as the
+// RESTRICT keys did.
 func (f *Fixture) Insert(t TB, table string, cols Cols) string {
 	t.Helper()
 
@@ -313,11 +315,32 @@ func (f *Fixture) deleteOnCleanup(t TB, table, id string) {
 		// Nor do a session's messages (migrations 983-988).
 		sql = DeleteChatSessionByID
 	case "agent":
-		// An agent's sessions still go with it, but their messages do not.
+		// Nor an agent's sessions, tasks and the rest (migrations 1017, 1036-1041).
 		sql = DeleteAgentByID
 	case "skill":
 		// Nor a skill's files (migrations 996-997).
 		sql = DeleteSkillByID
+	case "agent_task_queue":
+		// Nor a task's messages and usage (migrations 1016, 1020-1024).
+		sql = DeleteTaskByID
+	case "issue":
+		// Nor an issue's tasks, comments and the rest (migrations 1018, 1025-1035).
+		sql = DeleteIssueByID
+	case "agent_runtime":
+		// Nor a runtime's tasks (migrations 1019, 1043).
+		sql = DeleteRuntimeByID
+	case "autopilot":
+		// Nor an autopilot's runs and triggers (migrations 1011-1013).
+		sql = DeleteAutopilotByID
+	case "squad":
+		// Nor a squad's members (migration 1014).
+		sql = DeleteSquadByID
+	case "issue_label":
+		// Nor a label's issue assignments (migration 1015).
+		sql = DeleteLabelByID
+	case "lark_installation":
+		// Nor an installation's bindings and dedup rows (migration 1010).
+		sql = DeleteLarkInstallationByID
 	}
 	t.Cleanup(func() {
 		_, _ = f.Pool.Exec(context.Background(), sql, id)

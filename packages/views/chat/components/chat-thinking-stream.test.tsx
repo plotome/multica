@@ -56,6 +56,23 @@ describe("ChatThinkingStream", () => {
     );
 
     expect(screen.getByText("Waiting for multica (MUL-42)")).toBeInTheDocument();
+
+    const retryAt = new Date();
+    retryAt.setHours(10, 20, 59, 0);
+    rerender(
+      wrap(
+        <ChatThinkingStream
+          foldKey="task-pre-1"
+          items={[]}
+          pendingTask={{ task_id: "task-pre-1", status: "deferred", retry_at: retryAt.toISOString() }}
+          availability="online"
+          isStreaming
+          isActivePhase
+        />,
+      ),
+    );
+
+    expect(screen.getByText(/^Continues automatically: 10:20/)).toBeInTheDocument();
   });
 
   it("expands +N more source chips inline and supports silent click-to-inspect details", () => {

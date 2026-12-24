@@ -75,6 +75,7 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	var b strings.Builder
 	b.WriteString(buildSharedLocalDirectoryBlock(opts.sharedLocalDirectory))
 	b.WriteString(buildWorktreeReplayConflictBlock(opts.worktreeReplayConflicts))
+	b.WriteString(buildUnrestoredLeftoversBlock(opts.unrestoredLeftovers))
 	b.WriteString(buildWorktreeBranchBlock(opts.worktreeBranch, opts.worktreeBase, opts.worktreeCommitsAllLeftovers))
 	if task.PriorSessionResumeUnavailable {
 		b.WriteString(sessionContinuityNoticeFor(task))
@@ -235,6 +236,7 @@ type promptOpts struct {
 	worktreeBranch              string
 	worktreeBase                string
 	worktreeCommitsAllLeftovers bool
+	unrestoredLeftovers         string
 	priorContext                *sessionContextSnapshot
 	forFreshFallback            bool
 	gitHubCLIAuthMode           execenv.GitHubCLIAuthMode
@@ -293,6 +295,12 @@ func WithWorktreeCommitsAllLeftovers() PromptOption {
 	return func(o *promptOpts) { o.worktreeCommitsAllLeftovers = true }
 }
 
+// WithUnrestoredLeftovers names the ref holding the uncommitted changes of the
+// attempt this run retries, when they could not be put back into the worktree.
+func WithUnrestoredLeftovers(ref string) PromptOption {
+	return func(o *promptOpts) { o.unrestoredLeftovers = ref }
+}
+
 // WithPriorContextSnapshot supplies the per-turn dynamic context snapshot that
 // was already delivered to a resumed provider session so unchanged On Behalf Of,
 // Managed Git Identity, and Connected Apps blocks are omitted on follow-up turns
@@ -314,6 +322,13 @@ func WithFreshFallbackContext() PromptOption {
 // entrypoint wired into the child process.
 func WithGitHubCLIAuthMode(mode execenv.GitHubCLIAuthMode) PromptOption {
 	return func(o *promptOpts) { o.gitHubCLIAuthMode = mode }
+}
+
+func buildUnrestoredLeftoversBlock(ref string) string {
+	if ref == "" {
+		return ""
+	}
+	return fmt.Sprintf("## Uncommitted changes from your interrupted attempt\n\nYour previous attempt stopped before it finished, and the changes it had not committed are missing from this worktree because they no longer apply cleanly. They are saved in `%[1]s`: `git show --stat %[1]s` lists them, and `git restore --source=%[1]s -- <path>` brings one back. Check them before you redo that work.\n\n", ref)
 }
 
 // buildWorktreeBranchBlock states the delivery contract of a worktree turn.

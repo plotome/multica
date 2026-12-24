@@ -16,6 +16,10 @@ type RateLimitSnapshot struct {
 	// PlanType is the provider's plan identifier when it reports one (Codex:
 	// "plus", "pro", ...). Empty when unknown.
 	PlanType string `json:"plan_type,omitempty"`
+	// AccountKey is an opaque digest of the signed-in account (see
+	// rateLimitAccountKey). Runtimes with equal keys draw on the same quota.
+	// Empty when the CLI does not say which account it uses.
+	AccountKey string `json:"account_key,omitempty"`
 	// Status is the provider's overall verdict: allowed, warning or rejected.
 	// Empty when the provider does not state one.
 	Status  string            `json:"status,omitempty"`

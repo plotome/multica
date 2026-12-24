@@ -204,7 +204,8 @@
     },
     "retry_fresh_context": "在全新上下文中重試",
     "project_fresh_context_guidance": "目前對話已超出模型上下文上限。直接重試或傳送下一則訊息，會在保留專案上下文的前提下開啟新的模型會話繼續。",
-    "in_place_fresh_context_guidance": "目前對話已超出模型上下文上限。直接重試或傳送下一則訊息，會開啟新的模型會話繼續。"
+    "in_place_fresh_context_guidance": "目前對話已超出模型上下文上限。直接重試或傳送下一則訊息，會開啟新的模型會話繼續。",
+    "context_compacted_notice": "已整理早期上下文"
   },
   "session_history": {
     "untitled": "無標題",
@@ -317,6 +318,7 @@
       "offline": "離線",
       "reconnecting": "重連中",
       "retrying": "重試中",
+      "retrying_at": "將在 {{time}} 自動繼續",
       "queued": "排隊中",
       "waiting_local_directory": "等待本地目錄釋放",
       "waiting_local_directory_reason": "等待 {{reason}}",
@@ -393,7 +395,8 @@
       "fired": "已回報",
       "expired": "已到期",
       "cancelled": "已取消",
-      "failed": "未能執行"
+      "failed": "未能執行",
+      "silent_dismissed": "已靜默消音"
     },
     "report": {
       "waiting": "等待回報",
@@ -420,6 +423,13 @@
     },
     "queue_label": "喚醒：{{title}}",
     "queue_fallback": "喚醒"
+  },
+  "quote": {
+    "reply": "引用回覆",
+    "clear": "移除引用",
+    "you": "你",
+    "unavailable": "原訊息已無法使用",
+    "send_failed_toast": "你引用的訊息已無法使用，移除引用後即可傳送。"
   },
   "minimap": {
     "aria_label": "對話大綱",

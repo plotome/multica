@@ -6,6 +6,7 @@ import {
   hasActiveRateLimitCredits,
   orderRateLimitWindowViews,
   parseRateLimitWindowLabel,
+  rateLimitAccountId,
   runtimeReportsRateLimits,
   summarizeRateLimitViews,
   tightestRateLimitWindow,
@@ -153,6 +154,33 @@ describe("describeRateLimitWindow", () => {
   });
 });
 
+describe("rateLimitAccountId", () => {
+  const limits = (weekly: Partial<RuntimeRateLimitWindow>, account_key?: string) => ({
+    plan_type: "",
+    status: "" as const,
+    account_key,
+    observed_at: new Date(RESET).toISOString(),
+    windows: [
+      session(0),
+      { ...session(40), kind: "weekly" as const, label: "Gemini Models", window_minutes: 10080, ...weekly },
+    ],
+  });
+
+  it("uses the reported account", () => {
+    expect(rateLimitAccountId("claude", limits({}, "acct"))).toBe("acct");
+    expect(rateLimitAccountId("claude", limits({}))).toBeNull();
+  });
+
+  it("falls back to a used weekly reset time for Antigravity only", () => {
+    const id = rateLimitAccountId("antigravity", limits({}));
+    expect(id).not.toBeNull();
+    expect(rateLimitAccountId("antigravity", limits({ used_percent: 41 }))).toBe(id);
+    expect(rateLimitAccountId("antigravity", limits({ resets_at: "2026-11-17T14:00:01Z" }))).not.toBe(id);
+    // An unused window has no start of its own to compare.
+    expect(rateLimitAccountId("antigravity", limits({ used_percent: 0 }))).toBeNull();
+  });
+});
+
 describe("parseRateLimitWindowLabel & orderRateLimitWindowViews", () => {
   it("normalizes Antigravity verbose labels into clean pool + period pairs", () => {
     expect(parseRateLimitWindowLabel({ kind: "session", label: "Gemini Models · Five Hour" })).toEqual({
@@ -163,6 +191,11 @@ describe("parseRateLimitWindowLabel & orderRateLimitWindowViews", () => {
     expect(parseRateLimitWindowLabel({ kind: "weekly", label: "Gemini Models · Weekly Limit" })).toEqual({
       pool: "Gemini",
       period: "weekly",
+      customSuffix: null,
+    });
+    expect(parseRateLimitWindowLabel({ kind: "session", label: "Gemini Models · Five Hour Limit Remaining" })).toEqual({
+      pool: "Gemini",
+      period: "session",
       customSuffix: null,
     });
     expect(parseRateLimitWindowLabel({ kind: "other", label: "Claude and GPT models" })).toEqual({

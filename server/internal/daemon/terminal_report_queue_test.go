@@ -203,6 +203,7 @@ func TestTerminalReportReplaysAfterDaemonRestart(t *testing.T) {
 		DaemonID:       "daemon-restart",
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	resetsAt := time.Date(2026, 1, 24, 10, 20, 59, 0, time.UTC)
 	report := terminalTaskReport{
 		kind:               terminalTaskReportFail,
 		taskID:             "task-restart",
@@ -210,6 +211,7 @@ func TestTerminalReportReplaysAfterDaemonRestart(t *testing.T) {
 		branchName:         "agent/partial-work",
 		failureReason:      "agent_error.provider_network",
 		noToolCallsStarted: true,
+		quotaResetsAt:      &resetsAt,
 	}
 
 	beforeRestart := New(cfg, logger)
@@ -233,6 +235,10 @@ func TestTerminalReportReplaysAfterDaemonRestart(t *testing.T) {
 	if pending != 0 || delivered != 1 {
 		t.Fatalf("restart replay pending=%d delivered=%d, want 0/1", pending, delivered)
 	}
+	if replayed.quotaResetsAt == nil || !replayed.quotaResetsAt.Equal(resetsAt) {
+		t.Fatalf("restart replay quota reset = %v, want %v", replayed.quotaResetsAt, resetsAt)
+	}
+	replayed.quotaResetsAt = report.quotaResetsAt
 	if replayed != report {
 		t.Fatalf("restart replay = %+v, want %+v", replayed, report)
 	}

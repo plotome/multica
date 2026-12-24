@@ -318,6 +318,7 @@
       "offline": "オフライン",
       "reconnecting": "再接続中",
       "retrying": "再試行中",
+      "retrying_at": "{{time}} に自動で再開します",
       "queued": "待機中",
       "waiting_local_directory": "ローカルディレクトリを待機中",
       "waiting_local_directory_reason": "{{reason}} を待機中",

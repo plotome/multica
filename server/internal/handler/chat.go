@@ -1409,7 +1409,9 @@ type PendingChatTaskResponse struct {
 	// the last hold's text, which would read as a live explanation for a task
 	// that is running fine. Absent on older servers, which the client renders
 	// as today's bare "Waiting for local directory".
-	WaitReason    string                   `json:"wait_reason,omitempty"`
+	WaitReason string `json:"wait_reason,omitempty"`
+	// RetryAt is when a deferred retry starts. Emitted only while it waits.
+	RetryAt       string                   `json:"retry_at,omitempty"`
 	SupportsQueue bool                     `json:"supports_queue"`
 	CanSupplement bool                     `json:"can_supplement"`
 	QueuedTasks   []QueuedChatTaskResponse `json:"queued_tasks,omitempty"`
@@ -1800,7 +1802,12 @@ func (h *Handler) GetPendingChatTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	retryAt := ""
+	if head.Status == "deferred" {
+		retryAt = timestampToString(head.FireAt)
+	}
 	writeJSON(w, http.StatusOK, PendingChatTaskResponse{
+		RetryAt:       retryAt,
 		TaskID:        uuidToString(head.ID),
 		Status:        head.Status,
 		CreatedAt:     timestampToString(head.CreatedAt),

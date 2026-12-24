@@ -89,9 +89,13 @@ When an agent has **Restrict tool details** turned on (under the agent's **Setti
 
 ## Failures and automatic retries
 
-Transient faults — a runtime going briefly offline, a daemon restart, an execution timeout, or a network interruption in the AI coding tool — can trigger an automatic retry. A regular run executes at most twice by default; tool network interruptions get up to three attempts.
+Transient faults — a runtime going briefly offline, a daemon restart, an execution timeout, or a network interruption in the AI coding tool — can trigger an automatic retry. A regular run executes at most twice by default; tool network interruptions get up to three attempts, and an overloaded or rate-limited model provider is tried again after 1 minute, 10 minutes, and 1 hour.
 
-Errors returned by the agent itself are usually not retried automatically. Expired credentials, exhausted quota, misconfiguration, or a model unable to complete the request all need the cause fixed first, then a manual retry.
+Errors returned by the agent itself are usually not retried automatically. Expired credentials, an exhausted balance, misconfiguration, or a model unable to complete the request all need the cause fixed first, then a manual retry.
+
+A subscription usage limit is the exception. When the AI coding tool reports a reset time no more than 5 hours away, the run waits and continues in the same session after the reset, as many times as the work needs. The issue gets a comment saying so, and a chat shows when it continues. Sending a chat message during the wait makes the run try again right away. Longer limits, such as weekly ones, are not waited for.
+
+Automatic retries are off for runs limited to one attempt. When a run that worked in its own Git worktree is retried, the changes it had not committed are put back first.
 
 An Autopilot's **run only** mode does not retry automatically, to avoid overlapping with the next scheduled run. The **create issue** mode produces regular issue runs, so infrastructure failures still retry under the rules above. Both modes show their final result in the Autopilot run history.
 
@@ -126,8 +130,8 @@ The `agent_error.` prefix is omitted in this table.
 | Reason | Meaning | What to do |
 | --- | --- | --- |
 | `provider_auth_or_access` | Model provider authentication failed or access denied (401/403) | Sign in again in that AI coding tool, or check the API key |
-| `provider_quota_limit` | Quota or balance exhausted | Top up or switch accounts |
-| `provider_capacity_or_rate_limit` | Rate limited or out of capacity | Retry later |
+| `provider_quota_limit` | Quota or balance exhausted | Continues automatically if it resets within 5 hours; otherwise top up, switch accounts, or retry after the reset |
+| `provider_capacity_or_rate_limit` | Rate limited or out of capacity | Retries automatically for a little over an hour; if it keeps failing, retry later or switch models |
 | `provider_server_error` | Model provider server error (5xx) | Retry later |
 | `provider_network` | Network failure reaching the model provider | Retries automatically; check the executing machine's network if it persists |
 | `provider_content_filter` | The model provider's content filter blocked the request or response | Not retried automatically; rephrase the request or review the provider's content filter settings |

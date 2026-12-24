@@ -183,6 +183,7 @@ func TestFailTask_AlreadyFinalized(t *testing.T) {
 // max_attempts=2 (single, immediate retry).
 func TestProviderNetworkRetrySchedule(t *testing.T) {
 	const provNet = "agent_error.provider_network"
+	const capacity = "agent_error.provider_capacity_or_rate_limit"
 
 	// Attempt ceiling: provider_network is raised to 3, but only ever WIDENS the
 	// budget and never overrides the max_attempts<=1 "retry disabled" contract.
@@ -196,6 +197,8 @@ func TestProviderNetworkRetrySchedule(t *testing.T) {
 		{provNet, 5, 5},                          // higher configured budget → kept (widen-only)
 		{"timeout", 2, 2},                        // unrelated reason → column value untouched
 		{"timeout", 1, 1},                        // unrelated + disabled → untouched
+		{capacity, 2, 4},                         // first run + one retry per wait
+		{capacity, 1, 1},                         // disabled → stays disabled
 	}
 	for _, tc := range ceilingCases {
 		if got := retryAttemptCeiling(tc.reason, tc.max); got != tc.want {
@@ -214,6 +217,9 @@ func TestProviderNetworkRetrySchedule(t *testing.T) {
 		{provNet, 2, providerNetworkFinalRetryWait}, // second failure → 5s-deferred retry
 		{"runtime_offline", 1, runtimeOfflineRetryDeferral},
 		{"timeout", 2, 0}, // unrelated reason → never deferred
+		{capacity, 1, time.Minute},
+		{capacity, 2, 10 * time.Minute},
+		{capacity, 3, time.Hour},
 	}
 	for _, tc := range delayCases {
 		if got := retryDelayForAttempt(tc.reason, tc.failedAttempt); got != tc.want {

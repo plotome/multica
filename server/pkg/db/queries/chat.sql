@@ -2144,6 +2144,7 @@ SELECT
     -- StatusPill can say why it is not moving. Stale on any other status; the
     -- renderer reads it only for the waiting one.
     task.wait_reason,
+    task.fire_at,
     task.autopilot_run_id,
     COALESCE(task.context->>'queue_after_task_id', '')::text AS queue_after_task_id,
     message.id AS message_id,
@@ -2172,6 +2173,18 @@ ORDER BY
     task.priority DESC,
     task.created_at ASC,
     task.id ASC;
+
+-- name: StartDeferredChatRetriesNow :exec
+-- A new message from the member ends the wait of the session's automatic retry:
+-- the retry runs first, so the older message is still answered before the newer
+-- one, and nothing repeats it hours later. If the provider still refuses, both
+-- turns are deferred again.
+UPDATE agent_task_queue
+SET fire_at = now()
+WHERE chat_session_id = $1
+  AND status = 'deferred'
+  AND retry_of_task_id IS NOT NULL
+  AND fire_at > now();
 
 -- name: PrioritizeQueuedChatTask :one
 WITH target AS MATERIALIZED (

@@ -329,6 +329,8 @@ type terminalTaskReport struct {
 	// run on the issue or chat can select it again, however many clean rows
 	// still reference it.
 	retiredSessionID string
+	// quotaResetsAt is when the exhausted provider quota resets, if the CLI said.
+	quotaResetsAt *time.Time
 }
 
 type terminalReportSendFunc func(context.Context, terminalTaskReport, []time.Duration) error
@@ -7640,10 +7642,24 @@ func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result Tas
 			processCleanupCheck:   result.ProcessCleanupCheck,
 			sessionRolloutMissing: result.SessionRolloutMissing,
 			retiredSessionID:      result.RetiredSessionID,
+			quotaResetsAt:         quotaResetFor(failureReason, result.Comment, time.Now()),
 		}); err != nil {
 			taskLog.Error("report failed task failed", "error", err)
 		}
 	}
+}
+
+// quotaResetFor reads when an exhausted provider quota resets, so the server can
+// continue the run then. nil for any other failure, or when the CLI named no time.
+func quotaResetFor(failureReason, errMsg string, observedAt time.Time) *time.Time {
+	if failureReason != taskfailure.ReasonAgentProviderQuotaLimit.String() {
+		return nil
+	}
+	reset, ok := taskfailure.QuotaResetAt(errMsg, observedAt)
+	if !ok {
+		return nil
+	}
+	return &reset
 }
 
 // reportTerminalTask is the only path that sends complete/fail callbacks. It
@@ -10803,6 +10819,15 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// prompt has to be the thing that tells it (MUL-6881).
 	if env.LocalWorktree != nil && len(env.LocalWorktree.ReplayConflicts) > 0 {
 		promptOptions = append(promptOptions, WithWorktreeReplayConflicts(env.LocalWorktree.ReplayConflicts))
+	}
+	// An automatic retry resumes a session that was cut off mid-work, so its
+	// uncommitted edits have to be there again. When they no longer apply, the
+	// agent is told where they are instead.
+	if env.LocalWorktree != nil && task.ParentTaskID != "" {
+		if ref, err := env.LocalWorktree.RestoreLeftovers(task.ParentTaskID, taskLog); err != nil {
+			taskLog.Warn("execenv: could not restore the previous attempt's uncommitted changes", "leftover_ref", ref, "error", err)
+			promptOptions = append(promptOptions, WithUnrestoredLeftovers(ref))
+		}
 	}
 	// And it delivers only what ends on its own branch, still containing the
 	// commit it started from. Say so up front: squashing or switching to a PR

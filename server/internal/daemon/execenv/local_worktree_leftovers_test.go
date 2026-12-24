@@ -369,3 +369,67 @@ func TestLeftoverRefsAreDroppedWithTheirBranch(t *testing.T) {
 		finalizeOK(t, next)
 	})
 }
+
+// interruptedTurn commits part of its work and leaves the rest uncommitted, the
+// way a run looks when its provider stops it.
+func interruptedTurn(t *testing.T, repo string) *LocalWorktree {
+	t.Helper()
+	wt := prepareTurn(t, repo, "MUL-9788", turnOneTask)
+	writeFile(t, filepath.Join(wt.WorkDir, "done.txt"), "committed\n")
+	gitRun(t, wt.Path, "add", "done.txt")
+	gitRun(t, wt.Path, "commit", "-m", "first half")
+	writeFile(t, filepath.Join(wt.WorkDir, "tracked.txt"), "half-finished edit\n")
+	writeFile(t, filepath.Join(wt.WorkDir, "new", "image.bin"), "\x00\x01binary\x02")
+	if err := os.Remove(filepath.Join(wt.WorkDir, "keep.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if outcome := finalizeOK(t, wt); outcome.LeftoverRef == "" {
+		t.Fatal("the interrupted turn saved no leftovers")
+	}
+	return wt
+}
+
+func TestRestoreLeftoversPutsAnInterruptedAttemptBack(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	interruptedTurn(t, repo)
+
+	retry := prepareTurn(t, repo, "MUL-9788", turnTwoTask)
+	if ref, err := retry.RestoreLeftovers(turnOneTask, worktreeTestLogger()); err != nil || ref == "" {
+		t.Fatalf("RestoreLeftovers = %q, %v", ref, err)
+	}
+	for name, want := range map[string]string{
+		"done.txt": "committed\n", "tracked.txt": "half-finished edit\n", filepath.Join("new", "image.bin"): "\x00\x01binary\x02",
+	} {
+		if got, err := os.ReadFile(filepath.Join(retry.WorkDir, name)); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(retry.WorkDir, "keep.txt")); !os.IsNotExist(err) {
+		t.Errorf("the uncommitted deletion was not restored: %v", err)
+	}
+	// Interrupted again before it could commit: the edits still survive.
+	finalizeOK(t, retry)
+	if got := gitRun(t, repo, "show", retry.Branch+":tracked.txt"); got != "half-finished edit" {
+		t.Errorf("tracked.txt after a second interruption = %q", got)
+	}
+}
+
+func TestRestoreLeftoversChangesNothingWhenTheyNoLongerApply(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	interruptedTurn(t, repo)
+
+	retry := prepareTurn(t, repo, "MUL-9788", turnTwoTask)
+	writeFile(t, filepath.Join(retry.WorkDir, "tracked.txt"), "someone else's version\n")
+	ref, err := retry.RestoreLeftovers(turnOneTask, worktreeTestLogger())
+	if err == nil || !strings.HasPrefix(ref, leftoverRefPrefix) {
+		t.Fatalf("RestoreLeftovers = %q, %v; want the ref and an error", ref, err)
+	}
+	if _, err := os.Stat(filepath.Join(retry.WorkDir, "new", "image.bin")); !os.IsNotExist(err) {
+		t.Errorf("part of the changes was applied: %v", err)
+	}
+	if ref, err := retry.RestoreLeftovers(turnThreeTask, worktreeTestLogger()); ref != "" || err != nil {
+		t.Errorf("an attempt without leftovers = %q, %v", ref, err)
+	}
+}

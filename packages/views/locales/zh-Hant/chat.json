@@ -318,6 +318,7 @@
       "offline": "離線",
       "reconnecting": "重連中",
       "retrying": "重試中",
+      "retrying_at": "將在 {{time}} 自動繼續",
       "queued": "排隊中",
       "waiting_local_directory": "等待本地目錄釋放",
       "waiting_local_directory_reason": "等待 {{reason}}",

@@ -1279,6 +1279,44 @@ func (w *LocalWorktree) saveLeftovers(tip string, logger *slog.Logger) (string, 
 	return ref, nil
 }
 
+// RestoreLeftovers puts back what an interrupted attempt left uncommitted, for
+// the automatic retry that continues it. Finalize keeps such changes off the
+// branch because an agent that commits has chosen what to deliver, but an
+// attempt that was cut off chose nothing: its retry resumes a session that
+// remembers those edits as made.
+//
+// It returns the ref holding the changes, or "" when attemptID left none. The
+// patch applies whole or not at all, so on error the worktree is unchanged and
+// the ref still has everything.
+func (w *LocalWorktree) RestoreLeftovers(attemptID string, logger *slog.Logger) (string, error) {
+	key := taskKey(attemptID)
+	if key == "" {
+		return "", nil
+	}
+	// saveLeftovers adds a suffix when a re-dispatched attempt saves twice.
+	saved := leftoverRef(w.Branch, key)
+	ref, err := runGitTrimmed(w.Path, "for-each-ref", "--sort=-creatordate", "--count=1", "--format=%(refname)", saved, saved+"-*")
+	if err != nil {
+		return "", fmt.Errorf("find uncommitted changes of the previous attempt: %w", err)
+	}
+	if ref == "" {
+		return "", nil
+	}
+	patch, err := runGitStdout(w.Path, "diff-tree", "-p", "--binary", "--full-index", "--no-renames",
+		"--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", ref+"^", ref)
+	if err != nil {
+		return ref, fmt.Errorf("read %s: %w", ref, err)
+	}
+	if _, err := runGitStdin(w.Path, nil, patch, "apply", "--whitespace=nowarn", "-"); err != nil {
+		return ref, fmt.Errorf("apply %s: %w", ref, err)
+	}
+	if logger != nil {
+		logger.Info("execenv: restored what the interrupted attempt left uncommitted",
+			"branch", w.Branch, "leftover_ref", ref)
+	}
+	return ref, nil
+}
+
 // clearSavedLeftovers makes a persistent checkout match the delivered branch.
 // The hidden ref must already contain its exact tracked and untracked tree.
 func (w *LocalWorktree) clearSavedLeftovers(ref string) error {

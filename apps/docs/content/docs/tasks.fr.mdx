@@ -89,9 +89,13 @@ Lorsqu'un agent active **Restreindre les détails des outils** (dans **Paramètr
 
 ## Échecs et relances automatiques
 
-Les défaillances transitoires — un runtime brièvement hors ligne, un redémarrage du daemon, un délai d'exécution dépassé ou une interruption réseau dans l'outil de codage IA — peuvent déclencher une relance automatique. Par défaut, une exécution ordinaire est tentée au plus deux fois ; les interruptions réseau de l'outil ont droit à trois tentatives au maximum.
+Les défaillances transitoires — un runtime brièvement hors ligne, un redémarrage du daemon, un délai d'exécution dépassé ou une interruption réseau dans l'outil de codage IA — peuvent déclencher une relance automatique. Par défaut, une exécution ordinaire est tentée au plus deux fois ; les interruptions réseau de l'outil ont droit à trois tentatives au maximum, et un fournisseur de modèles surchargé ou limitant le débit est sollicité de nouveau après 1 minute, 10 minutes et 1 heure.
 
-Les erreurs renvoyées par l'agent lui-même ne sont généralement pas relancées automatiquement. Identifiants expirés, quota épuisé, mauvaise configuration ou modèle incapable de traiter la requête : il faut d'abord corriger la cause, puis relancer manuellement.
+Les erreurs renvoyées par l'agent lui-même ne sont généralement pas relancées automatiquement. Identifiants expirés, solde épuisé, mauvaise configuration ou modèle incapable de traiter la requête : il faut d'abord corriger la cause, puis relancer manuellement.
+
+La limite d'utilisation d'un abonnement fait exception. Lorsque l'outil de codage IA indique une réinitialisation dans les 5 heures, l'exécution attend puis reprend dans la même session, autant de fois que le travail l'exige. Un commentaire le signale sur la tâche, et le chat affiche l'heure de reprise. Envoyer un message dans le chat pendant l'attente relance immédiatement l'exécution. Les limites plus longues, comme les limites hebdomadaires, ne sont pas attendues.
+
+Une exécution limitée à une seule tentative n'est pas relancée automatiquement. Lorsqu'une exécution qui travaillait dans son propre worktree Git est relancée, les modifications non validées sont d'abord remises en place.
 
 Le mode **Exécution seule** d'une automatisation ne relance pas automatiquement, pour éviter tout chevauchement avec la prochaine exécution planifiée. Le mode **Créer une tâche** produit des exécutions de tâche ordinaires, donc les défaillances d'infrastructure sont toujours relancées selon les règles ci-dessus. Les deux modes affichent leur résultat final dans l'historique des exécutions de l'automatisation.
 
@@ -126,8 +130,8 @@ Le préfixe `agent_error.` est omis dans ce tableau.
 | Motif | Signification | Que faire |
 | --- | --- | --- |
 | `provider_auth_or_access` | Échec d'authentification ou accès refusé par le fournisseur du modèle (401/403) | Reconnectez-vous dans cet outil de codage IA, ou vérifiez la clé API |
-| `provider_quota_limit` | Quota ou solde épuisé | Rechargez le compte ou changez de compte |
-| `provider_capacity_or_rate_limit` | Limite de débit atteinte ou capacité insuffisante | Réessayez plus tard |
+| `provider_quota_limit` | Quota ou solde épuisé | Reprise automatique si la réinitialisation a lieu dans les 5 heures ; sinon, rechargez le compte, changez de compte ou relancez après la réinitialisation |
+| `provider_capacity_or_rate_limit` | Limite de débit atteinte ou capacité insuffisante | Relances automatiques pendant un peu plus d'une heure ; si l'échec persiste, réessayez plus tard ou changez de modèle |
 | `provider_server_error` | Erreur serveur du fournisseur du modèle (5xx) | Réessayez plus tard |
 | `provider_network` | Échec réseau lors de la connexion au fournisseur du modèle | Relance automatique ; vérifiez le réseau de la machine d'exécution si le problème persiste |
 | `provider_content_filter` | Le filtre de contenu du fournisseur du modèle a bloqué la requête ou la réponse | Pas de relance automatique ; reformulez la requête ou vérifiez les paramètres de filtrage du fournisseur |

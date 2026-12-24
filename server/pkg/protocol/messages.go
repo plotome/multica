@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 const (
 	DaemonCapabilityForkReleaseUpdateV1 = "fork-release-update-v1"
@@ -316,6 +319,10 @@ type TaskFailRequest struct {
 	// daemon keeps checking whether the run's leftover processes exit and will
 	// confirm the exit. Later work of the agent waits for it instead of failing.
 	ProcessCleanupCheck bool `json:"process_cleanup_check,omitempty"`
+	// QuotaResetsAt accompanies a provider_quota_limit failure whose message says
+	// when the limit resets. The daemon reads it, because some CLIs print a local
+	// time without its zone. Older daemons leave it unset.
+	QuotaResetsAt *time.Time `json:"quota_resets_at,omitempty"`
 }
 
 // TaskCompletedPayload is sent from daemon to server when a task finishes.

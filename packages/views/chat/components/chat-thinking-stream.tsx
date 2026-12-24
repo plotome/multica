@@ -244,6 +244,7 @@ export function ChatThinkingStream({
       ? pendingTask?.wait_reason
       : undefined,
     stageLabelOverrides,
+    pendingTask?.retry_at,
   );
 
   // Settled header duration: prefer persisted server elapsed_ms, otherwise

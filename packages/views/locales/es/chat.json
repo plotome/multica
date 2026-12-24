@@ -326,6 +326,7 @@
       "offline": "Desconectado",
       "reconnecting": "Reconectando",
       "retrying": "Reintentando",
+      "retrying_at": "Continuación automática: {{time}}",
       "queued": "En cola",
       "waiting_local_directory": "Esperando el directorio local",
       "waiting_local_directory_reason": "Esperando {{reason}}",

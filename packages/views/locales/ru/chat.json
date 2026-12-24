@@ -342,6 +342,7 @@
       "offline": "Офлайн",
       "reconnecting": "Переподключение",
       "retrying": "Повтор",
+      "retrying_at": "Автоматическое продолжение: {{time}}",
       "queued": "В очереди",
       "waiting_local_directory": "Ожидание локальной директории",
       "waiting_local_directory_reason": "Ожидание: {{reason}}",

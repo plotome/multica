@@ -458,3 +458,11 @@ describe("promotePendingChatTask wait_reason", () => {
     expect(updatePendingChatTaskContent(current, "missing", "Ignored")).toBe(current);
   });
 });
+
+describe("promotePendingChatTask retry_at", () => {
+  it("drops the retry time once the task leaves the wait", () => {
+    const waiting = { task_id: "t1", status: "deferred", retry_at: "2026-01-24T10:20:59Z" };
+    expect(promotePendingChatTask(waiting, "t1", "deferred").retry_at).toBe(waiting.retry_at);
+    expect(promotePendingChatTask(waiting, "t1", "running").retry_at).toBeUndefined();
+  });
+});

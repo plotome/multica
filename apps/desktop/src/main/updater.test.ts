@@ -269,6 +269,10 @@ describe("setupAutoUpdater", () => {
     expect(await controller.checkForUpdates()).toMatchObject({ ok: false, reason: "unavailable" });
     expect(controller.getDownloadState()).toEqual({ status: "idle" });
     await controller.installUpdate();
+    expect(controller.quitUpdate()).toBeUndefined();
+    ctx.appQuit.mockClear();
+    controller.quitAfterConfirmation(false);
+    expect(ctx.appQuit).toHaveBeenCalledOnce();
     expect(ctx.checkForUpdates).not.toHaveBeenCalled();
     expect(ctx.downloadUpdate).not.toHaveBeenCalled();
     expect(ctx.quitAndInstall).not.toHaveBeenCalled();
@@ -349,7 +353,7 @@ describe("setupAutoUpdater", () => {
       confirmInstallWhileBusy: vi.fn(),
     };
     try {
-      setupAutoUpdater(() => [], { platform: "darwin", daemonGate });
+      const updater = setupAutoUpdater(() => [], { platform: "darwin", daemonGate });
       await invokeIpc("updater:check");
       expect(ctx.setFeedURL).toHaveBeenCalledWith(expect.objectContaining({
         provider: "custom", url: "https://github.com/plotome/multica/releases/download/desktop-v0.14.2/",
@@ -357,6 +361,8 @@ describe("setupAutoUpdater", () => {
       expect(autoUpdater.allowDowngrade).toBe(false);
       expect(autoUpdater.autoInstallOnAppQuit).toBe(false);
       emitUpdater("update-downloaded", { version: "0.14.2" });
+      // An ordinary quit never installs: only the explicit action may stop the daemon.
+      expect(updater.quitUpdate()).toBeUndefined();
       await expect(invokeIpc("updater:install")).rejects.toThrow("local daemon is busy");
       expect(daemonGate.prepare).toHaveBeenCalledWith({ interruptActiveTasks: false, requireIdleStop: true });
       expect(daemonGate.resumeAfterAbortedInstall).toHaveBeenCalledOnce();

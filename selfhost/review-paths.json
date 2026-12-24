@@ -998,6 +998,7 @@
     "docs/selfhost-updates.md",
     "server/internal/daemon/daemon.go",
     "server/internal/daemon/execenv/execenv.go",
+    "server/internal/daemon/execenv/project_workbench_brief_test.go",
     "server/internal/daemon/execenv/runtime_config_commands_test.go",
     "server/internal/daemon/execenv/runtime_config_sections.go",
     "server/internal/daemon/execenv/runtime_config_slim.go",

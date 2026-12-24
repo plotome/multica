@@ -136,6 +136,7 @@
     "server/internal/daemon/execenv/local_worktree_leftovers_test.go",
     "server/internal/daemon/prompt.go",
     "server/internal/daemon/prompt_test.go",
+    "server/internal/daemon/repocache/testmain_test.go",
     "server/internal/daemon/terminal_report_queue.go",
     "server/internal/daemon/terminal_report_queue_test.go",
     "server/internal/daemon/types.go",

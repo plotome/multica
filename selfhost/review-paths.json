@@ -22,10 +22,6 @@
     "knip.jsonc",
     "packages/views/settings/components/updates-settings-tab.tsx"
   ],
-  "air-desktop-mainline-build": [
-    ".github/workflows/air-desktop.yml",
-    "scripts/pack-desktop-archive.py"
-  ],
   "antigravity-subagent-usage": [
     "server/pkg/agent/antigravity.go",
     "server/pkg/agent/antigravity_subagent_usage.go",

@@ -204,15 +204,13 @@ Before retiring this patch for an upstream equivalent, run the task-kind,
 provider, and worktree regression cases against the replacement. Check the
 rendered guidance and size using the same inputs.
 
-## Air Desktop artifact
+## Desktop release
 
-On this fork, a merged pull request to `main` triggers the Air Desktop
-workflow. Packaging starts after successful CI and Selfhost integration
-integrity push runs for the exact merge SHA. It publishes the production
-macOS arm64 bundle with its matching bundled CLI to an Actions artifact for
-up to seven days. The archive and manifest have GitHub build attestations.
-Once a newer mainline package is attested, the workflow expires the older
-mainline package to keep cloud storage bounded to the latest candidate.
-
-Use the Actions run, attempt, artifact ID and ZIP digest to verify a download.
-Consumers can use the verified archive after the GitHub copy expires.
+The macOS arm64 Desktop is built, signed and published from the maintainer's
+Mac, not from Actions: hosted macOS runners are often not assigned, and the
+signing key stays off GitHub. The release commit is a merged pull request whose
+own `CI` and `Selfhost integration integrity` push runs succeeded. Packaging
+with `MULTICA_FORK_DESKTOP_VERSION` and `MULTICA_FORK_DESKTOP_KEYCHAIN` set signs
+with the pinned certificate and verifies the bundle, update manifest and bundled
+CLI. The result is published as the `desktop-vX.Y.Z` prerelease that
+Settings → Updates reads.

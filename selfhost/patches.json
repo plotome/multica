@@ -458,20 +458,6 @@
       ]
     },
     {
-      "id": "air-desktop-mainline-build",
-      "issue": "MYA-2404 (#69)",
-      "kind": "environment",
-      "reason": "Air needs an attested desktop package for a known mainline build.",
-      "merge_notes": "Retain commit-bound provenance and artifact retention.",
-      "introduced_by": "56bfeea797daf43b10994f872eb42892e044d870",
-      "required_files": [
-        ".github/workflows/air-desktop.yml",
-        "scripts/pack-desktop-archive.py",
-        "scripts/fetch-upstream-version-tags.sh"
-      ],
-      "required_tests": []
-    },
-    {
       "id": "mini-selfhost-build",
       "issue": "MYA-2451 (#70)",
       "kind": "environment",
@@ -489,7 +475,7 @@
       "issue": "MYA-2554 (#74)",
       "kind": "environment",
       "reason": "Air needs signed desktop updates from the fork release channel.",
-      "merge_notes": "Verify packaged assets and preserve fork release discovery, the fixed signing identity held only in the air-desktop-release environment, Actions-side signing and the certificate-pinned designated requirement.",
+      "merge_notes": "Verify packaged assets and preserve fork release discovery, signing with the fixed identity from a local keychain that never enters GitHub, and the certificate-pinned designated requirement.",
       "introduced_by": "5a4fe86e81baadb59ec456772ff3461e90918167",
       "required_files": [
         "apps/desktop/src/main/fork-desktop-release.ts",

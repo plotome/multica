@@ -189,3 +189,25 @@ func TestChatMessageEndsQuotaWait(t *testing.T) {
 		t.Fatalf("retry = %s priority %d, new message priority %d; want the retry queued first", retry.Status, retry.Priority, next.Priority)
 	}
 }
+
+func TestQuotaFailureFromOlderDaemonContinues(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	ctx := context.Background()
+	_, _, taskID := quotaIssueTask(t, "quota-older-daemon", 2)
+	before := time.Now()
+	if _, _, err := testHandler.TaskService.FailTaskWithTransition(ctx, parseUUID(taskID), protocol.TaskFailRequest{
+		Error: "Individual quota reached. Resets in 1h43m0s.", FailureReason: "agent_error.provider_quota_limit",
+		SessionID: "quota-session", WorkDir: "/tmp/quota-workdir",
+	}); err != nil {
+		t.Fatalf("FailTaskWithTransition: %v", err)
+	}
+	retry := quotaRetryOf(t, ctx, taskID)
+	if retry == nil || retry.Status != "deferred" {
+		t.Fatalf("retry = %+v, want deferred", retry)
+	}
+	if wait := retry.FireAt.Time.Sub(before); wait < 104*time.Minute-time.Second || wait > 105*time.Minute {
+		t.Fatalf("retry waits %v, want the reset the message names", wait)
+	}
+}

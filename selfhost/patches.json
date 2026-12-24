@@ -881,6 +881,8 @@
       "required_tests": [
         "TestQuotaResetAt",
         "TestQuotaRetryAt",
+        "TestQuotaResetFromReport",
+        "TestQuotaFailureFromOlderDaemonContinues",
         "TestQuotaFailureContinuesIssueRunAfterReset",
         "TestQuotaFailureThatCannotWaitStaysFailed",
         "TestChatMessageEndsQuotaWait",
@@ -895,7 +897,7 @@
       "issue": "Owner request in chat, 2026-12-24",
       "kind": "feature",
       "reason": "A run stopped by a 5-hour usage limit stayed failed until someone restarted it, and a model at capacity was never retried.",
-      "merge_notes": "Quota retries are paced by the reset time the CLI reports, not by max_attempts, and only for resets within five hours; longer limits must still fail so someone can decide. max_attempts=1 keeps every automatic retry off. A retry restores the interrupted attempt's uncommitted changes whole or not at all. Retire this if upstream defers quota failures until the reset."
+      "merge_notes": "Quota retries are paced by the reset time the CLI reports, not by max_attempts, and only for resets within five hours; longer limits must still fail so someone can decide. max_attempts=1 keeps every automatic retry off. A retry restores the interrupted attempt's uncommitted changes whole or not at all. Retire this if upstream defers quota failures until the reset. The server reads the time from the message itself when a daemon sends none; drop that once every host sends quota_resets_at."
     }
   ]
 }

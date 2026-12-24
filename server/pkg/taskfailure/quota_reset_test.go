@@ -52,3 +52,21 @@ func TestQuotaResetAt(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaResetFromReport(t *testing.T) {
+	now := time.Date(2026, 1, 24, 0, 36, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, msg string
+		want      time.Time
+	}{
+		{"zone named", "You've hit your 5-hour limit \u00b7 resets 10:20am (Asia/Singapore)", time.Date(2026, 1, 24, 2, 21, 0, 0, time.UTC)},
+		{"relative", "Individual quota reached. Resets in 1h43m0s.", now.Add(time.Hour + 44*time.Minute)},
+		{"daemon's local time", "You've hit your usage limit or try again at 2:29 PM.", time.Time{}},
+		{"no time", "You're out of usage credits", time.Time{}},
+	} {
+		got, ok := QuotaResetFromReport(tc.msg, now)
+		if ok == tc.want.IsZero() || !got.Equal(tc.want) {
+			t.Errorf("%s: QuotaResetFromReport = %v, %v; want %v", tc.name, got, ok, tc.want)
+		}
+	}
+}

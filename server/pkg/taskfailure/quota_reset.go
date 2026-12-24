@@ -49,6 +49,16 @@ func QuotaResetAt(errMsg string, observedAt time.Time) (reset time.Time, ok bool
 	return time.Time{}, false
 }
 
+// QuotaResetFromReport is QuotaResetAt for the server, which receives the message
+// of a daemon too old to send the reset time itself. It skips messages that mean
+// the daemon machine's local time, because the server does not know its zone.
+func QuotaResetFromReport(errMsg string, receivedAt time.Time) (reset time.Time, ok bool) {
+	if !quotaResetInRe.MatchString(errMsg) && !quotaResetAtRe.MatchString(errMsg) {
+		return time.Time{}, false
+	}
+	return QuotaResetAt(errMsg, receivedAt)
+}
+
 // quotaWallClock resolves a reset the CLI wrote as wall-clock text to the first
 // matching minute that has not ended at now, in now's location.
 func quotaWallClock(now time.Time, month, day, year, clock string) (time.Time, bool) {

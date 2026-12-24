@@ -6078,7 +6078,14 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	)
 	// Restoring a Trae session replays history, but the next prompt can still
 	// execute the same tool again. Older reporters cannot certify this turn.
-	quotaResumeAt, quotaResumes := quotaRetryAt(failureReason, report.QuotaResetsAt, time.Now())
+	quotaResetsAt := report.QuotaResetsAt
+	if quotaResetsAt == nil {
+		// Daemons upgrade on their own cadence; older ones send only the message.
+		if at, ok := taskfailure.QuotaResetFromReport(errMsg, time.Now()); ok {
+			quotaResetsAt = &at
+		}
+	}
+	quotaResumeAt, quotaResumes := quotaRetryAt(failureReason, quotaResetsAt, time.Now())
 	if quotaResumes || retryableReasons[failureReason] && (report.NoToolCallsStarted || !taskfailure.IsTraePromptStreamDisconnect(errMsg)) {
 		if parent, perr := s.Queries.GetAgentTask(ctx, taskID); perr != nil {
 			slog.Warn("fail task auto-retry: load parent failed",

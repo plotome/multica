@@ -977,6 +977,7 @@ describe("V1Sidebar (Plan 1: dynamic/static separation + independent Issues sect
       ["Chat", "/acme/chat"],
       ["Docs", "/acme/docs"],
       ["Automation", "/acme/autopilots"],
+      ["Creative studio", "/acme/creative"],
     ]);
     expect(
       Array.from(container.querySelectorAll("nav section")).map((el) => el.getAttribute("aria-label")),

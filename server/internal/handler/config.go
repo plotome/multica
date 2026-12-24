@@ -67,6 +67,10 @@ type AppConfig struct {
 	// before it moved into the app. Clients open their manuscript links
 	// (`/?topic=…`) on the in-app creative page instead of in a browser.
 	CreativeLinkOrigins []string `json:"creative_link_origins,omitempty"`
+	// PasskeySignInAvailable tells the sign-in page that POST /auth/passkey/*
+	// exists and is on, so it can offer signing in with a passkey. Omitted
+	// when it is off, and by older servers, so the page offers nothing.
+	PasskeySignInAvailable bool `json:"passkey_sign_in_available,omitempty"`
 
 	// PostHog public config for the frontend. The key is the same Project
 	// API Key the backend uses; returning it here (instead of baking it
@@ -179,6 +183,7 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	config.VCSIntegrationAvailable = h.cfg.VCSIntegrationEnabled
 	config.ThemeStoreEnabled = h.ThemeStore != nil
 	config.CreativeLinkOrigins = publicURLsFromEnv("MULTICA_CREATIVE_LINK_ORIGINS")
+	config.PasskeySignInAvailable = h.passkeySignInAvailable(r.Context())
 	config.FeatureFlags = featureflags.EvaluateFrontendPublicFlags(r.Context(), h.FeatureFlags)
 	config.FeatureFlags[WorkspaceGuestsConfigKey] = h.guestsReleased(r.Context())
 	config.FeatureFlags[SkillMemberAccessConfigKey] = h.skillAccessReleased(r.Context())

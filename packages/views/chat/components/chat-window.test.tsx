@@ -184,7 +184,7 @@ describe("ChatWindow recent context", () => {
     expect(chatInputProps.last?.pageContext?.id).toBe("current");
   });
 
-  it("forgets missing mentions after the shared retry without pruning another workspace", async () => {
+  it("forgets missing mentions once their read settles without pruning another workspace", async () => {
     const { recordVisit } = useRecentContextStore.getState();
     recordVisit("ws-1", { type: "issue", id: "gone", label: "Old" });
     recordVisit("ws-1", { type: "project", id: "removed" });
@@ -199,7 +199,8 @@ describe("ChatWindow recent context", () => {
     act(() => useChatStore.setState({ isOpen: false }));
     act(() => useChatStore.setState({ isOpen: true }));
     expect(context.getIssue).toHaveBeenCalledTimes(2);
-    expect(context.getProject).toHaveBeenCalledTimes(2);
+    // A refused project is not asked for again.
+    expect(context.getProject).toHaveBeenCalledTimes(1);
   });
 
   // The chat and an issue page share one detail query, so neither may change
@@ -385,7 +386,6 @@ function makeAgent(
     workspace_id: "ws-1",
     runtime_id: "runtime-1",
     description: "",
-    instructions: "",
     avatar_url: null,
     runtime_mode: "local",
     runtime_config: {},

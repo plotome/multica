@@ -25,6 +25,8 @@ func TestWriteWorkflowChatIncludesProjectLeadContractOnlyForProjectMainChat(t *t
 	got := projectMain.String()
 	for _, want := range []string{
 		"Project Lead Agent Contract",
+		"This chat is private to one member",
+		"multica issue list --project <project-id>",
 		"multica project edit-description",
 		"mention://issue/",
 		"multica chat wakeup create",

@@ -93,8 +93,9 @@ const (
 	EventSkillDeleted = "skill:deleted"
 
 	// Chat events
-	EventChatMessage = "chat:message"
-	EventChatDone    = "chat:done"
+	EventChatMessage         = "chat:message"
+	EventProjectChatActivity = "chat:project_activity"
+	EventChatDone            = "chat:done"
 	// Bounded owner-only alert; unlike chat content, delivered across workspaces.
 	EventChatReplyNotification = "chat:reply_notification"
 	// EventChatQuickActions supplements a finished turn with follow-up

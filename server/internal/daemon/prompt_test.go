@@ -2208,6 +2208,21 @@ func TestSharedLocalDirectoryBlock(t *testing.T) {
 	})
 }
 
+func TestUnrestoredLeftoversBlock(t *testing.T) {
+	t.Parallel()
+
+	const heading = "Uncommitted changes from your interrupted attempt"
+	task := Task{IssueID: "issue-1", IssueIdentifier: "MUL-6881"}
+	if out := BuildPrompt(task, "claude"); strings.Contains(out, heading) {
+		t.Fatalf("notice leaked into a run that lost nothing:\n%s", out)
+	}
+	const ref = "refs/multica/leftovers/agent/test/deadbeef"
+	out := BuildPrompt(task, "claude", WithUnrestoredLeftovers(ref))
+	if !strings.Contains(out, heading) || !strings.Contains(out, "git restore --source="+ref) {
+		t.Fatalf("notice does not say how to get the changes back:\n%s", out)
+	}
+}
+
 // TestWorktreeReplayConflictBlock covers the one thing a conflicted worktree
 // cannot tell the agent by itself: where the two sides came from. `git status`
 // shows the unmerged paths; only the prompt can say that "theirs" is the user's

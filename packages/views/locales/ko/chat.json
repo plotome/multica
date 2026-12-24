@@ -318,6 +318,7 @@
       "offline": "오프라인",
       "reconnecting": "다시 연결 중",
       "retrying": "재시도 중",
+      "retrying_at": "{{time}}에 자동으로 계속됩니다",
       "queued": "대기 중",
       "waiting_local_directory": "로컬 디렉터리 대기 중",
       "waiting_local_directory_reason": "{{reason}} 대기 중",

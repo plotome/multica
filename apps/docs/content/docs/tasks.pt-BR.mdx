@@ -89,9 +89,13 @@ Quando um agente tem **Restringir detalhes de ferramentas** ativado (em **Config
 
 ## Falhas e novas tentativas automáticas [#failures-and-automatic-retries]
 
-Falhas transitórias — um runtime que fica brevemente offline, uma reinicialização do daemon, um tempo limite de execução ou uma interrupção de rede na ferramenta de código com IA — podem acionar uma nova tentativa automática. Por padrão, uma execução comum roda no máximo duas vezes; interrupções de rede da ferramenta recebem até três tentativas.
+Falhas transitórias — um runtime que fica brevemente offline, uma reinicialização do daemon, um tempo limite de execução ou uma interrupção de rede na ferramenta de código com IA — podem acionar uma nova tentativa automática. Por padrão, uma execução comum roda no máximo duas vezes; interrupções de rede da ferramenta recebem até três tentativas, e um provedor de modelos sobrecarregado ou com limite de taxa é acionado de novo após 1 minuto, 10 minutos e 1 hora.
 
-Erros retornados pelo próprio agente geralmente não são repetidos automaticamente. Credenciais expiradas, cota esgotada, erro de configuração ou um modelo incapaz de atender à solicitação exigem corrigir a causa primeiro e depois acionar uma nova tentativa manual.
+Erros retornados pelo próprio agente geralmente não são repetidos automaticamente. Credenciais expiradas, saldo esgotado, erro de configuração ou um modelo incapaz de atender à solicitação exigem corrigir a causa primeiro e depois acionar uma nova tentativa manual.
+
+O limite de uso de uma assinatura é a exceção. Quando a ferramenta de código com IA informa uma renovação em até 5 horas, a execução espera e continua na mesma sessão depois da renovação, quantas vezes o trabalho exigir. A tarefa recebe um comentário avisando, e o chat mostra quando ela continua. Enviar uma mensagem no chat durante a espera faz a execução tentar de novo imediatamente. Limites mais longos, como os semanais, não são aguardados.
+
+Execuções limitadas a uma única tentativa não são repetidas automaticamente. Quando uma execução que trabalhava no próprio worktree do Git é repetida, as alterações não commitadas são recolocadas antes.
 
 O modo **apenas executar** de uma Automação não faz nova tentativa automática, para evitar sobreposição com o próximo disparo agendado. O modo **criar tarefa** produz execuções normais de tarefa, portanto falhas de infraestrutura continuam sendo repetidas segundo as regras acima. Ambos os modos mostram o resultado final no histórico de execuções da Automação.
 
@@ -126,8 +130,8 @@ O prefixo `agent_error.` é omitido nesta tabela.
 | Motivo | Significado | O que fazer |
 | --- | --- | --- |
 | `provider_auth_or_access` | Falha de autenticação ou acesso negado pelo provedor do modelo (401/403) | Faça login novamente nessa ferramenta de código com IA ou verifique a chave de API |
-| `provider_quota_limit` | Cota ou saldo esgotado | Recarregue o saldo ou troque de conta |
-| `provider_capacity_or_rate_limit` | Limite de taxa atingido ou falta de capacidade | Tente novamente mais tarde |
+| `provider_quota_limit` | Cota ou saldo esgotado | Continua automaticamente se renovar em até 5 horas; caso contrário, recarregue o saldo, troque de conta ou tente de novo após a renovação |
+| `provider_capacity_or_rate_limit` | Limite de taxa atingido ou falta de capacidade | Novas tentativas automáticas por pouco mais de uma hora; se continuar falhando, tente mais tarde ou troque de modelo |
 | `provider_server_error` | Erro de servidor do provedor do modelo (5xx) | Tente novamente mais tarde |
 | `provider_network` | Falha de rede ao acessar o provedor do modelo | Repete automaticamente; verifique a rede da máquina executora se persistir |
 | `provider_content_filter` | O filtro de conteúdo do provedor do modelo bloqueou a solicitação ou a resposta | Não repete automaticamente; reformule a solicitação ou revise as configurações de filtro do provedor |

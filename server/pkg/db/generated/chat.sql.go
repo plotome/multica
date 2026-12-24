@@ -3682,6 +3682,7 @@ SELECT
     -- StatusPill can say why it is not moving. Stale on any other status; the
     -- renderer reads it only for the waiting one.
     task.wait_reason,
+    task.fire_at,
     task.autopilot_run_id,
     COALESCE(task.context->>'queue_after_task_id', '')::text AS queue_after_task_id,
     message.id AS message_id,
@@ -3719,6 +3720,7 @@ type ListPendingChatTasksForSessionRow struct {
 	Priority         int32              `json:"priority"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	WaitReason       pgtype.Text        `json:"wait_reason"`
+	FireAt           pgtype.Timestamptz `json:"fire_at"`
 	AutopilotRunID   pgtype.UUID        `json:"autopilot_run_id"`
 	QueueAfterTaskID string             `json:"queue_after_task_id"`
 	MessageID        pgtype.UUID        `json:"message_id"`
@@ -3752,6 +3754,7 @@ func (q *Queries) ListPendingChatTasksForSession(ctx context.Context, chatSessio
 			&i.Priority,
 			&i.CreatedAt,
 			&i.WaitReason,
+			&i.FireAt,
 			&i.AutopilotRunID,
 			&i.QueueAfterTaskID,
 			&i.MessageID,
@@ -5318,6 +5321,24 @@ type StampChatSessionRolloverAtParams struct {
 // session.
 func (q *Queries) StampChatSessionRolloverAt(ctx context.Context, arg StampChatSessionRolloverAtParams) error {
 	_, err := q.db.Exec(ctx, stampChatSessionRolloverAt, arg.ID, arg.AgentID)
+	return err
+}
+
+const startDeferredChatRetriesNow = `-- name: StartDeferredChatRetriesNow :exec
+UPDATE agent_task_queue
+SET fire_at = now()
+WHERE chat_session_id = $1
+  AND status = 'deferred'
+  AND retry_of_task_id IS NOT NULL
+  AND fire_at > now()
+`
+
+// A new message from the member ends the wait of the session's automatic retry:
+// the retry runs first, so the older message is still answered before the newer
+// one, and nothing repeats it hours later. If the provider still refuses, both
+// turns are deferred again.
+func (q *Queries) StartDeferredChatRetriesNow(ctx context.Context, chatSessionID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, startDeferredChatRetriesNow, chatSessionID)
 	return err
 }
 

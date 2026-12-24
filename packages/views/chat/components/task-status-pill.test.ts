@@ -1,6 +1,20 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import { classifyToolKey, effectiveTaskStatus, pickStageKeys } from "./chat-stage";
+import { classifyToolKey, effectiveTaskStatus, formatRetryTime, pickStageKeys } from "./chat-stage";
+
+describe("formatRetryTime", () => {
+  const now = new Date(2026, 0, 24, 8, 36);
+
+  it("shows the date only when the retry is on another day", () => {
+    expect(formatRetryTime(new Date(2026, 0, 24, 10, 20).toISOString(), "en-GB", now)).toBe("10:20");
+    expect(formatRetryTime(new Date(2026, 0, 25, 0, 50).toISOString(), "en-GB", now)).toBe("25 Jan 00:50");
+  });
+
+  it("is empty without a usable time", () => {
+    expect(formatRetryTime(undefined, "en-GB", now)).toBe("");
+    expect(formatRetryTime("soon", "en-GB", now)).toBe("");
+  });
+});
 
 describe("pickStageKeys", () => {
   it("returns retrying while a deferred chat retry waits for backoff", () => {

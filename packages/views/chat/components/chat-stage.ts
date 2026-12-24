@@ -1,6 +1,6 @@
 import type { AgentAvailability } from "@multica/core/agents";
 import type { TaskMessagePayload } from "@multica/core/types";
-import { useT } from "../../i18n";
+import { useLocale, useT } from "../../i18n";
 
 export interface TaskStatusPillStageOverrides {
   /** Override for queued / starting_up while waiting for a kickoff lead to pick up. */
@@ -55,6 +55,19 @@ export function classifyToolKey(toolName: string | undefined): ChatToolKey {
     return "reading_files";
   }
   return "fallback";
+}
+
+/** Clock time of a retry, with the date when it is not today. */
+export function formatRetryTime(
+  retryAt: string | undefined,
+  locale: string,
+  now = new Date(),
+): string {
+  const at = new Date(retryAt ?? "");
+  if (Number.isNaN(at.getTime())) return "";
+  const time = at.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  if (at.toDateString() === now.toDateString()) return time;
+  return `${at.toLocaleDateString(locale, { month: "short", day: "numeric" })} ${time}`;
 }
 
 /**
@@ -135,10 +148,19 @@ export function useResolveChatStage(): (
   availability: AgentAvailability | undefined,
   waitReason?: string,
   overrides?: TaskStatusPillStageOverrides,
+  retryAt?: string,
 ) => ChatResolvedStage {
   const { t } = useT("chat");
-  return (status, taskMessages, availability, waitReason, overrides) => {
+  const locale = useLocale();
+  return (status, taskMessages, availability, waitReason, overrides, retryAt) => {
     const decision = pickStageKeys(status, taskMessages, availability);
+    const retryTime = formatRetryTime(retryAt, locale);
+    if (decision.stageKey === "retrying" && retryTime) {
+      return {
+        label: t(($) => $.status_pill.stages.retrying_at, { time: retryTime }),
+        static: true,
+      };
+    }
     if (decision.toolKey) {
       return {
         label: t(($) => $.status_pill.tools[decision.toolKey!]),

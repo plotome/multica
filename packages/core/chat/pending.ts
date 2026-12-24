@@ -124,6 +124,7 @@ export function promotePendingChatTask(
       ...current,
       status,
       wait_reason: resolveWaitReason(status, waitReason, current.wait_reason),
+      retry_at: status === "deferred" ? current.retry_at : undefined,
       queued_tasks: queue.filter((task) => task.task_id !== taskID),
     };
   }

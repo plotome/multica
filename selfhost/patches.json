@@ -869,6 +869,33 @@
       "kind": "feature",
       "reason": "Several machines signed in to one account share its quota, so the popover repeated the same limits once per machine.",
       "merge_notes": "The daemon asks each official CLI for its account and reports only a digest (account_key); never send an email or account ID, and never read token files. Runtimes without a known account stay separate. Antigravity names no account, so equal reset times of a used weekly window stand in. Retire this if upstream groups quota by account."
+    },
+    {
+      "id": "continue-after-usage-limit",
+      "introduced_by": "8d06698a82d24b4b0e6cd3d6720834ff320c29dd",
+      "required_files": [
+        "server/pkg/taskfailure/quota_reset.go",
+        "server/internal/service/quota_retry_test.go",
+        "server/internal/handler/quota_retry_test.go"
+      ],
+      "required_tests": [
+        "TestQuotaResetAt",
+        "TestQuotaRetryAt",
+        "TestQuotaFailureContinuesIssueRunAfterReset",
+        "TestQuotaFailureThatCannotWaitStaysFailed",
+        "TestChatMessageEndsQuotaWait",
+        "TestReportTaskResult_SendsWhenTheQuotaResets",
+        "TestRestoreLeftoversPutsAnInterruptedAttemptBack",
+        "TestRestoreLeftoversChangesNothingWhenTheyNoLongerApply",
+        {
+          "file": "packages/core/chat/pending.test.ts",
+          "name": "drops the retry time once the task leaves the wait"
+        }
+      ],
+      "issue": "Owner request in chat, 2026-12-24",
+      "kind": "feature",
+      "reason": "A run stopped by a 5-hour usage limit stayed failed until someone restarted it, and a model at capacity was never retried.",
+      "merge_notes": "Quota retries are paced by the reset time the CLI reports, not by max_attempts, and only for resets within five hours; longer limits must still fail so someone can decide. max_attempts=1 keeps every automatic retry off. A retry restores the interrupted attempt's uncommitted changes whole or not at all. Retire this if upstream defers quota failures until the reset."
     }
   ]
 }

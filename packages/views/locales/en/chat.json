@@ -326,6 +326,7 @@
       "offline": "Offline",
       "reconnecting": "Reconnecting",
       "retrying": "Retrying",
+      "retrying_at": "Continues automatically: {{time}}",
       "queued": "Queued",
       "waiting_local_directory": "Waiting for local directory",
       "waiting_local_directory_reason": "Waiting for {{reason}}",

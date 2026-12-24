@@ -2539,6 +2539,9 @@ func (s *TaskService) enqueueChatTaskTx(
 	if err != nil {
 		return db.AgentTaskQueue{}, fmt.Errorf("create chat task: %w", err)
 	}
+	if err := qtx.StartDeferredChatRetriesNow(ctx, chatSession.ID); err != nil {
+		return db.AgentTaskQueue{}, fmt.Errorf("start deferred chat retries: %w", err)
+	}
 	if requireDelivery {
 		if _, err := qtx.CreateChannelTaskDeliveryFromSession(
 			ctx, db.CreateChannelTaskDeliveryFromSessionParams{
@@ -2973,6 +2976,9 @@ func (s *TaskService) sendDirectChatMessage(
 			})
 			if err != nil {
 				return fmt.Errorf("create direct chat task: %w", err)
+			}
+			if err := qtx.StartDeferredChatRetriesNow(ctx, session.ID); err != nil {
+				return fmt.Errorf("start deferred chat retries: %w", err)
 			}
 			// Claim this task's own input batch (chat_input_task_id = id) in the same
 			// transaction, before the user message is written with task_id = task.id.
@@ -6072,11 +6078,12 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	)
 	// Restoring a Trae session replays history, but the next prompt can still
 	// execute the same tool again. Older reporters cannot certify this turn.
-	if retryableReasons[failureReason] && (report.NoToolCallsStarted || !taskfailure.IsTraePromptStreamDisconnect(errMsg)) {
+	quotaResumeAt, quotaResumes := quotaRetryAt(failureReason, report.QuotaResetsAt, time.Now())
+	if quotaResumes || retryableReasons[failureReason] && (report.NoToolCallsStarted || !taskfailure.IsTraePromptStreamDisconnect(errMsg)) {
 		if parent, perr := s.Queries.GetAgentTask(ctx, taskID); perr != nil {
 			slog.Warn("fail task auto-retry: load parent failed",
 				"task_id", util.UUIDToString(taskID), "error", perr)
-		} else if retryEligible(failureReason, parent) {
+		} else if quotaResumes && acceptsAutoRetry(parent) || retryEligible(failureReason, parent) {
 			wantRetry = true
 			// Persist the reason-aware effective budget into the child so the
 			// retry chain self-describes (e.g. provider_network → max_attempts=3),
@@ -6087,6 +6094,13 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 			// fire_at NULL so the child is created immediately-claimable.
 			if delay := retryDelayForAttempt(failureReason, parent.Attempt); delay > 0 {
 				retryFireAt = pgtype.Timestamptz{Time: time.Now().Add(delay), Valid: true}
+			}
+			if quotaResumes {
+				// The provider's reset time paces these retries, not a budget:
+				// long work can outlast several windows. Raising the ceiling with
+				// each one also leaves the budget for other failures untouched.
+				retryMaxAttempts.Int32 = max(parent.MaxAttempts, parent.Attempt) + 1
+				retryFireAt = pgtype.Timestamptz{Time: quotaResumeAt, Valid: true}
 			}
 			if agent, aerr := s.Queries.GetAgent(ctx, parent.AgentID); aerr != nil {
 				// Best-effort: a missing overlay is not retry-fatal — the child
@@ -6492,8 +6506,14 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	// daemon hiccup. Delegated failures keep this existing failed-issue comment
 	// in addition to the coordinator recovery signal, preserving visibility on
 	// both sides of a cross-issue handoff.
-	if errMsg != "" && task.IssueID.Valid && retried == nil {
-		s.createAgentComment(ctx, task.IssueID, task.AgentID, redact.Text(errMsg), "system", task.TriggerCommentID, task.ID)
+	// A quota wait is the exception: the issue goes quiet for up to hours, so
+	// say why and that nobody has to restart it.
+	if errMsg != "" && task.IssueID.Valid && (retried == nil || quotaResumes) {
+		body := redact.Text(errMsg)
+		if retried != nil {
+			body += "\n\n" + quotaRetryNotice
+		}
+		s.createAgentComment(ctx, task.IssueID, task.AgentID, body, "system", task.TriggerCommentID, task.ID)
 	}
 
 	// Quick-create tasks: push a failure inbox notification to the
@@ -6554,6 +6574,9 @@ var retryableReasons = map[string]bool{
 	"codex_semantic_inactivity":                      true,
 	string(taskfailure.ReasonAgentProviderNetwork):   true,
 	string(taskfailure.ReasonSkillBundleUnavailable): true,
+	// The provider is up but has no room for this request. Waiting is the fix,
+	// so retries are spaced out: see capacityRetryDelays.
+	string(taskfailure.ReasonAgentProviderCapacityOrRateLimit): true,
 }
 
 // runtime_offline retries start deferred, not queued: their positive fire_at
@@ -6574,6 +6597,30 @@ const (
 	providerNetworkFinalRetryWait = 5 * time.Second
 )
 
+// capacityRetryDelays spaces the retries of provider_capacity_or_rate_limit.
+// Short overloads clear within the first two waits; the last one covers a busy
+// hour. After that the run fails visibly.
+var capacityRetryDelays = []time.Duration{time.Minute, 10 * time.Minute, time.Hour}
+
+// quotaRetryMaxWait is the longest quota reset a run waits for on its own: one
+// 5-hour subscription window, plus the minute QuotaResetAt rounds up by. Longer
+// limits (weekly, monthly, credits) still fail, so someone can choose between
+// waiting, switching agents and buying more.
+const quotaRetryMaxWait = 5*time.Hour + time.Minute
+
+// quotaRetryNotice follows the provider's own message, which names the time.
+const quotaRetryNotice = "This run continues automatically when the limit resets."
+
+// quotaRetryAt reports when a run stopped by an exhausted provider quota can
+// continue. ok is false when it has to fail instead.
+func quotaRetryAt(failureReason string, resetsAt *time.Time, now time.Time) (at time.Time, ok bool) {
+	if failureReason != string(taskfailure.ReasonAgentProviderQuotaLimit) || resetsAt == nil ||
+		resetsAt.Sub(now) > quotaRetryMaxWait {
+		return time.Time{}, false
+	}
+	return *resetsAt, true
+}
+
 // retryAttemptCeiling reports how many attempts the auto-retry path allows for
 // a failure reason. It only ever WIDENS the task's generic max_attempts, and
 // only for reasons with a bespoke schedule; everything else keeps the column's
@@ -6592,6 +6639,9 @@ func retryAttemptCeiling(reason string, taskMaxAttempts int32) int32 {
 	if reason == string(taskfailure.ReasonAgentProviderNetwork) && taskMaxAttempts < providerNetworkMaxAttempts {
 		return providerNetworkMaxAttempts
 	}
+	if reason == string(taskfailure.ReasonAgentProviderCapacityOrRateLimit) {
+		return max(taskMaxAttempts, int32(len(capacityRetryDelays))+1)
+	}
 	return taskMaxAttempts
 }
 
@@ -6608,6 +6658,9 @@ func retryDelayForAttempt(reason string, failedAttempt int32) time.Duration {
 	if reason == string(taskfailure.ReasonAgentProviderNetwork) &&
 		failedAttempt >= providerNetworkMaxAttempts-1 {
 		return providerNetworkFinalRetryWait
+	}
+	if reason == string(taskfailure.ReasonAgentProviderCapacityOrRateLimit) {
+		return capacityRetryDelays[min(max(int(failedAttempt), 1), len(capacityRetryDelays))-1]
 	}
 	return 0
 }
@@ -6694,6 +6747,13 @@ func IsProjectKickoffTask(t db.AgentTaskQueue) bool {
 func retryEligible(failureReason string, t db.AgentTaskQueue) bool {
 	return retryableReasons[failureReason] &&
 		t.Attempt < retryAttemptCeiling(failureReason, t.MaxAttempts) &&
+		acceptsAutoRetry(t)
+}
+
+// acceptsAutoRetry is the part of retryEligible that does not depend on why the
+// run failed. max_attempts <= 1 disables every automatic retry.
+func acceptsAutoRetry(t db.AgentTaskQueue) bool {
+	return t.MaxAttempts > 1 &&
 		!t.AutopilotRunID.Valid &&
 		!IsTriageTask(t) &&
 		!IsProjectKickoffTask(t) &&

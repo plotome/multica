@@ -228,6 +228,26 @@ describe("CreativePage address", () => {
     expect(frame.getAttribute("src")).toBe(src);
   });
 
+  it("follows back when the page never rendered the studio's own move", async () => {
+    const { moved, opened } = await follow(page("a.md"));
+    // The URL moves at once; React has not rendered it when back is pressed.
+    const listeners = [...state.changed];
+    state.changed.clear();
+    moved(B);
+    expect(state.stack[state.index]).toBe(page("b.md"));
+    state.index = 1;
+    listeners.forEach((f) => state.changed.add(f));
+    window.history.replaceState(null, "", page("a.md"));
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      visit(1);
+    });
+    expect(opened()).toEqual([A]);
+    // The abandoned move is forgotten: a later link to it is followed.
+    act(() => push(page("b.md")));
+    expect(opened()).toEqual([A, B]);
+  });
+
   it("puts the address back when the studio could not save and stayed", async () => {
     const { moved, opened } = await follow(page("a.md"));
     moved(B);

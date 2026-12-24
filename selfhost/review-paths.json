@@ -142,6 +142,7 @@
     "server/internal/daemon/types.go",
     "server/internal/handler/chat.go",
     "server/internal/handler/quota_retry_test.go",
+    "server/internal/service/delegated_recovery_stop_test.go",
     "server/internal/service/quota_retry_test.go",
     "server/internal/service/task.go",
     "server/internal/service/task_complete_race_test.go",

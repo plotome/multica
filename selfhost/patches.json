@@ -925,6 +925,25 @@
       "kind": "bugfix",
       "reason": "Opening an issue with many images flickered and left parts of the page unpainted.",
       "merge_notes": "The cost comes from a backdrop filter inside a corner-shape clip, so any always-mounted blurred control repeated per image or block brings it back. Retire this if upstream stops blurring hidden toolbars or drops corner-shape from clipping cards."
+    },
+    {
+      "id": "antigravity-stopped-run-accounting",
+      "introduced_by": "2c1a33f119a6c7e3288a7f5b833871562e943fda",
+      "required_files": [
+        "server/pkg/agent/antigravity_quota_stall.go",
+        "server/pkg/agent/antigravity_quota_stall_test.go",
+        "server/internal/daemon/antigravity_stopped_usage_test.go"
+      ],
+      "required_tests": [
+        "TestAntigravityRunReportsUsageAndSessionHoweverItEnds",
+        "TestAntigravityBackendEndsRunStalledOnQuota",
+        "TestAntigravityQuotaStallLeavesOtherRunsAlone",
+        "TestAntigravityElapseQuotaReset"
+      ],
+      "issue": "MYA-4355",
+      "kind": "bugfix",
+      "reason": "An Antigravity run the daemon stopped reported no tokens or session, and one refused for quota while a subagent's error was queued hung until the idle watchdog and hid the reset time.",
+      "merge_notes": "The backend must publish TerminalObserved so the daemon waits for its result after a stop, and only for outcomes agy decided itself. The quota stop needs both an error_message as the stream's last step and a quota refusal as the last executor error in the per-run log; the grace must outlast one model call already in flight. Retire the quota stop once agy ends the turn itself in that case, and the hand-off if upstream reports usage for stopped runs."
     }
   ]
 }

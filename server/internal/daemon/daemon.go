@@ -13098,9 +13098,13 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 		// upstream runCtx fired runCancel(); context.DeadlineExceeded is the
 		// drain deadline expiring on its own.
 		if errors.Is(drainCtx.Err(), context.Canceled) {
+			// The tokens a stopped run spent are still spent, and its
+			// conversation can still be resumed.
+			var stopped agent.Result
 			if result, delivered, authoritative := awaitTerminalResult("upstream_context"); authoritative || (delivered && result.Status == "cleanup_unconfirmed") {
 				return result, toolCount.Load(), nil
 			} else if delivered {
+				stopped = result
 				cleanupConfirmed = result.ProcessCleanupConfirmed
 			} else if session.CleanupRequired {
 				return cleanupUnconfirmed()
@@ -13108,6 +13112,8 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 			return agent.Result{
 				Status:                  "cancelled",
 				Error:                   "task cancelled by upstream context (server cancel or daemon shutdown)",
+				SessionID:               stopped.SessionID,
+				Usage:                   stopped.Usage,
 				ProcessCleanupConfirmed: cleanupConfirmed,
 			}, toolCount.Load(), nil
 		}

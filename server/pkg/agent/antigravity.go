@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
@@ -49,6 +50,8 @@ import (
 // antigravitySupplementSession).
 type antigravityBackend struct {
 	cfg Config
+	// quotaStallGrace overrides antigravityQuotaStallGrace in tests.
+	quotaStallGrace time.Duration
 }
 
 type antigravityStreamUsage struct {
@@ -792,6 +795,14 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 
 	msgCh := make(chan Message, 256)
 	resCh := make(chan Result, 1)
+	// outcomeDecided tells the daemon whether the result is agy's own outcome.
+	// It stays false for a run the daemon stopped, whose result then supplies
+	// the usage and conversation id but not the status.
+	var outcomeDecided atomic.Bool
+	quotaStall := &antigravityQuotaStall{logPath: logPath, grace: b.quotaStallGrace, stop: cancel}
+	if quotaStall.grace <= 0 {
+		quotaStall.grace = antigravityQuotaStallGrace
+	}
 
 	go func() {
 		<-runCtx.Done()
@@ -854,6 +865,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 						continue
 					}
 					step := event.StepUpdate
+					quotaStall.observe(step)
 					// The prompt and the provider's error can both be steps.
 					// Keep evidence across snapshots, even if an index is reused.
 					if (step.StepType != "user_input" && step.StepType != "error_message") ||
@@ -944,6 +956,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 			b.cfg.Logger.Warn("agy stdout scanner error", "err", err)
 		}
 
+		quotaRefusal := quotaStall.close()
 		turn.confirmInjected(supplements, transcript, streamSessionID)
 		supplements.end()
 		waitErr := waitOwnedProcessTree(cmd)
@@ -959,12 +972,16 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 			sessionID = readAntigravityConversationID(logPath)
 		}
 
-		if runCtx.Err() == context.DeadlineExceeded {
+		if quotaRefusal != "" && ctx.Err() == nil {
+			b.cfg.Logger.Warn("agy went silent after a quota refusal; ended the run", "refusal", quotaRefusal)
+			finalStatus = "failed"
+			finalError = quotaRefusal
+		} else if runCtx.Err() == context.DeadlineExceeded {
 			finalStatus = "timeout"
 			finalError = fmt.Sprintf("agy timed out after %s", timeout)
 		} else if runCtx.Err() == context.Canceled {
+			// Whoever cancelled knows why; the daemon fills in the reason.
 			finalStatus = "aborted"
-			finalError = "execution cancelled"
 		} else if status := antigravityResultStatus(streamResultStatus); finalStatus == "completed" && status != "completed" {
 			recovered := strings.EqualFold(strings.TrimSpace(streamResultStatus), "ERROR") && waitErr == nil && turn.completed(streamResponse)
 			if latest := turn.settledResponse(); turn.start == nil && latest >= 0 {
@@ -1020,6 +1037,9 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 			if waiting := antigravityMcpStillConnecting(logPath); waiting != "" {
 				finalError += "; " + waiting
 			}
+		}
+		if finalStatus != "aborted" || runCtx.Err() == nil {
+			outcomeDecided.Store(true)
 		}
 		if finalError != "" {
 			finalError = withAgentStderr(finalError, "agy", stderrBuf.Tail())
@@ -1112,7 +1132,7 @@ func (b *antigravityBackend) Execute(ctx context.Context, prompt string, opts Ex
 		}
 	}()
 
-	session := &Session{Messages: msgCh, Result: resCh}
+	session := &Session{Messages: msgCh, Result: resCh, TerminalObserved: outcomeDecided.Load}
 	switch {
 	case supplements != nil:
 		session.Supplement = supplements.supplement

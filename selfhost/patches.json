@@ -871,6 +871,7 @@
       "required_tests": [
         "TestQuotaResetAt",
         "TestQuotaRetryAt",
+        "TestQuotaWaitIsNotADelivery",
         "TestQuotaResetFromReport",
         "TestQuotaFailureFromOlderDaemonContinues",
         "TestQuotaFailureContinuesIssueRunAfterReset",

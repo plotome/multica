@@ -904,6 +904,27 @@
       "kind": "bugfix",
       "reason": "The timeline said a member turned off a wakeup when an agent's run did.",
       "merge_notes": "Permission checks still use the member the run acts for; only the recorded actor is the agent. Undo matches that actor, so a run may undo its own cancel and nobody else's. Retire this if upstream records the calling agent for disable, restore, trigger and delete."
+    },
+    {
+      "id": "hidden-toolbars-do-not-blur",
+      "introduced_by": "63ff6d0a351c4d139007b2579cb1e1da96231774",
+      "required_files": [
+        "packages/views/editor/styles/hidden-toolbar-blur.test.ts"
+      ],
+      "required_tests": [
+        {
+          "file": "packages/views/editor/styles/hidden-toolbar-blur.test.ts",
+          "name": "does not blur behind an image toolbar until it is shown"
+        },
+        {
+          "file": "packages/views/editor/styles/hidden-toolbar-blur.test.ts",
+          "name": "turns the blur off while a diagram toolbar is hidden"
+        }
+      ],
+      "issue": "Owner report in chat, 2026-12-25",
+      "kind": "bugfix",
+      "reason": "Opening an issue with many images flickered and left parts of the page unpainted.",
+      "merge_notes": "The cost comes from a backdrop filter inside a corner-shape clip, so any always-mounted blurred control repeated per image or block brings it back. Retire this if upstream stops blurring hidden toolbars or drops corner-shape from clipping cards."
     }
   ]
 }

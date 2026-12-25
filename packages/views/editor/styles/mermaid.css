@@ -214,12 +214,16 @@
    state to enter, so the toolbar would have been permanently invisible and
    the diagram effectively un-openable. */
 @media (hover: hover) {
+  /* No blur while hidden: it would hold a compositor layer, and a mask the
+     size of the card around it, for every diagram (see .image-toolbar). */
   .rich-text-editor .mermaid-diagram-toolbar {
+    backdrop-filter: none;
     opacity: 0;
   }
 
   .rich-text-editor .mermaid-diagram:hover .mermaid-diagram-toolbar,
   .rich-text-editor .mermaid-diagram-toolbar:focus-within {
+    backdrop-filter: blur(8px);
     opacity: 1;
   }
 }

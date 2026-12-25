@@ -1016,5 +1016,10 @@
     "server/internal/service/issue_wakeup.go",
     "server/internal/service/issue_wakeup_manage.go",
     "server/internal/service/issue_wakeup_restore_test.go"
+  ],
+  "hidden-toolbars-do-not-blur": [
+    "packages/views/editor/styles/attachment.css",
+    "packages/views/editor/styles/hidden-toolbar-blur.test.ts",
+    "packages/views/editor/styles/mermaid.css"
   ]
 }

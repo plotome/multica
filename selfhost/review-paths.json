@@ -836,7 +836,9 @@
     "server/pkg/db/queries/data_encryption_key.sql",
     "server/pkg/db/queries/github.sql",
     "server/pkg/db/queries/github_snapshot.sql",
-    "server/pkg/db/queries/project.sql"
+    "server/pkg/db/queries/project.sql",
+    "server/migrations/1052_drop_agent_task_queue_claim_candidates_index.up.sql",
+    "server/migrations/1069_drop_agent_task_queue_claim_candidates_index.up.sql"
   ],
   "mini-selfhost-build": [
     ".github/workflows/mini-selfhost.yml",

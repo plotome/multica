@@ -231,3 +231,34 @@ func TestIssueWakeupRestoreOnlyUndoesTheCallersRecentCancel(t *testing.T) {
 	f.Exec(t, "DELETE FROM member WHERE workspace_id=$1 AND user_id=$2", w.WorkspaceID, creator)
 	refuse("a creator who left", open, owner, open.Revision, ErrWakeupForbidden)
 }
+
+// A run acts with its person's authority, so only the actor tells whose cancel
+// it was: the run may undo its own, the person must enable the rule instead.
+func TestIssueWakeupRecordsTheActingAgent(t *testing.T) {
+	f, member, issue, agent := wakeFixture(t)
+	ctx := context.Background()
+	owner := parseTestUUID(t, f.UserID)
+	run := &IssueWakeupService{Tasks: member.Tasks, ActingAgent: parseTestUUID(t, agent)}
+	w := wakeCreate(t, f, member, issue, WakeupInput{AgentID: agent, Kind: "at", AfterSeconds: 3600, Instruction: "check"})
+	entries := func(action string) int {
+		return f.Count(t, `SELECT count(*) FROM activity_log WHERE issue_id=$1 AND action=$2 AND actor_type='agent' AND actor_id=$3
+			AND details->'wakeup'->>'id'=$4`, issue, action, agent, util.UUIDToString(w.ID))
+	}
+
+	wakeCancelAndUndo(t, run, w, owner)
+	if off, on := entries(wakeupActivityDisabled), entries(wakeupActivityEnabled); off != 1 || on != 1 {
+		t.Fatalf("entries naming the agent: disabled %d, enabled %d, want 1 and 1", off, on)
+	}
+	if _, err := run.Disable(ctx, issue, w.ID, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := member.Restore(ctx, issue, w.ID, owner, WakeupRestoreInput{Revision: w.Revision}); !errors.Is(err, ErrWakeupInput) {
+		t.Fatalf("person undid the run's cancel: %v", err)
+	}
+	if err := run.Delete(ctx, issue, w.ID, owner); err != nil {
+		t.Fatal(err)
+	}
+	if n := entries(wakeupActivityDeleted); n != 1 {
+		t.Fatalf("deleted entries naming the agent = %d, want 1", n)
+	}
+}

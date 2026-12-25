@@ -1009,5 +1009,12 @@
     "server/internal/integrations/telegram/outbound.go",
     "server/internal/integrations/telegram/outbound_delivery_boundaries_test.go",
     "server/internal/integrations/telegram/outbound_delivery_contract_test.go"
+  ],
+  "wakeup-changes-name-the-agent": [
+    "server/internal/handler/issue_wakeup.go",
+    "server/internal/handler/issue_wakeup_test.go",
+    "server/internal/service/issue_wakeup.go",
+    "server/internal/service/issue_wakeup_manage.go",
+    "server/internal/service/issue_wakeup_restore_test.go"
   ]
 }

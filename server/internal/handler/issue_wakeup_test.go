@@ -104,6 +104,62 @@ func TestIssueWakeupAPIAndTrustedOrigin(t *testing.T) {
 	}
 }
 
+// A run changes wakeups with the authority of the person it acts for, but the
+// timeline names the agent: that person did not make the change.
+func TestIssueWakeupChangesNameTheCallingAgent(t *testing.T) {
+	issue := dbfx.Issue(t, "wake actor")
+	agent := dbfx.Agent(t, "wake actor agent", testRuntimeID)
+	dbfx.Cleanup(t, "DELETE FROM activity_log WHERE issue_id=$1", issue)
+	dbfx.Cleanup(t, "DELETE FROM issue_wakeup WHERE issue_id=$1", issue)
+	dbfx.Cleanup(t, "DELETE FROM issue_wakeup_receipt WHERE wakeup_id IN(SELECT id FROM issue_wakeup WHERE issue_id=$1)", issue)
+	run := dbfx.Task(t, agent, testutil.Cols{"runtime_id": testRuntimeID, "issue_id": issue, "status": "running",
+		"started_at": testutil.Raw("now()"), "originator_user_id": testUserID, "accountable_user_id": testUserID})
+
+	for _, tc := range []struct {
+		name, actorType, actorID string
+		as                       func(*http.Request) *http.Request
+	}{
+		{"agent", "agent", agent, func(r *http.Request) *http.Request { return actAsRun(r, agent, run) }},
+		{"member", "member", testUserID, func(r *http.Request) *http.Request { return r }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, err := (&service.IssueWakeupService{Tasks: testHandler.TaskService}).Create(context.Background(), parseUUID(issue), parseUUID(testUserID), pgtype.UUID{},
+				service.WakeupInput{AgentID: agent, Kind: "at", AfterSeconds: 600, Instruction: "check"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := uuidToString(w.ID)
+			call := func(handle http.HandlerFunc, want int, body any) {
+				t.Helper()
+				rec := httptest.NewRecorder()
+				handle(rec, tc.as(withURLParams(newRequest("POST", "/", body), "id", issue, "wakeupID", id)))
+				if rec.Code != want {
+					t.Fatalf("got %d, want %d: %s", rec.Code, want, rec.Body.String())
+				}
+			}
+			named := func(action string) {
+				t.Helper()
+				if got := dbfx.Count(t, `SELECT count(*) FROM activity_log WHERE issue_id=$1 AND action=$2
+					AND details->'wakeup'->>'id'=$3 AND actor_type=$4 AND actor_id=$5`, issue, action, id, tc.actorType, tc.actorID); got != 1 {
+					t.Fatalf("%s entries naming the %s = %d, want 1", action, tc.actorType, got)
+				}
+			}
+			call(testHandler.DisableIssueWakeup, http.StatusOK, nil)
+			named("wakeup_disabled")
+			// The caller may still undo its own cancel.
+			call(testHandler.RestoreIssueWakeup, http.StatusOK, map[string]any{"revision": w.Revision})
+			named("wakeup_enabled")
+			call(testHandler.TriggerIssueWakeup, http.StatusNoContent, nil)
+			if got := dbfx.Count(t, `SELECT count(*) FROM issue_wakeup_receipt WHERE wakeup_id=$1 AND event_type='wakeup.manual'
+				AND payload->>'actor_type'=$2 AND payload->>'actor_id'=$3`, id, tc.actorType, tc.actorID); got != 1 {
+				t.Fatalf("wake now requests naming the %s = %d, want 1", tc.actorType, got)
+			}
+			call(testHandler.DeleteIssueWakeup, http.StatusNoContent, nil)
+			named("wakeup_deleted")
+		})
+	}
+}
+
 // Undo goes through its own endpoint and answers the same refusals as enable.
 func TestRestoreIssueWakeup(t *testing.T) {
 	issue := dbfx.Issue(t, "wake restore")

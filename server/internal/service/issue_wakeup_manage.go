@@ -88,8 +88,9 @@ func (s *IssueWakeupService) Trigger(ctx context.Context, issueID, id, member pg
 		return err
 	}
 	key := "manual:" + util.UUIDToString(dbid.NewV7())
+	actorType, actorID := s.actor(member)
 	payload, _ := json.Marshal(map[string]any{"event_id": key, "requested_at": now.UTC().Format(time.RFC3339),
-		"actor_type": "member", "actor_id": util.UUIDToString(member)})
+		"actor_type": actorType, "actor_id": util.UUIDToString(actorID)})
 	if _, err = q.RecordWakeupReceipt(ctx, db.RecordWakeupReceiptParams{ID: dbid.NewV7(), WakeupID: w.ID, Revision: w.Revision, EventKey: key, EventType: wakeupManualEventType, Payload: payload}); err != nil {
 		return err
 	}
@@ -126,7 +127,8 @@ func (s *IssueWakeupService) Delete(ctx context.Context, issueID, id, member pgt
 	if err = q.DeleteIssueWakeup(ctx, db.DeleteIssueWakeupParams{ID: id, IssueID: issueID}); err != nil {
 		return err
 	}
-	deletedAct, err := recordWakeupActivity(ctx, q, w, wakeupActivityDeleted, "member", member, nil)
+	actorType, actorID := s.actor(member)
+	deletedAct, err := recordWakeupActivity(ctx, q, w, wakeupActivityDeleted, actorType, actorID, nil)
 	if err != nil {
 		return err
 	}

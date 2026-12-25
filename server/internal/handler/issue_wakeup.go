@@ -311,7 +311,7 @@ func (h *Handler) DisableIssueWakeup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	member := parseUUID(originator)
-	svc := service.IssueWakeupService{Tasks: h.TaskService}
+	svc := h.wakeupService(r, issue)
 	result, err := svc.Disable(r.Context(), issue.ID, id, member)
 	if err != nil {
 		wakeupError(w, err)
@@ -382,7 +382,7 @@ func (h *Handler) RestoreIssueWakeup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "a human originator is required")
 		return
 	}
-	svc := service.IssueWakeupService{Tasks: h.TaskService}
+	svc := h.wakeupService(r, issue)
 	result, err := svc.Restore(r.Context(), issue.ID, id, parseUUID(originator), in)
 	if err != nil {
 		wakeupError(w, err)
@@ -465,6 +465,16 @@ func (h *Handler) wakeupMember(w http.ResponseWriter, r *http.Request, issue db.
 	return parseUUID(originator), true
 }
 
+// wakeupService names the calling agent, so a change made by a run is not
+// recorded as made by the person the run acts for.
+func (h *Handler) wakeupService(r *http.Request, issue db.Issue) *service.IssueWakeupService {
+	svc := &service.IssueWakeupService{Tasks: h.TaskService}
+	if actorType, actorID := h.resolveActor(r, requestUserID(r), uuidToString(issue.WorkspaceID)); actorType == "agent" {
+		svc.ActingAgent = parseUUID(actorID)
+	}
+	return svc
+}
+
 // TriggerIssueWakeup is "wake now": one run of the rule, as if it fired.
 func (h *Handler) TriggerIssueWakeup(w http.ResponseWriter, r *http.Request) {
 	issue, ok := h.loadIssueForUser(w, r, chi.URLParam(r, "id"))
@@ -479,7 +489,7 @@ func (h *Handler) TriggerIssueWakeup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	svc := service.IssueWakeupService{Tasks: h.TaskService}
+	svc := h.wakeupService(r, issue)
 	if err := svc.Trigger(r.Context(), issue.ID, id, member); err != nil {
 		wakeupError(w, err)
 		return
@@ -502,7 +512,7 @@ func (h *Handler) DeleteIssueWakeup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	svc := service.IssueWakeupService{Tasks: h.TaskService}
+	svc := h.wakeupService(r, issue)
 	if err := svc.Delete(r.Context(), issue.ID, id, member); err != nil {
 		wakeupError(w, err)
 		return

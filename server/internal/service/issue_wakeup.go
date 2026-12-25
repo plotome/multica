@@ -113,6 +113,17 @@ func (s *IssueWakeupService) Expiry(in *WakeupInput, now time.Time) (pgtype.Time
 type IssueWakeupService struct {
 	Tasks              *TaskService
 	blockersBackfilled atomic.Bool
+	// ActingAgent is the agent whose run makes the request, if any. The member
+	// still decides what the request may do; the agent is who did it.
+	ActingAgent pgtype.UUID
+}
+
+// actor is who the timeline names for a change made with member's authority.
+func (s *IssueWakeupService) actor(member pgtype.UUID) (string, pgtype.UUID) {
+	if s.ActingAgent.Valid {
+		return "agent", s.ActingAgent
+	}
+	return "member", member
 }
 
 func (s *IssueWakeupService) Validate(in *WakeupInput, now time.Time) (pgtype.Timestamptz, error) {
@@ -1571,7 +1582,8 @@ func (s *IssueWakeupService) Disable(ctx context.Context, issueID, id, member pg
 	}
 	var disabledAct wakeupActivity
 	if wasEnabled {
-		disabledAct, err = recordWakeupActivity(ctx, q, out, wakeupActivityDisabled, "member", member, nil)
+		actorType, actorID := s.actor(member)
+		disabledAct, err = recordWakeupActivity(ctx, q, out, wakeupActivityDisabled, actorType, actorID, nil)
 		if err != nil {
 			return out, err
 		}
@@ -1641,10 +1653,11 @@ func (s *IssueWakeupService) Restore(ctx context.Context, issueID, id, member pg
 	// the same timestamp. A rule that was closed, paused or cancelled by anyone
 	// else has no such entry: nobody may put it back to work in the creator's
 	// name except through Enable, as themselves.
+	actorType, actorID := s.actor(member)
 	var ownCancel bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM activity_log WHERE issue_id=$1 AND created_at=$2 AND action=$3
-		AND actor_type='member' AND actor_id=$4 AND details->'wakeup'->>'id'=$5)`,
-		issue.ID, w.DisabledAt, wakeupActivityDisabled, member, util.UUIDToString(w.ID)).Scan(&ownCancel); err != nil {
+		AND actor_type=$4 AND actor_id=$5 AND details->'wakeup'->>'id'=$6)`,
+		issue.ID, w.DisabledAt, wakeupActivityDisabled, actorType, actorID, util.UUIDToString(w.ID)).Scan(&ownCancel); err != nil {
 		return out, err
 	}
 	if !ownCancel || now.Sub(w.DisabledAt.Time) > wakeupRestoreWindow {
@@ -1667,7 +1680,7 @@ func (s *IssueWakeupService) Restore(ctx context.Context, issueID, id, member pg
 	if out, err = q.LockIssueWakeup(ctx, w.ID); err != nil {
 		return out, err
 	}
-	act, err := recordWakeupActivity(ctx, q, out, wakeupActivityEnabled, "member", member, nil)
+	act, err := recordWakeupActivity(ctx, q, out, wakeupActivityEnabled, actorType, actorID, nil)
 	if err != nil {
 		return out, err
 	}

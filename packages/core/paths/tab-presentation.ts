@@ -53,6 +53,7 @@ export type TabLabelKey =
   | "machine"
   | "runtime"
   | "attachment"
+  | "create_issue"
   | "create_agent"
   | "my_agents"
   | "creative"
@@ -257,6 +258,12 @@ export function resolveTabPresentation(
       return { visual: { kind: "icon", icon: "MessageSquare" }, title };
     }
     case "flow":
+      if (subject.flow === "create-issue") {
+        return {
+          visual: { kind: "icon", icon: "SquarePen" },
+          title: { kind: "tab", tabKey: "create_issue" },
+        };
+      }
       return {
         visual: { kind: "icon", icon: "Bot" },
         title: { kind: "tab", tabKey: "create_agent" },

@@ -888,6 +888,22 @@
       "kind": "feature",
       "reason": "A run stopped by a 5-hour usage limit stayed failed until someone restarted it, and a model at capacity was never retried.",
       "merge_notes": "Quota retries are paced by the reset time the CLI reports, not by max_attempts, and only for resets within five hours; longer limits must still fail so someone can decide. max_attempts=1 keeps every automatic retry off. A retry restores the interrupted attempt's uncommitted changes whole or not at all. Retire this if upstream defers quota failures until the reset. The server reads the time from the message itself when a daemon sends none; drop that once every host sends quota_resets_at."
+    },
+    {
+      "id": "wakeup-changes-name-the-agent",
+      "introduced_by": "10e06007282baa5c6917d851ee181663f0ff1ca5",
+      "required_files": [
+        "server/internal/service/issue_wakeup_restore_test.go",
+        "server/internal/handler/issue_wakeup_test.go"
+      ],
+      "required_tests": [
+        "TestIssueWakeupRecordsTheActingAgent",
+        "TestIssueWakeupChangesNameTheCallingAgent"
+      ],
+      "issue": "Owner request in chat, 2026-12-25",
+      "kind": "bugfix",
+      "reason": "The timeline said a member turned off a wakeup when an agent's run did.",
+      "merge_notes": "Permission checks still use the member the run acts for; only the recorded actor is the agent. Undo matches that actor, so a run may undo its own cancel and nobody else's. Retire this if upstream records the calling agent for disable, restore, trigger and delete."
     }
   ]
 }

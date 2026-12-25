@@ -7,7 +7,6 @@
 // single-instance lock.
 import { app } from "electron";
 import { join } from "path";
-import { getIsolatedPackageName } from "./isolated-package";
 
 // --- Dev / production isolation -------------------------------------------
 // Give dev mode a separate app name and userData path so it gets its own
@@ -25,7 +24,11 @@ const DEV_APP_NAME = process.env.DESKTOP_APP_SUFFIX
   ? `Multica Canary ${process.env.DESKTOP_APP_SUFFIX}`
   : "Multica Canary";
 
-const isolatedPackageName = getIsolatedPackageName(app);
+// An isolated acceptance package keeps its own user data. The check repeats
+// isIsolatedForkApp in updater.ts: a module shared with main-app.ts would be
+// bundled into this entry, and the main app would then load the entry again.
+const isolatedPackageName =
+  app.isPackaged && /^MulticaIsolated[A-Za-z0-9]+$/.test(app.getName()) ? app.getName() : null;
 
 // Same check as `is.dev` from @electron-toolkit/utils, without loading it.
 if (isolatedPackageName) {

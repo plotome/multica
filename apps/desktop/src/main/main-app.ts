@@ -14,7 +14,7 @@ import { join } from "path";
 import { pathToFileURL } from "url";
 import { electronApp, optimizer, is } from "@electron-toolkit/utils";
 import fixPath from "fix-path";
-import { createElectronBusyInstallPrompt, setupAutoUpdater } from "./updater";
+import { createElectronBusyInstallPrompt, isIsolatedForkApp, setupAutoUpdater } from "./updater";
 import { getEffectiveDialogLocale, setAppDialogLocale } from "./dialog-locale";
 import {
   prepareDaemonForUpdateInstall,
@@ -148,7 +148,6 @@ import {
   ShownNotifications,
 } from "./notification-gate";
 import { rewriteDesktopPdfPreviewHeaders } from "./pdf-preview-csp";
-import { getIsolatedPackageName } from "./isolated-package";
 
 configureLinuxFileDialogs(app.commandLine);
 
@@ -903,9 +902,9 @@ function createEntityWindow(context: EntityWindowContext): void {
 
 // --- Protocol registration -----------------------------------------------
 
-const isolatedPackageName = getIsolatedPackageName(app);
+const isIsolatedPackage = !is.dev && isIsolatedForkApp(app.getName());
 
-if (isolatedPackageName) {
+if (isIsolatedPackage) {
   // An isolated acceptance package must not claim the production URL protocol.
 } else if (process.defaultApp) {
   // In dev, register with the path to the electron binary + app path
@@ -965,7 +964,7 @@ function startPrimaryInstance(): void {
     };
 
     runtimeConfigResult = await loadRuntimeConfig({
-      ...(isolatedPackageName ? { configPath: join(app.getPath("userData"), "desktop.json") } : {}),
+      ...(isIsolatedPackage ? { configPath: join(app.getPath("userData"), "desktop.json") } : {}),
       isDev: is.dev,
       // electron-vite exposes VITE_* on import.meta.env for the main process;
       // keep dev URL overrides on the same source the renderer used before

@@ -210,7 +210,6 @@
     "apps/desktop/src/main/fork-update-control.ts",
     "apps/desktop/src/main/index.test.ts",
     "apps/desktop/src/main/index.ts",
-    "apps/desktop/src/main/isolated-package.ts",
     "apps/desktop/src/main/main-app.ts",
     "apps/desktop/src/main/runtime-config-loader.test.ts",
     "apps/desktop/src/main/update-install-lifecycle.test.ts",

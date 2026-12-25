@@ -228,7 +228,7 @@ function sendToLiveRenderer(
   }
 }
 
-function isIsolatedForkApp(name: string): boolean {
+export function isIsolatedForkApp(name: string): boolean {
   return /^MulticaIsolated[A-Za-z0-9]+$/.test(name);
 }
 

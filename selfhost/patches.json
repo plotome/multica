@@ -273,7 +273,7 @@
       "issue": "MYA-1182, MYA-1901 (#29, #55)",
       "kind": "environment",
       "reason": "Desktop and its bundled daemon must update as a verified pair with recoverable maintenance state.",
-      "merge_notes": "Keep explicit update control, checkpoint recovery and validated process teardown."
+      "merge_notes": "Keep explicit update control, checkpoint recovery and validated process teardown. The Desktop entry is split: index.ts names an isolated acceptance package before it takes the single-instance lock, and main-app.ts keeps its config path, its unclaimed URL protocol and the coordinated quit."
     },
     {
       "id": "run-persistence-diagnostics",
@@ -335,7 +335,7 @@
       "issue": "PR #5",
       "kind": "environment",
       "reason": "Fork tags need CLI archives without upstream Homebrew publishing credentials.",
-      "merge_notes": "Keep the fork-only release job and tap-free configuration. Its actions must match the versions in actions.lock, or GitHub refuses to start the release. The release job runs the handler package in one process, so TestListIssuesPropertyFilterAndSort lists newest first; drop that once upstream does the same.",
+      "merge_notes": "Keep the fork-only release job and tap-free configuration. Its actions must match the versions in actions.lock, or GitHub refuses to start the release.",
       "introduced_by": "43cd498ccca8c9a3725916b90819a71fc87af228",
       "required_files": [
         ".github/workflows/release.yml"

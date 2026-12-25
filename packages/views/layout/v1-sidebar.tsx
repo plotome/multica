@@ -114,6 +114,7 @@ import { SidebarTrigger, useSidebar } from "@multica/ui/components/ui/sidebar";
 import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import { useRowMenu } from "../common/point-menu";
+import { SidebarProjectMenu } from "./sidebar-project-menu";
 import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
 import { DocTree } from "../docs/components/doc-tree";
 import {
@@ -130,6 +131,7 @@ import { AppLink, useNavigation } from "../navigation";
 import { ProjectIcon } from "../projects/components/project-icon";
 import { WorkspaceAvatar } from "../workspace/workspace-avatar";
 import { AccountMenu } from "./account-menu";
+import type { TourAnchor } from "@multica/core/layout-tour";
 import { useAppShell } from "./app-shell-context";
 import { NewIssueButton, SearchButton } from "./global-actions";
 import { TrialStatus } from "../billing/trial-status";
@@ -209,11 +211,13 @@ function TopNavRow({
   label,
   active,
   badge,
+  tourAnchor,
   onContextMenu,
 }: {
   href: string;
   icon: IconComponent;
   label: string;
+  tourAnchor?: TourAnchor;
   active: boolean;
   badge?: ReactNode;
   onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -223,6 +227,7 @@ function TopNavRow({
       <AppLink
         href={href}
         data-mc="nav-item"
+        data-tour-anchor={tourAnchor}
         aria-current={active ? "page" : undefined}
         onContextMenu={onContextMenu}
         className={cn(
@@ -348,11 +353,11 @@ function AgentSidebarRow({
 function ProjectSidebarRow({
   entry,
   href,
-  onRemove,
+  guest,
 }: {
   entry: V1SidebarProjectEntry;
   href: string;
-  onRemove?: () => void;
+  guest: boolean;
 }) {
   const { t } = useT("layout");
   const { push } = useNavigation();
@@ -399,22 +404,15 @@ function ProjectSidebarRow({
         <span className="min-w-0 flex-1 truncate">{entry.project.title}</span>
         <ProjectReplyMark projectId={entry.project.id} className={V1_UNREAD_DOT_SLOT_CLASS} />
       </AppLink>
-      {rowMenu.menu.point ? (
+      {!guest ? (
+        <SidebarProjectMenu project={entry.project} rowMenu={rowMenu} />
+      ) : rowMenu.menu.point ? (
         <DropdownMenu open={rowMenu.menu.open} onOpenChange={rowMenu.onOpenChange}>
           <DropdownMenuContent align="start" anchor={rowMenu.anchor} className="w-auto min-w-48">
             <DropdownMenuItem onClick={() => push(href)}>
               <Folder />
               {t(($) => $.v1.open_project)}
             </DropdownMenuItem>
-            {onRemove ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={onRemove}>
-                  <EyeOff />
-                  {t(($) => $.v1.remove_from_sidebar)}
-                </DropdownMenuItem>
-              </>
-            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
@@ -1478,6 +1476,7 @@ function V1WorkspaceSidebarContent({
                   {!guest ? (
                     <button
                       type="button"
+                      data-tour-anchor={"create-project" satisfies TourAnchor}
                       onClick={() => openModal("create-project")}
                       className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-nav-item px-2 text-label text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
                     >
@@ -1545,7 +1544,7 @@ function V1WorkspaceSidebarContent({
                           key={entry.project.id}
                           entry={entry}
                           href={p.projectDetail(entry.project.id)}
-                          onRemove={guest ? undefined : () => v1Actions.removeProject(entry.project.id)}
+                          guest={guest}
                         />
                       ))}
                       {!guest ? (
@@ -1806,6 +1805,7 @@ function V1WorkspaceSidebarContent({
             <AppLink
               href={p.inbox()}
               data-mc="nav-item"
+              data-tour-anchor={"inbox" satisfies TourAnchor}
               aria-current={onInbox ? "page" : undefined}
               onContextMenu={(event) =>
                 openSidebarMenu(event, { kind: "top", item: "inbox" })
@@ -1867,6 +1867,7 @@ function V1WorkspaceSidebarContent({
             <TopNavRow
               href={p.chat()}
               icon={MessageSquare}
+              tourAnchor="chat"
               label={t(($) => $.nav.chat)}
               active={onChat}
               badge={
@@ -1947,6 +1948,7 @@ function V1WorkspaceSidebarContent({
                       aria-label={t(($) => $.nav.agents_and_squads)}
                       aria-current={onDirectory ? "page" : undefined}
                       data-slot="v1-directory-entry"
+                      data-tour-anchor={"agents" satisfies TourAnchor}
                       className={dockIconClass(onDirectory)}
                     >
                       <Users aria-hidden="true" className="size-[15px]" />
@@ -2371,6 +2373,7 @@ function V1CollapsedRailContent({
               <TooltipHint label={t(($) => $.v1.all_projects)} side="right">
                 <AppLink
                   href={p.projects()}
+                  data-tour-anchor={"create-project" satisfies TourAnchor}
                   aria-label={t(($) => $.v1.all_projects)}
                   aria-current={onAllProjects ? "page" : undefined}
                   className={railItemClass(onAllProjects)}
@@ -2489,6 +2492,7 @@ function V1CollapsedRailContent({
         <TooltipHint label={inboxRailLabel} side="right">
           <AppLink
             href={p.inbox()}
+            data-tour-anchor={"inbox" satisfies TourAnchor}
             aria-label={inboxRailLabel}
             aria-current={onInbox ? "page" : undefined}
             className={railItemClass(onInbox)}
@@ -2507,6 +2511,7 @@ function V1CollapsedRailContent({
           <TooltipHint label={t(($) => $.nav.chat)} side="right">
             <AppLink
               href={p.chat()}
+              data-tour-anchor={"chat" satisfies TourAnchor}
               aria-label={
                 chatUnread > 0
                   ? `${t(($) => $.nav.chat)} · ${chatUnread > 99 ? "99+" : chatUnread}`
@@ -2581,6 +2586,7 @@ function V1CollapsedRailContent({
                   <TooltipHint label={t(($) => $.nav.agents_and_squads)} side="right">
                     <AppLink
                       href={p.agents()}
+                      data-tour-anchor={"agents" satisfies TourAnchor}
                       aria-label={t(($) => $.nav.agents_and_squads)}
                       aria-current={onDirectory ? "page" : undefined}
                       className={railItemClass(onDirectory)}

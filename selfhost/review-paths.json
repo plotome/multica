@@ -208,7 +208,9 @@
     "apps/desktop/src/main/daemon-manager.ts",
     "apps/desktop/src/main/fork-update-control.test.ts",
     "apps/desktop/src/main/fork-update-control.ts",
+    "apps/desktop/src/main/index.test.ts",
     "apps/desktop/src/main/index.ts",
+    "apps/desktop/src/main/main-app.ts",
     "apps/desktop/src/main/runtime-config-loader.test.ts",
     "apps/desktop/src/main/update-install-lifecycle.test.ts",
     "apps/desktop/src/main/updater.test.ts",
@@ -297,8 +299,8 @@
     "server/internal/handler/device_maintenance_test.go",
     "server/internal/handler/fork_update.go",
     "server/internal/handler/fork_update_test.go",
-    "server/internal/handler/private_project_test.go",
     "server/internal/handler/heartbeat_redis_pipeline_test.go",
+    "server/internal/handler/private_project_test.go",
     "server/internal/handler/runtime_update.go",
     "server/internal/handler/runtime_update_authorization_test.go",
     "server/internal/handler/runtime_update_error_classification_test.go",
@@ -316,7 +318,6 @@
   "creative-studio-entry": [
     ".env.example",
     ".github/workflows/ci.yml",
-    "apps/desktop/src/main/index.ts",
     "apps/desktop/src/renderer/src/components/desktop-layout.tsx",
     "apps/desktop/src/renderer/src/platform/issue-window-navigation.test.tsx",
     "apps/desktop/src/renderer/src/routes.tsx",
@@ -405,6 +406,7 @@
     "apps/desktop/src/main/fork-update-control.test.ts",
     "apps/desktop/src/main/fork-update-control.ts",
     "apps/desktop/src/main/index.ts",
+    "apps/desktop/src/main/main-app.ts",
     "apps/desktop/src/main/runtime-config-loader.test.ts",
     "apps/desktop/src/main/update-install-lifecycle.test.ts",
     "apps/desktop/src/main/updater.test.ts",
@@ -566,8 +568,7 @@
     "apps/desktop/scripts/bundle-cli.mjs",
     "server/cmd/multica/cmd_update.go",
     "server/internal/cli/update.go",
-    "server/internal/cli/update_source_test.go",
-    "server/internal/handler/property_test.go"
+    "server/internal/cli/update_source_test.go"
   ],
   "formatting": [
     "apps/docs/content/docs/providers.mdx",
@@ -612,7 +613,7 @@
   "large-file-streaming-preview": [
     ".env.example",
     "SELF_HOSTING_ADVANCED.md",
-    "apps/desktop/src/main/index.ts",
+    "apps/desktop/src/main/main-app.ts",
     "apps/desktop/src/main/pdf-preview-csp.test.ts",
     "apps/desktop/src/main/pdf-preview-csp.ts",
     "apps/docs/content/docs/environment-variables.fr.mdx",
@@ -834,7 +835,9 @@
     "server/pkg/db/queries/data_encryption_key.sql",
     "server/pkg/db/queries/github.sql",
     "server/pkg/db/queries/github_snapshot.sql",
-    "server/pkg/db/queries/project.sql"
+    "server/pkg/db/queries/project.sql",
+    "server/migrations/1052_drop_agent_task_queue_claim_candidates_index.up.sql",
+    "server/migrations/1069_drop_agent_task_queue_claim_candidates_index.up.sql"
   ],
   "mini-selfhost-build": [
     ".github/workflows/mini-selfhost.yml",

@@ -1021,5 +1021,12 @@
     "packages/views/editor/styles/attachment.css",
     "packages/views/editor/styles/hidden-toolbar-blur.test.ts",
     "packages/views/editor/styles/mermaid.css"
+  ],
+  "antigravity-stopped-run-accounting": [
+    "server/internal/daemon/antigravity_stopped_usage_test.go",
+    "server/internal/daemon/daemon.go",
+    "server/pkg/agent/antigravity.go",
+    "server/pkg/agent/antigravity_quota_stall.go",
+    "server/pkg/agent/antigravity_quota_stall_test.go"
   ]
 }

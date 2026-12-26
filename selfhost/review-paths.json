@@ -929,5 +929,18 @@
     "server/pkg/agent/antigravity.go",
     "server/pkg/agent/antigravity_quota_stall.go",
     "server/pkg/agent/antigravity_quota_stall_test.go"
+  ],
+  "agent-relative-image-attachments": [
+    "apps/docs/content/docs/cli.fr.mdx",
+    "apps/docs/content/docs/cli.ja.mdx",
+    "apps/docs/content/docs/cli.ko.mdx",
+    "apps/docs/content/docs/cli.mdx",
+    "apps/docs/content/docs/cli.pt-BR.mdx",
+    "apps/docs/content/docs/cli.zh-Hant.mdx",
+    "apps/docs/content/docs/cli.zh.mdx",
+    "server/cmd/multica/attachment_link_rewrite.go",
+    "server/cmd/multica/attachment_link_rewrite_test.go",
+    "server/cmd/multica/local_path_link_lint.go",
+    "server/cmd/multica/local_path_link_lint_test.go"
   ]
 }

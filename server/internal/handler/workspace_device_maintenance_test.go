@@ -32,13 +32,9 @@ func TestDeleteWorkspace_PreservesDeviceFenceAndAuditAcrossWorkspaces(t *testing
 	otherRuntime := nfx.Runtime(t, "another device", testutil.Cols{"daemon_id": otherDevice})
 	agent := nfx.Agent(t, "fenced neighbor agent", otherRuntime)
 	queued := nfx.Task(t, agent, testutil.Cols{"runtime_id": otherRuntime})
-	for _, ws := range []string{victim, neighbor} {
-		dbfx.Exec(t, `INSERT INTO fork_update_rollout(workspace_id,digest,sequence,body,revision) VALUES($1,$2,1,'{}',1)`, ws, strings.Repeat("a", 64))
-	}
 	t.Cleanup(func() {
 		_, _ = testPool.Exec(ctx, `DELETE FROM device_maintenance WHERE daemon_id=ANY($1::text[])`, []string{device, otherDevice})
 		_, _ = testPool.Exec(ctx, `DELETE FROM device_maintenance_event WHERE daemon_id=ANY($1::text[])`, []string{device, otherDevice})
-		_, _ = testPool.Exec(ctx, `DELETE FROM fork_update_rollout WHERE workspace_id=ANY($1::uuid[])`, []string{victim, neighbor})
 	})
 	store := devicemaintenance.Store{DB: testPool}
 	act := func(id, action string, r devicemaintenance.Request) devicemaintenance.State {
@@ -71,9 +67,6 @@ func TestDeleteWorkspace_PreservesDeviceFenceAndAuditAcrossWorkspaces(t *testing
 	if got := dbfx.Count(t, `SELECT count(*) FROM workspace WHERE id=$1`, victim); got != 1 {
 		t.Fatal("failed deletion did not roll back workspace")
 	}
-	if got := dbfx.Count(t, `SELECT count(*) FROM fork_update_rollout WHERE workspace_id=ANY($1::uuid[])`, []string{victim, neighbor}); got != 2 {
-		t.Fatal("failed deletion lost rollout receipts")
-	}
 	for id, want := range initialAudit {
 		if got := dbfx.Count(t, `SELECT count(*) FROM device_maintenance_event WHERE daemon_id=$1`, id); got != want || got == 0 {
 			t.Fatal("failed deletion lost device audit", id, got, want)
@@ -97,12 +90,6 @@ func TestDeleteWorkspace_PreservesDeviceFenceAndAuditAcrossWorkspaces(t *testing
 	sharedAuditCount := dbfx.Count(t, `SELECT count(*) FROM device_maintenance_event WHERE daemon_id=$1`, device)
 	if w := deleteVictim(); w.Code != http.StatusNoContent {
 		t.Fatalf("released workspace deletion = %d: %s", w.Code, w.Body.String())
-	}
-	if got := dbfx.Count(t, `SELECT count(*) FROM fork_update_rollout WHERE workspace_id=$1`, victim); got != 0 {
-		t.Fatal("workspace-owned rollout survived deletion")
-	}
-	if got := dbfx.Count(t, `SELECT count(*) FROM fork_update_rollout WHERE workspace_id=$1`, neighbor); got != 1 {
-		t.Fatal("neighbor rollout was deleted")
 	}
 	if got := dbfx.Count(t, `SELECT count(*) FROM agent_runtime WHERE workspace_id=$1 AND daemon_id=$2`, neighbor, device); got != 1 {
 		t.Fatal("shared device's neighbor runtime was deleted")

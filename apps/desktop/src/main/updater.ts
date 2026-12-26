@@ -1,5 +1,4 @@
 import { findForkDesktopFeed, ForkDesktopProvider } from "./fork-desktop-release";
-import {setupCoordinatedUpdater} from "./coordinated-updater";
 import { autoUpdater, type UpdateDownloadedEvent } from "electron-updater";
 import { app, BrowserWindow, type MessageBoxOptions, ipcMain, net } from "electron";
 import type {
@@ -79,7 +78,6 @@ export interface UpdaterDaemonGate {
 }
 
 export interface SetupAutoUpdaterOptions {
- coordinatedQuit?: (profile:string,lease:string,digest:string)=>Promise<void>;
   daemonGate?: UpdaterDaemonGate;
   platform?: NodeJS.Platform;
   onDownloadStateChange?: (state: UpdaterDownloadState) => void;
@@ -278,16 +276,6 @@ export function setupAutoUpdater(
     installUpdate: async () => {},
     getDownloadState: () => ({ status: "idle" }),
   });
-  // Only separately packaged isolation apps can retain the experimental
-  // coordinator. A regular Desktop always owns its local update lifecycle.
-  if (app.isPackaged && !forkFeed && isIsolatedForkApp(app.getName()) && setupCoordinatedUpdater(
-    getMainWindows,
-    options.coordinatedQuit ?? (async () => { throw new Error("Coordinated quit gate is unavailable"); }),
-  )) {
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
-    return unavailable("Use the coordinated update controls in Settings.");
-  }
   // Packaged Fork builds are maintained with verified offline bundles. Never
   // consume an upstream feed or a cached pending installer, even on app quit.
   if (app.isPackaged && !forkFeed) {

@@ -891,7 +891,7 @@ type Daemon struct {
 	// race where a new task slipping in during the release-metadata fetch
 	// would be cancelled by triggerRestart's root-ctx cancel.
 	claimMu           sync.Mutex
-	updateMaintenance bool // durable coordinated-update gate, independent of transient barriers
+	updateMaintenance bool // durable maintenance lease, independent of transient barriers
 	pauseClaims       bool // when true, the batch poller skips claiming
 	claimsInFlight    int  // pollers that have decided to claim but haven't yet handed the task off to handleTask
 

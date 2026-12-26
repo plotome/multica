@@ -1908,9 +1908,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Get("/runtimes/{runtimeId}/tasks/pending", h.ListPendingTasksByRuntime)
 		r.Post("/runtimes/{runtimeId}/restart/{restartId}/result", h.ReportRestart)
 		r.Post("/runtimes/{runtimeId}/update/{updateId}/result", h.ReportUpdateResult)
-		r.Get("/runtimes/{runtimeId}/fork-update", h.GetForkUpdateForConsumer)
-		r.Get("/runtimes/{runtimeId}/fork-update/assets/{digest}", h.GetForkUpdateArtifact)
-		r.Post("/runtimes/{runtimeId}/fork-update/report", h.ReportForkUpdate)
 		r.Post("/runtimes/{runtimeId}/cli-tools", h.ReportDaemonCLITools)
 		r.Post("/runtimes/{runtimeId}/rate-limits", h.ReportRuntimeRateLimits)
 		r.Post("/runtimes/{runtimeId}/models/{requestId}/result", h.ReportModelListResult)
@@ -3011,8 +3008,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			})
 
 			// Runtimes
-			r.Get("/api/fork-updates", h.GetForkUpdate)
-			r.With(handler.RequireHumanActor).Post("/api/fork-updates/action", h.ActOnForkUpdate)
 			r.With(handler.RequireHumanActor).Get("/api/device-maintenance/{daemonId}/{action}", h.DeviceMaintenance)
 			r.With(handler.RequireHumanActor).Post("/api/device-maintenance/{daemonId}/{action}", h.DeviceMaintenance)
 			r.Route("/api/runtimes", func(r chi.Router) {

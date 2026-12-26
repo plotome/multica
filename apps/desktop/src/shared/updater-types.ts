@@ -1,6 +1,7 @@
 export interface UpdaterPreferences {
   automaticUpdates: boolean;
-  mode?: "manual" | "coordinated";
+  /** Set to "manual" when this build has no update feed and is replaced by hand. */
+  mode?: "manual";
   /** Version whose proactive update prompt has been dismissed/deferred. */
   dismissedVersion?: string;
 }

@@ -127,9 +127,6 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 	// The daemon detects the CLI version, so the turn knows before any event
 	// arrives whether its prompt will report starting.
 	turn.ownLifecycleReported = claudeReportsCommandLifecycle(b.cfg.CLIVersion)
-	detected, versionErr := parseSemver(b.cfg.CLIVersion)
-	sessionStateFloor, _ := parseSemver("2.1.346")
-	turn.legacyBackground = !pooled && (versionErr != nil || detected.lessThan(sessionStateFloor))
 
 	if warmHit {
 		turn.proc = proc
@@ -322,10 +319,6 @@ func (b *claudeBackend) Execute(ctx context.Context, prompt string, opts ExecOpt
 		proc.setActiveTurn(nil)
 
 		turn.mu.Lock()
-		if turn.legacySettle != nil {
-			turn.legacySettle.Stop()
-			turn.legacySettle = nil
-		}
 		turn.coalescer.flushAll()
 		sawResult := turn.sawResult
 		resultIsError := turn.resultIsError
@@ -630,12 +623,6 @@ type claudeTurn struct {
 	// background follows the background tasks the turn started. The run's
 	// answer is final only once it settles; see endIfDoneLocked.
 	background claudeBackgroundState
-	// Older CLIs report background tasks but omit session state and result
-	// run IDs. Keep hook input available while their reports are pending.
-	legacyBackground    bool
-	legacyNotifications int
-	legacyTurnActive    bool
-	legacySettle        *time.Timer
 	// promptDropped is the failure for a prompt Claude Code ended before the
 	// model saw it (prompt_submit_outcome).
 	promptDropped string
@@ -658,10 +645,6 @@ type claudeTurnFinal struct {
 func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 	t.mu.Lock()
 	t.eventCount++
-	switch msg.Type {
-	case "stream_event", "assistant", "user", "control_request":
-		t.legacyTurnActive = true
-	}
 	switch msg.Type {
 	case "stream_event":
 		if msg.ParentToolUseID == "" {
@@ -720,7 +703,6 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 			t.background.tasksChanged(msg.Tasks)
 		case "task_notification":
 			t.background.notified(msg.TaskID, msg.RunID)
-			t.legacyNotifications++
 			delete(t.asyncLaunches, msg.ToolUseID)
 		case "compact_boundary":
 			if msg.ParentToolUseID == "" {
@@ -770,9 +752,6 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 		if msg.Origin != nil {
 			originKind = msg.Origin.Kind
 		}
-		if originKind == "task-notification" && t.legacyNotifications > 0 {
-			t.legacyNotifications--
-		}
 		startupFailure := t.coldStart && !t.promptSent && msg.IsError && !t.otherCommandStarted
 		if !startupFailure && !t.ownCommandStarted && (t.otherCommandStarted || t.ownLifecycleReported ||
 			(!t.sawResult && originKind != "")) {
@@ -787,7 +766,6 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 		}
 		// A later result replaces an earlier one: once a turn's background
 		// task reports back, the turn that handles the report has the answer.
-		t.legacyTurnActive = false
 		t.sawResult = true
 		t.finalResultText = msg.ResultText
 		t.resultIsError = msg.IsError
@@ -914,7 +892,7 @@ func (t *claudeTurn) endIfDoneLocked() (end, failed bool) {
 		return false, false
 	}
 	failed = t.resultIsError || t.terminalReasonError != ""
-	if !failed && (!t.background.settled() || !t.legacyBackgroundSettledLocked()) {
+	if !failed && !t.background.settled() {
 		return false, false
 	}
 	t.done = true
@@ -925,41 +903,6 @@ func (t *claudeTurn) endIfDoneLocked() (end, failed bool) {
 		sawAsyncLaunch:    t.sawAsyncLaunch,
 	}
 	return true, failed
-}
-
-// A legacy notification may already have been folded into the main turn.
-// Give a newly dequeued follow-up time to start before treating it as folded.
-func (t *claudeTurn) legacyBackgroundSettledLocked() bool {
-	if !t.legacyBackground || t.background.stateReported {
-		return true
-	}
-	if len(t.background.live) != 0 || t.legacyTurnActive {
-		return false
-	}
-	if t.legacyNotifications == 0 {
-		return true
-	}
-	if t.legacySettle == nil {
-		var timer *time.Timer
-		timer = time.AfterFunc(500*time.Millisecond, func() {
-			t.mu.Lock()
-			if t.legacySettle != timer {
-				t.mu.Unlock()
-				return
-			}
-			t.legacySettle = nil
-			if !t.legacyTurnActive && len(t.background.live) == 0 {
-				t.legacyNotifications = 0
-			}
-			end, failed := t.endIfDoneLocked()
-			t.mu.Unlock()
-			if end {
-				t.endTurn(failed)
-			}
-		})
-		t.legacySettle = timer
-	}
-	return false
 }
 
 // endTurn hands the outcome to Execute's lifecycle. A one-shot process then

@@ -292,23 +292,10 @@ describe("setupAutoUpdater", () => {
     expect(ctx.checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it.each([false, true])("uses the signed local updater with legacy policy valid=%s", async (valid) => {
+  it("installs a signed Fork release after an idle daemon shutdown", async () => {
     ctx.isPackaged = true;
     vi.stubGlobal("process", { ...process, arch: "arm64" });
     writeFileSync(join(ctx.userDataPath, "package.json"), JSON.stringify({ forkNativeUpdate: "github" }));
-    const worker = join(ctx.userDataPath, "worker.json");
-    writeFileSync(worker, JSON.stringify({ automatic_checks: true }), { mode: 0o600 });
-    const policy = JSON.stringify(valid ? {
-      profile: "legacy",
-      worker_config: worker,
-      launchd_label: "com.ploto.multica.updater.abc123",
-      socket: join(ctx.userDataPath, "control.sock"),
-      secret_file: join(ctx.userDataPath, "secret"),
-      request_limit_bytes: 2048,
-      request_timeout_ms: 1000,
-    } : {});
-    const policyPath = join(ctx.userDataPath, "fork-update-control.json");
-    writeFileSync(policyPath, policy, { mode: 0o600 });
     ctx.fetch.mockResolvedValueOnce(Response.json([{
       tag_name: "desktop-v0.14.4", draft: false, prerelease: true,
       assets: ["latest-mac.yml", "multica-desktop-0.14.4-mac-arm64.zip"]
@@ -319,10 +306,8 @@ describe("setupAutoUpdater", () => {
       resumeAfterAbortedInstall: vi.fn(),
       confirmInstallWhileBusy: vi.fn(),
     };
-    const coordinatedQuit = vi.fn(async () => {});
     try {
-      setupAutoUpdater(() => [], { platform: "darwin", daemonGate, coordinatedQuit });
-      expect(ctx.ipcHandlers.has("updater:fork-check")).toBe(false);
+      setupAutoUpdater(() => [], { platform: "darwin", daemonGate });
       await invokeIpc("updater:check");
       expect(ctx.setFeedURL).toHaveBeenCalledWith(expect.objectContaining({
         url: "https://github.com/plotome/multica/releases/download/desktop-v0.14.4/",
@@ -331,8 +316,6 @@ describe("setupAutoUpdater", () => {
       await invokeIpc("updater:install");
       expect(daemonGate.prepare).toHaveBeenCalledExactlyOnceWith({ interruptActiveTasks: false, requireIdleStop: true });
       expect(ctx.quitAndInstall).toHaveBeenCalledExactlyOnceWith(false, true);
-      expect(coordinatedQuit).not.toHaveBeenCalled();
-      expect(readFileSync(policyPath, "utf8")).toBe(policy);
     } finally {
       vi.unstubAllGlobals();
     }

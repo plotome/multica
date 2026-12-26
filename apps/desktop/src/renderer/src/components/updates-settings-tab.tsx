@@ -5,9 +5,7 @@ import { Switch } from "@multica/ui/components/ui/switch";
 import { useT } from "@multica/views/i18n";
 import { SettingsCard, SettingsRow, SettingsTab } from "@multica/views/settings";
 import { toast } from "sonner";
-import type { UpdaterDownloadState, UpdaterFailureReason } from "../../../shared/updater-types";
-
-import { CoordinatedUpdatesPanel } from "./coordinated-updates-panel";
+import type { UpdaterDownloadState, UpdaterFailureReason, UpdaterPreferences } from "../../../shared/updater-types";
 
 type CheckState =
   | { status: "idle" }
@@ -30,7 +28,7 @@ export function UpdatesSettingsTab() {
   const { t } = useT("settings");
   const [state, setState] = useState<CheckState>({ status: "idle" });
   const [automaticUpdates, setAutomaticUpdates] = useState(true);
-  const [updateMode, setUpdateMode] = useState<"manual" | "coordinated" | undefined>();
+  const [updateMode, setUpdateMode] = useState<UpdaterPreferences["mode"]>();
   const [preferencesReady, setPreferencesReady] = useState(false);
   const [savingPreference, setSavingPreference] = useState(false);
   const currentVersion = window.desktopAPI.appInfo.version;
@@ -138,8 +136,11 @@ export function UpdatesSettingsTab() {
           </span>
         </SettingsRow>
 
-        {updateMode === "manual" || updateMode === "coordinated" ? (
-          <CoordinatedUpdatesPanel />
+        {updateMode === "manual" ? (
+          <SettingsRow
+            label={t(($) => $.desktop.updates.manual_updates_title)}
+            description={t(($) => $.desktop.updates.manual_updates_description)}
+          >{null}</SettingsRow>
         ) : (<>
         <SettingsRow
           label={t(($) => $.desktop.updates.automatic_updates_title)}

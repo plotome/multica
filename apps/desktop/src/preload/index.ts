@@ -646,8 +646,6 @@ const daemonAPI = {
 };
 
 const updaterAPI = {
- requestForkCheck:():Promise<void>=>ipcRenderer.invoke("updater:fork-check"),
- onForkCheck:(callback:()=>void)=>{const handler=()=>callback();ipcRenderer.on("updater:fork-check",handler);return ()=>ipcRenderer.removeListener("updater:fork-check",handler)},
   getDownloadState: (): Promise<UpdaterDownloadState> => ipcRenderer.invoke("updater:get-download-state"),
   getPromptState: (): Promise<UpdatePromptState> => ipcRenderer.invoke("updater:get-prompt-state"),
   onPromptState: (callback: (state: UpdatePromptState) => void) => {

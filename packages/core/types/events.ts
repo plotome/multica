@@ -11,7 +11,6 @@ import type { Label } from "./label";
 
 // WebSocket event types (matching Go server protocol/events.go)
 export type WSEventType =
- | "fork-update:changed"
   | "doc:created"
   | "doc:updated"
   | "doc:deleted"

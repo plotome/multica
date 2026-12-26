@@ -65,8 +65,6 @@ vi.mock("sonner", () => ({
   },
 }));
 
-vi.mock("./coordinated-updates-panel",()=>({CoordinatedUpdatesPanel:()=> <div>Coordinated Fork updates</div>}));
-
 import { UpdatesSettingsTab } from "./updates-settings-tab";
 
 let downloadListener: (state: UpdaterDownloadState) => void;
@@ -104,10 +102,11 @@ describe("UpdatesSettingsTab", () => {
     });
   });
 
-  it("wires the coordinated Fork panel without official automatic update controls", async () => {
+  it("shows manual maintenance without automatic update controls", async () => {
     mocks.getPreferences.mockResolvedValue({ automaticUpdates: false, mode: "manual" });
     render(<UpdatesSettingsTab />);
-    expect(await screen.findByText("Coordinated Fork updates")).toBeInTheDocument();
+    expect(await screen.findByText("Manual updates")).toBeInTheDocument();
+    expect(screen.getByText("Use a verified Desktop package during a maintenance window.")).toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
     expect(mocks.checkForUpdates).not.toHaveBeenCalled();

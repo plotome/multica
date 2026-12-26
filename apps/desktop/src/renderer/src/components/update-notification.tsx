@@ -1,4 +1,3 @@
-import { ForkUpdateNotification } from "./fork-update-notification";
 import {
   createContext,
   useCallback,
@@ -79,7 +78,6 @@ const OUTSIDE_DISMISS_EXCLUSION_SELECTOR = [
 ].join(", ");
 
 interface UpdatePromptContextValue {
-  forkMode: { automaticChecks: boolean } | null;
   version: string | null;
   shouldAutoOpen: boolean;
   isDeferred: boolean;
@@ -88,7 +86,6 @@ interface UpdatePromptContextValue {
 }
 
 const DEFAULT_CONTEXT: UpdatePromptContextValue = {
-  forkMode: null,
   version: null,
   shouldAutoOpen: false,
   isDeferred: false,
@@ -115,31 +112,6 @@ function changelogUrl(version: string): string {
 }
 
 export function UpdatePromptProvider({ children }: { children: ReactNode }) {
-  const [forkMode, setForkMode] = useState<{ automaticChecks: boolean } | null>(
-    null,
-  );
-
-  useEffect(() => {
-    const updater = window.updater;
-    if (!updater) return;
-
-    let active = true;
-    const refresh = () => {
-      void updater
-        .getPreferences?.()
-        .then((p) => {
-          if (active && p.mode === "coordinated")
-            setForkMode({ automaticChecks: p.automaticUpdates });
-        })
-        .catch(() => {});
-    };
-    refresh();
-    const dispose = updater.onForkCheck?.(refresh);
-    return () => {
-      active = false;
-      dispose?.();
-    };
-  }, []);
   const [promptState, setPromptState] = useState<UpdatePromptState>({
     version: null,
     shouldAutoOpen: false,
@@ -240,14 +212,13 @@ export function UpdatePromptProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<UpdatePromptContextValue>(
     () => ({
-      forkMode,
-      version: forkMode ? null : promptState.version,
-      shouldAutoOpen: !forkMode && promptState.shouldAutoOpen,
+      version: promptState.version,
+      shouldAutoOpen: promptState.shouldAutoOpen,
       isDeferred,
       dismiss,
       install,
     }),
-    [forkMode, promptState.version, promptState.shouldAutoOpen, isDeferred, dismiss, install],
+    [promptState.version, promptState.shouldAutoOpen, isDeferred, dismiss, install],
   );
 
   return (
@@ -832,15 +803,6 @@ function UpdateRailEntryButton({
  * opens a local confirmation popover right beside the rail icon on click.
  */
 export function UpdateRailEntry() {
-  const { forkMode } = useUpdatePromptSafe();
-  return forkMode ? (
-    <ForkUpdateNotification automaticChecks={forkMode.automaticChecks} />
-  ) : (
-    <StandardUpdateRailEntry />
-  );
-}
-
-function StandardUpdateRailEntry() {
   const prefersReducedMotion = useReducedMotion();
   const { version, isDeferred, dismiss, install } = useUpdatePromptSafe();
   const [open, setOpen] = useState(false);

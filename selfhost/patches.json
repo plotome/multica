@@ -250,12 +250,11 @@
         "apps/desktop/src/main/updater.ts",
         "apps/desktop/src/main/updater.test.ts",
         "apps/desktop/src/main/update-install-lifecycle.test.ts",
-        "apps/desktop/src/main/coordinated-updater.ts",
-        "apps/desktop/src/main/coordinated-updater.test.ts",
-        "server/internal/forkupdate/recovery_test.go",
         "apps/desktop/src/renderer/src/components/updates-settings-tab.test.tsx",
         "apps/desktop/scripts/bundle-cli.node-test.mjs",
-        "server/cmd/multica/cmd_version_test.go"
+        "server/cmd/multica/cmd_version_test.go",
+        "server/cmd/multica/cmd_daemon_update.go",
+        "server/internal/daemon/update_maintenance.go"
       ],
       "absent_files": [
         "apps/desktop/src/main/cli-release-asset.ts",
@@ -263,17 +262,19 @@
       ],
       "required_tests": [
         "TestVersionJSONIncludesExactBuildCommit",
-        "TestCandidateFailureRestoresBaselineAndRemainsFailed",
-        "TestRestorationResumesAfterUpdaterProcessDeath",
         "TestFinishedGroupRecognizesStalePermissionError",
         "TestLiveGroupPermissionErrorIsNotCompletion",
         "TestFinishVerifiesExitAfterPermissionRace",
-        "TestFinishPreservesLiveGroupPermissionError"
+        "TestFinishPreservesLiveGroupPermissionError",
+        "TestUpdateMaintenanceSurvivesKeepAliveRestart",
+        "TestBusyUpdateMaintenanceDoesNotPauseClaims",
+        "TestCorruptMaintenancePausesAndCannotBeOverwritten",
+        "TestUpdateStopRequiresExactDurableLease"
       ],
       "issue": "MYA-1182, MYA-1901 (#29, #55)",
       "kind": "environment",
-      "reason": "Desktop and its bundled daemon must update as a verified pair with recoverable maintenance state.",
-      "merge_notes": "Keep explicit update control, checkpoint recovery and validated process teardown. The Desktop entry is split: index.ts names an isolated acceptance package before it takes the single-instance lock, and main-app.ts keeps its config path, its unclaimed URL protocol and the coordinated quit."
+      "reason": "Desktop and its bundled daemon must update as a verified pair, and a daemon being replaced must not claim work until the new one is verified.",
+      "merge_notes": "Keep the profile-local daemon lease behind daemon prepare-update, stop-for-update and resume-update, the Desktop install gate on atomic idle shutdown, the manual mode of a packaged build without an update feed, and validated process teardown. The Desktop entry is split: index.ts names an isolated acceptance package before it takes the single-instance lock, and main-app.ts keeps its config path and its unclaimed URL protocol. The signed-catalog update channel that shared this patch was removed; migrations 641, 642, 1075 and 1076 are what is left of it."
     },
     {
       "id": "run-persistence-diagnostics",
@@ -308,8 +309,8 @@
       ],
       "issue": "MYA-2343 (#65, #66), MYA-3172",
       "kind": "bugfix",
-      "reason": "Background Claude turns need live hook input and actionable diagnostics when the reply transport fails, without closing stdin before queued mid-turn notifications or crashing completed turns on late post-EOF hooks.",
-      "merge_notes": "Preserve transport errors at the failing write, keep stdin open across mid-turn queued task notifications, and ignore late control_request after intentional stdin closure."
+      "reason": "Background Claude turns need live hook input and actionable diagnostics when the reply transport fails, and a hook that arrives after stdin closed must not fail a completed turn.",
+      "merge_notes": "Preserve transport errors at the failing write and ignore late control_request after intentional stdin closure. The session state Claude Code reports decides when stdin may close, whatever its version; there is no separate path for CLIs that report none. A task notification's result that arrives before the turn's own prompt starts is not the turn's result."
     },
     {
       "id": "persistent-worktree-clone-materialization",

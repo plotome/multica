@@ -318,8 +318,6 @@ interface DaemonAPI {
 }
 
 interface UpdaterAPI {
- requestForkCheck?:()=>Promise<void>;
- onForkCheck?:(callback:()=>void)=>()=>void;
   getDownloadState: () => Promise<UpdaterDownloadState>;
   getPromptState: () => Promise<UpdatePromptState>;
   onPromptState: (callback: (state: UpdatePromptState) => void) => () => void;

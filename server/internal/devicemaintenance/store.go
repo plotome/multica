@@ -1,5 +1,5 @@
 // Package devicemaintenance is the shared device fence for identity maintenance
-// and coordinated upgrades. It never cancels tasks or treats heartbeat expiry
+// and device upgrades. It never cancels tasks or treats heartbeat expiry
 // as proof that a daemon has finished its local preparation/cleanup.
 package devicemaintenance
 

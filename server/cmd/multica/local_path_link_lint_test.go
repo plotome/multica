@@ -288,3 +288,29 @@ func TestGuardLocalPathLinksHintIsPerCommand(t *testing.T) {
 		t.Errorf("update hint must not redirect to comment add, got: %v", msg)
 	}
 }
+
+func TestGuardLocalPathLinksRejectsUnattachedRelativeImages(t *testing.T) {
+	withWorkdir(t)
+	withAgentContext(t)
+	if err := os.Mkdir("out", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"out/chart.jpg", "shot.png", "my shot.png", "50%.png", "test#1.png"} {
+		if err := os.WriteFile(name, []byte("image"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, body := range []string{
+		"![](./out/chart.jpg)", "![chart](out/chart.jpg)", "![shot](shot.png)",
+		"![](./50%.png)", "![](test#1.png)", "![](my%20shot.png)", "![chart][id]\n\n[id]: ./out/chart.jpg",
+	} {
+		if err := guardLocalPathLinks(previewAttachmentLinks(body, []string{"other.png"}), "comment body", "--attachment"); err == nil {
+			t.Errorf("unattached image should fail: %s", body)
+		}
+	}
+	body := "![chart](./out/chart.jpg) ![](/api/attachments/1/download) ![](https://example.org/shot.png) " +
+		"![](//example.org/shot.png) [source](shot.png) `![](shot.png)`"
+	if err := guardLocalPathLinks(previewAttachmentLinks(body, []string{"out/chart.jpg"}), "comment body", "--attachment"); err != nil {
+		t.Fatal(err)
+	}
+}

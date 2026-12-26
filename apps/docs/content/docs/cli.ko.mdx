@@ -544,6 +544,8 @@ HTTP 401, 403 또는 5xx API 오류 메시지 끝에 `(HTTP 401, request_id=…)
 
 `issue create`, `issue update`, `issue comment add`, `issue question ask`의 각 `--attachment`는 파일 이름에 쉼표나 큰따옴표가 들어 있어도 리터럴 파일 경로 하나로 받습니다. 여러 파일을 첨부하려면 `--attachment 'report,final.csv' --attachment notes.txt`처럼 flag를 반복합니다. flag를 생략하면 첨부하지 않으며, 빈 경로를 명시하면 오류가 발생합니다. 모든 로컬 경로를 확인한 뒤에 업로드를 시작합니다.
 
+로컬 이미지를 삽입하려면 본문에 `![차트](./chart.png)`를 쓰고 같은 명령에 `--attachment ./chart.png`를 전달하세요. 에이전트 실행 중 첨부 파일을 연결한 뒤에도 이미지의 상대 경로가 로컬 파일을 가리키면 CLI가 전송을 차단합니다.
+
 이전 CSV 파싱 방식에서의 전환: 두 파일을 첨부할 때는 `--attachment a,b`를 `--attachment a --attachment b`로 바꾸세요. 앞의 표기는 이제 이름이 `a,b`인 단일 파일을 가리킵니다. 예전 우회 방식인 `--attachment '"report,final.csv"'`의 여분 CSV 큰따옴표도 제거하고, 파일 이름 자체에 큰따옴표가 들어 있는 경우가 아니라면 `--attachment 'report,final.csv'`를 사용하세요.
 
 `multica attachment download <attachment-id> -o ./attachments`는 필요하면 디렉터리를 생성합니다. `-o`(`--output-dir`)를 생략하면 현재 디렉터리에 저장합니다. 다운로드에 성공하면 같은 이름의 파일을 덮어씁니다. HTTP 부분 응답을 받거나 다운로드가 100 MiB를 초과하거나 바이트 수가 응답의 `size_bytes`와 다르면 파일을 쓰기 전에 오류가 발생합니다.

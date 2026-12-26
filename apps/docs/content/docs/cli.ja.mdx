@@ -544,6 +544,8 @@ API で HTTP 401、403、5xx のエラーが発生し、末尾に `(HTTP 401, re
 
 `issue create`、`issue update`、`issue comment add`、`issue question ask` の各 `--attachment` は 1 つのリテラルファイルパスを受け取り、ファイル名に含まれるカンマや二重引用符もそのまま扱います。複数ファイルを添付するときは `--attachment 'report,final.csv' --attachment notes.txt` のようにフラグを繰り返します。フラグを省略すると添付なしになり、空のパスを明示するとエラーになります。ローカルパスはすべて検証してからアップロードを開始します。
 
+ローカル画像を埋め込むには、本文に `![グラフ](./chart.png)` と書き、同じコマンドで `--attachment ./chart.png` を指定します。エージェントの実行時に、添付ファイルの照合後も画像の相対パスがローカルファイルを指している場合、CLI は送信を拒否します。
+
 CSV 形式からの移行: 2 つのファイルを添付する場合は `--attachment a,b` を `--attachment a --attachment b` に書き換えてください。前者は現在 `a,b` という名前の単一ファイルを指します。従来の回避策だった `--attachment '"report,final.csv"'` の余分な CSV 引用符は取り除き、ファイル名自体に二重引用符が含まれる場合を除いて `--attachment 'report,final.csv'` と指定してください。
 
 `multica attachment download <attachment-id> -o ./attachments` は必要に応じてディレクトリを作成します。`-o`（`--output-dir`）を省略すると、現在のディレクトリに保存します。ダウンロードが成功すると同名のファイルは上書きされます。HTTP の部分応答、100 MiB を超えるダウンロード、返された `size_bytes` と実際のバイト数の不一致は書き込み前にエラーになります。

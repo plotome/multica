@@ -552,6 +552,8 @@ Em caso de erro HTTP 401, 403 ou 5xx da API, compartilhe apenas o trecho de diag
 
 Em `issue create`, `issue update`, `issue comment add` e `issue question ask`, cada `--attachment` recebe um caminho literal de arquivo, incluindo vírgulas ou aspas duplas no nome do arquivo. Repita a flag para vários arquivos: `--attachment 'report,final.csv' --attachment notes.txt`. Omitir a flag não anexa nenhum arquivo; um caminho explicitamente vazio gera erro. Todos os caminhos locais são verificados antes de qualquer arquivo ser enviado.
 
+Para inserir uma imagem local, escreva `![Gráfico](./chart.png)` e passe `--attachment ./chart.png` no mesmo comando. Durante a execução de um agente, a CLI recusa o envio se o caminho relativo de uma imagem ainda apontar para um arquivo local após associar os anexos.
+
 Migração da análise em CSV: substitua `--attachment a,b` por `--attachment a --attachment b` para anexar dois arquivos. O primeiro formato agora seleciona um único arquivo chamado `a,b`. Remova aspas CSV extras da solução alternativa antiga `--attachment '"report,final.csv"'`; use `--attachment 'report,final.csv'`, a menos que o próprio nome do arquivo contenha essas aspas duplas.
 
 `multica attachment download <attachment-id> -o ./attachments` cria o diretório se necessário. Sem `-o` (`--output-dir`), a CLI salva no diretório atual. Um download bem-sucedido substitui o arquivo de mesmo nome. A CLI rejeita respostas HTTP parciais, downloads acima de 100 MiB e tamanhos diferentes do `size_bytes` informado antes de gravar o arquivo.

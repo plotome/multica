@@ -213,4 +213,10 @@ own `CI` and `Selfhost integration integrity` push runs succeeded. Packaging
 with `MULTICA_FORK_DESKTOP_VERSION` and `MULTICA_FORK_DESKTOP_KEYCHAIN` set signs
 with the pinned certificate and verifies the bundle, update manifest and bundled
 CLI. The result is published as the `desktop-vX.Y.Z` prerelease that
-Settings → Updates reads.
+Settings → Updates reads. The app downloads it in the background and installs it
+only when asked, after the local daemon has stopped while idle; a busy daemon
+refuses the install and keeps running. A packaged build without that feed is
+updated by hand, and Settings says so.
+
+The daemon lease an upgrade holds while it replaces a device's CLI is described
+in [device maintenance](../selfhost/device-maintenance.md#daemon-maintenance-lease).

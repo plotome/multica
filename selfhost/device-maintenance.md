@@ -2,7 +2,7 @@
 
 This is source and isolated-test preparation, not a deployed capability or a
 release candidate. The database fence is shared by first identity contact and
-coordinated upgrades. It does not replace the updater's full-revision, approval,
+device upgrades. It does not replace the updater's full-revision, approval,
 local maintenance-lease, compatibility, or consumer gates.
 
 ## Server contract
@@ -34,6 +34,26 @@ terminal, or cleanup-unconfirmed rows. It returns **server_drained only**;
 Status/release are bound to the persisted lease and generation. Events retain
 acquire/drain/release history so a lost release acknowledgement can be reconciled
 without a second switch or an unsafe recovery after ingress has opened.
+
+## Daemon maintenance lease
+
+The daemon has its own durable lease per profile, separate from the server
+fence, so a relaunch by launchd KeepAlive cannot claim work in the middle of an
+upgrade. All three commands take `--lease <uuid> --digest <sha256>
+--expected-commit <full sha>`, refuse to run inside a managed task, and fail
+unless the running daemon reports that profile and revision:
+
+- `multica daemon prepare-update` refuses while a task is active or a claim is
+  in flight. Otherwise it saves the lease and stops new claims; the process
+  keeps running.
+- `multica daemon stop-for-update` stops only the process holding that lease.
+  The next process reads the lease and stays paused.
+- `multica daemon resume-update` removes the lease and lets claims start again.
+
+An unreadable lease file pauses claims and reports an error; it is never
+deleted on its own. The updater keeps the lease until the new daemon passes
+verification. `daemon stop --when-idle` alone does not protect a host whose
+launchd job has KeepAlive enabled.
 
 ## Deployment and backend rollback boundary
 

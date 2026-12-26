@@ -2514,7 +2514,16 @@ func (d *Daemon) run(ctx context.Context, healthLn net.Listener) error {
 
 	// Start workspace sync loop to discover newly created workspaces.
 	go d.workspaceSyncLoop(ctx)
-	go d.terminalReportReplayLoop(ctx)
+	// The replay writes under the workspaces root, so it must not outlive run.
+	replayStopped := make(chan struct{})
+	go func() {
+		defer close(replayStopped)
+		d.terminalReportReplayLoop(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-replayStopped
+	}()
 	// Before the first claim, so a resumed check holds that agent's runs.
 	d.processCleanups.start(ctx)
 

@@ -148,6 +148,12 @@ func (s *claudeBackgroundState) answered(origin *claudeResultOrigin) {
 }
 
 // settled reports whether nothing the turn started is still to report back.
+//
+// The CLI's version plays no part: a run whose version is missing or cannot be
+// parsed waits for idle like any other once the CLI reports session state,
+// which it does before the prompt starts. A CLI that never reports it ends the
+// run at its first successful result: a background task still running then
+// fails the run (see pending), and whatever the CLI starts later is refused.
 func (s *claudeBackgroundState) settled() bool {
 	if !s.stateReported {
 		return true

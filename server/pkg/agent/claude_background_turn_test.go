@@ -18,6 +18,9 @@ import (
 // daemon has closed stdin, the callback cannot be answered and the CLI cancels
 // the tool call with "The user doesn't want to take this action right now",
 // which the agent reads as the user stopping it.
+//
+// The session state the CLI reports decides when stdin may close, not its
+// version, so every order is also run without a usable version.
 func TestClaudeBackgroundTurnKeepsHookInputOpen(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake CLI fixture is POSIX-oriented")
@@ -27,94 +30,64 @@ func TestClaudeBackgroundTurnKeepsHookInputOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
-	run := func(t *testing.T, variant, resumeID string) Result {
-		t.Helper()
-		b, err := New("claude", Config{
-			ExecutablePath: self,
-			Logger:         discard,
-			Env: map[string]string{
-				"CLAUDE_FAKE_MODE":               "background_turn",
-				"CLAUDE_FAKE_BACKGROUND_VARIANT": variant,
-				"IS_SANDBOX":                     "1",
-			},
-		})
-		if err != nil {
-			t.Fatalf("New(claude): %v", err)
+	const notificationReply = "notification turn ran its tool"
+	for _, tc := range []struct {
+		name, variant, resumeID, want string
+	}{
+		{"task ends after the turn", "after_result", "", notificationReply},
+		{"notification turn starts another task", "task_outlives_turn", "", notificationReply},
+		// A task can finish while the main turn's last model call is still in
+		// flight: its notification comes before the main result, and the turn
+		// that handles it follows with no idle in between.
+		{"task ends before the main result", "enqueued_before_result", "", notificationReply},
+		{"two tasks end before the main result", "two_enqueued_before_result", "", notificationReply},
+		// On --resume, a task the previous process left running is reported as
+		// stopped and answered before the queued prompt starts. That result is
+		// not this turn's; taking it would close stdin under the real turn.
+		{"orphaned task notification on resume", "resume_orphan", "claude-resumed", "reply to do the work"},
+	} {
+		for _, version := range []string{"2.1.354", "", "unknown"} {
+			t.Run(tc.name+"/version="+version, func(t *testing.T) {
+				t.Parallel()
+				b, err := New("claude", Config{
+					ExecutablePath: self,
+					CLIVersion:     version,
+					Logger:         discard,
+					Env: map[string]string{
+						"CLAUDE_FAKE_MODE":               "background_turn",
+						"CLAUDE_FAKE_BACKGROUND_VARIANT": tc.variant,
+						"IS_SANDBOX":                     "1",
+					},
+				})
+				if err != nil {
+					t.Fatalf("New(claude): %v", err)
+				}
+				sess, err := b.Execute(context.Background(), "do the work", ExecOptions{
+					Cwd:                  t.TempDir(),
+					Model:                "claude-opus-5-5",
+					ResumeSessionID:      tc.resumeID,
+					Timeout:              10 * time.Second,
+					EnableTaskSupplement: true,
+					HandshakeTimeout:     2 * time.Second,
+				})
+				if err != nil {
+					t.Fatalf("Execute: %v", err)
+				}
+				for range sess.Messages {
+				}
+				if r := <-sess.Result; r.Status != "completed" || r.Output != tc.want {
+					t.Fatalf("result = %+v, want completed with %q", r, tc.want)
+				}
+			})
 		}
-		sess, err := b.Execute(context.Background(), "do the work", ExecOptions{
-			Cwd:                  t.TempDir(),
-			Model:                "claude-opus-5-5",
-			ResumeSessionID:      resumeID,
-			Timeout:              10 * time.Second,
-			EnableTaskSupplement: true,
-			HandshakeTimeout:     2 * time.Second,
-		})
-		if err != nil {
-			t.Fatalf("Execute: %v", err)
-		}
-		for range sess.Messages {
-		}
-		return <-sess.Result
 	}
-
-	t.Run("notification turn after the result", func(t *testing.T) {
-		r := run(t, "after_result", "")
-		if r.Status != "completed" || r.Output != "notification turn ran its tool" {
-			t.Fatalf("result = %+v, want the notification turn's tool answered", r)
-		}
-	})
-
-	t.Run("task running when the turn ends", func(t *testing.T) {
-		r := run(t, "task_outlives_turn", "")
-		if r.Status != "completed" || r.Output != "notification turn ran its tool" {
-			t.Fatalf("result = %+v, want the notification turn's tool answered", r)
-		}
-	})
-
-	// On --resume, a task the previous process left running is reported as
-	// stopped and answered before the queued prompt starts. That result is
-	// not this turn's; taking it would close stdin under the real turn.
-	t.Run("orphaned task notification on resume", func(t *testing.T) {
-		r := run(t, "resume_orphan", "claude-resumed")
-		if r.Status != "completed" || r.Output != "reply to do the work" {
-			t.Fatalf("result = %+v, want the reply to the queued prompt", r)
-		}
-	})
-
-	// A background task can finish while the main turn's final model call is
-	// still in flight: task_notification and an empty background_tasks_changed
-	// arrive before the main result, and Claude Code dequeues the notification
-	// into a follow-up turn immediately after result. Closing stdin at the main
-	// result causes the follow-up turn's hook callback reply to fail with
-	// "file already closed" and fail an already-completed run.
-	t.Run("notification enqueued before main result", func(t *testing.T) {
-		r := run(t, "enqueued_before_result", "")
-		if r.Status != "completed" || r.Output != "notification turn ran its tool" {
-			t.Fatalf("result = %+v, want the queued notification turn answered", r)
-		}
-	})
-
-	// When a mid-turn task_notification was already folded into the main turn,
-	// no follow-up turn starts after result and stdin must still close cleanly
-	// rather than hanging.
-	t.Run("notification folded into main turn closes cleanly", func(t *testing.T) {
-		r := run(t, "folded_before_result", "")
-		if r.Status != "completed" || r.Output != "reply to do the work" {
-			t.Fatalf("result = %+v, want clean completion after folded notification", r)
-		}
-	})
-
-	t.Run("two notifications enqueued before main result", func(t *testing.T) {
-		r := run(t, "two_enqueued_before_result", "")
-		if r.Status != "completed" || r.Output != "notification turn ran its tool" {
-			t.Fatalf("result = %+v, want both queued notification turns answered", r)
-		}
-	})
 }
 
-// runFakeClaudeBackgroundTurn mirrors the background-task frames Claude Code
-// 2.1.332 emits. Every hook waits for its reply; one that cannot be answered
-// exits 41, the way the CLI cancels the tool call.
+// runFakeClaudeBackgroundTurn emits the background-task and session-state
+// frames of the claude-code-2.1.346 fixtures, in orders those recordings do
+// not all cover. Every hook waits for its reply; one that cannot be answered
+// exits 41, the way the CLI cancels the tool call, and one that is refused
+// exits 42.
 func runFakeClaudeBackgroundTurn() {
 	frames := make(chan map[string]any, 16)
 	go func() {
@@ -157,22 +130,29 @@ func runFakeClaudeBackgroundTurn() {
 		msg := claudeSupplementHook(event, "")
 		msg.RequestID = requestID
 		_ = out.Encode(msg)
-		if _, ok := next(func(f map[string]any) bool {
+		frame, ok := next(func(f map[string]any) bool {
 			resp, _ := f["response"].(map[string]any)
 			return f["type"] == "control_response" && resp["request_id"] == requestID
-		}); !ok {
+		})
+		if !ok {
 			os.Exit(41)
 		}
+		if reply, _ := json.Marshal(frame); strings.Contains(string(reply), claudeDetachedReason) {
+			os.Exit(42)
+		}
+	}
+	state := func(s string) {
+		emit(map[string]any{"type": "system", "subtype": "session_state_changed", "state": s})
 	}
 	tasks := func(ids ...string) {
 		list := []any{}
 		for _, id := range ids {
-			list = append(list, map[string]any{"task_id": id, "task_type": "local_bash"})
+			list = append(list, map[string]any{"task_id": id, "run_id": "run-" + id, "task_type": "local_bash"})
 		}
 		emit(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": list})
 	}
 	notify := func(id string) {
-		emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": id, "status": "completed"})
+		emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": id, "run_id": "run-" + id, "status": "completed"})
 	}
 	assistant := func(text string) {
 		emit(map[string]any{"type": "assistant", "message": map[string]any{
@@ -187,13 +167,16 @@ func runFakeClaudeBackgroundTurn() {
 		}
 		emit(frame)
 	}
-	notificationOrigin := map[string]any{"kind": "task-notification", "producer": "session-task"}
-	notificationTurn := func(n string) {
-		hook("ups-"+n, "UserPromptSubmit")
-		hook("pre-"+n, "PreToolUse")
+	notificationOrigin := func(id string) map[string]any {
+		return map[string]any{"kind": "task-notification", "producer": "session-task", "runId": "run-" + id}
+	}
+	notificationTurn := func(id string) {
+		hook("ups-"+id, "UserPromptSubmit")
+		emit(map[string]any{"type": "system", "subtype": "init"})
+		hook("pre-"+id, "PreToolUse")
 		assistant("notification turn ran its tool")
-		hook("stop-"+n, "Stop")
-		result("notification turn ran its tool", notificationOrigin)
+		hook("stop-"+id, "Stop")
+		result("notification turn ran its tool", notificationOrigin(id))
 	}
 
 	first, ok := next(func(map[string]any) bool { return true })
@@ -208,9 +191,10 @@ func runFakeClaudeBackgroundTurn() {
 		queued = append(queued, first)
 	}
 	variant := os.Getenv("CLAUDE_FAKE_BACKGROUND_VARIANT")
+	state("running")
 	if variant == "resume_orphan" {
-		emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "orphan", "status": "stopped"})
-		result("", notificationOrigin)
+		emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": "orphan", "run_id": "run-orphan", "status": "stopped"})
+		result("", notificationOrigin("orphan"))
 	}
 	var prompt map[string]any
 	if len(queued) > 0 {
@@ -222,11 +206,12 @@ func runFakeClaudeBackgroundTurn() {
 	emit(map[string]any{"type": "command_lifecycle", "command_uuid": id, "state": "queued"})
 	emit(map[string]any{"type": "command_lifecycle", "command_uuid": id, "state": "started"})
 	hook("ups-own", "UserPromptSubmit")
+	emit(map[string]any{"type": "system", "subtype": "init"})
 	hook("pre-own", "PreToolUse")
 	switch variant {
 	case "after_result", "task_outlives_turn":
 		tasks("bg1")
-	case "enqueued_before_result", "folded_before_result":
+	case "enqueued_before_result":
 		tasks("bg1")
 		notify("bg1")
 		tasks()
@@ -244,34 +229,35 @@ func runFakeClaudeBackgroundTurn() {
 
 	switch variant {
 	case "after_result":
-		// The task ends after the turn: notification, then the empty list,
-		// then the turn the CLI opens for it.
+		// The CLI goes idle, then the task ends: notification, the empty
+		// list, and the turn the CLI opens for it.
+		state("idle")
 		notify("bg1")
 		tasks()
-		notificationTurn("1")
+		state("running")
+		notificationTurn("bg1")
 	case "task_outlives_turn":
 		// A second task starts inside the notification turn of the first
 		// and reports later in a turn of its own.
+		state("idle")
 		notify("bg1")
-		emit(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{
-			map[string]any{"task_id": "bg2", "task_type": "local_bash"},
-		}})
-		notificationTurn("1")
+		tasks()
+		state("running")
+		tasks("bg2")
+		notificationTurn("bg1")
+		state("idle")
 		notify("bg2")
 		tasks()
-		notificationTurn("2")
+		state("running")
+		notificationTurn("bg2")
 	case "enqueued_before_result":
-		// Mirror Claude Code dequeuing the queued notification immediately after
-		// emitting the main turn's result.
-		time.Sleep(2 * time.Millisecond)
-		notificationTurn("1")
+		notificationTurn("bg1")
 	case "two_enqueued_before_result":
-		time.Sleep(2 * time.Millisecond)
-		notificationTurn("1")
-		time.Sleep(2 * time.Millisecond)
-		notificationTurn("2")
+		notificationTurn("bg1")
+		notificationTurn("bg2")
 	case "late_hook_after_eof":
-		// Wait until daemon closes stdin on result, then emit a late hook
+		state("idle")
+		// Wait until daemon closes stdin once idle, then emit a late hook
 		// callback right before exiting (simulating a shutdown/late hook race).
 		for range frames {
 		}
@@ -280,6 +266,7 @@ func runFakeClaudeBackgroundTurn() {
 		_ = out.Encode(msg)
 		return
 	}
+	state("idle")
 	// Like the CLI, exit once stdin reaches EOF with nothing left to run.
 	for range frames {
 	}

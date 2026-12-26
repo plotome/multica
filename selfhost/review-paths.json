@@ -947,5 +947,9 @@
     "server/cmd/multica/attachment_link_rewrite_test.go",
     "server/cmd/multica/local_path_link_lint.go",
     "server/cmd/multica/local_path_link_lint_test.go"
+  ],
+  "terminal-report-replay-stops-with-daemon": [
+    "server/internal/daemon/daemon.go",
+    "server/internal/daemon/leftover_agents_test.go"
   ]
 }

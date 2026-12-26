@@ -13,8 +13,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -269,6 +271,47 @@ func TestStartLeavesAgentsOfOtherDaemonsRunning(t *testing.T) {
 	}
 	if left := f.records(t); len(left) != 1 {
 		t.Fatalf("records = %v, want the agent's own", left)
+	}
+}
+
+// The replay creates its queue directory. One that outlived the daemon wrote
+// into a workspaces root its caller was already removing.
+func TestDaemonStopWaitsForTerminalReportReplay(t *testing.T) {
+	f := newCrashFixture(t, "sleep 600")
+	t.Setenv("HOME", f.dir)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := crashFixtureDaemon(f.dir, f.serverURL, "crash")
+	d.terminalReports.mu.Lock() // holds the replay at its first step
+	release := sync.OnceFunc(d.terminalReports.mu.Unlock)
+	defer release()
+	done := make(chan error, 1)
+	go func() { done <- d.RunWithHealthListener(ctx, ln) }()
+	stacks := make([]byte, 4<<20)
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		running := string(stacks[:runtime.Stack(stacks, true)])
+		if d.ready.Load() && strings.Contains(running, "(*terminalReportStore).list(") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the replay did not start")
+		}
+	}
+	cancel()
+	select {
+	case <-done:
+		t.Fatal("the daemon returned while its terminal report replay was still running")
+	case <-time.After(500 * time.Millisecond):
+	}
+	release()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the daemon did not return after the replay finished")
 	}
 }
 

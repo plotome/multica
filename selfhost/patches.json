@@ -964,6 +964,21 @@
       "kind": "bugfix",
       "reason": "Agents could publish an inline image pointing to a file in their working directory without uploading it. Readers saw a broken image.",
       "merge_notes": "Check images after previewing attachment rewrites and before making requests. Retire when upstream rejects unmatched relative images backed by local files while allowing attached images, code samples and web URLs."
+    },
+    {
+      "id": "terminal-report-replay-stops-with-daemon",
+      "introduced_by": "edffddf7bec4514c26a05159aeeb902b0ffac886",
+      "required_files": [
+        "server/internal/daemon/daemon.go",
+        "server/internal/daemon/leftover_agents_test.go"
+      ],
+      "required_tests": [
+        "TestDaemonStopWaitsForTerminalReportReplay"
+      ],
+      "issue": "MYA-4563",
+      "kind": "bugfix",
+      "reason": "The replay of queued terminal reports could still create its directory after the daemon had stopped, which failed CI at random.",
+      "merge_notes": "Cancel the daemon's context before waiting, so a delivery in flight cannot hold the stop. Retire when upstream's run waits for the replay loop."
     }
   ]
 }

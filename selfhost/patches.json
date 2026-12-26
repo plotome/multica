@@ -946,6 +946,24 @@
       "kind": "bugfix",
       "reason": "An Antigravity run the daemon stopped reported no tokens or session, and one refused for quota while a subagent's error was queued hung until the idle watchdog and hid the reset time.",
       "merge_notes": "The backend must publish TerminalObserved so the daemon waits for its result after a stop, and only for outcomes agy decided itself. The quota stop needs both an error_message as the stream's last step and a quota refusal as the last executor error in the per-run log; the grace must outlast one model call already in flight. Retire the quota stop once agy ends the turn itself in that case, and the hand-off if upstream reports usage for stopped runs."
+    },
+    {
+      "id": "agent-relative-image-attachments",
+      "introduced_by": "f8b38c6c8e52e44c3ae8eee217e34b1869915b59",
+      "required_files": [
+        "server/cmd/multica/attachment_link_rewrite.go",
+        "server/cmd/multica/attachment_link_rewrite_test.go",
+        "server/cmd/multica/local_path_link_lint.go",
+        "server/cmd/multica/local_path_link_lint_test.go"
+      ],
+      "required_tests": [
+        "TestGuardLocalPathLinksRejectsUnattachedRelativeImages",
+        "TestRunIssueCommentAddRewritesInlineAttachmentLinks"
+      ],
+      "issue": "Owner report in chat, 2026-12-26",
+      "kind": "bugfix",
+      "reason": "Agents could publish an inline image pointing to a file in their working directory without uploading it. Readers saw a broken image.",
+      "merge_notes": "Check images after previewing attachment rewrites and before making requests. Retire when upstream rejects unmatched relative images backed by local files while allowing attached images, code samples and web URLs."
     }
   ]
 }

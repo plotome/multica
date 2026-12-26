@@ -14,7 +14,7 @@ import (
 
 // Agent deliverables must never carry a link to the runtime's own filesystem
 // (MUL-4899). The runtime brief now states that contract, but a prompt is
-// advisory; this is the enforcement backstop on the three commands that publish
+// advisory; this is the enforcement backstop on the commands that publish
 // agent-authored markdown to a human reader.
 //
 // Scope is deliberately narrow on three axes, because a false positive here
@@ -70,6 +70,9 @@ func findLocalPathLinks(body string) []localPathLinkFinding {
 		}
 
 		reason := classifyLocalPathTarget(target)
+		if _, image := n.(*ast.Image); image && reason == "" && isRelativeImageFile(target) {
+			reason = "it still points to a local image; use inline ![alt](path) with a matching attachment or an uploaded URL"
+		}
 		if reason == "" {
 			return ast.WalkContinue, nil
 		}
@@ -81,6 +84,23 @@ func findLocalPathLinks(body string) []localPathLinkFinding {
 		return ast.WalkContinue, nil
 	})
 	return findings
+}
+
+// An agent may embed ./out/shot.png and forget --attachment. The preview
+// already rewrote matching uploads, so only flag remaining image destinations
+// backed by a real file. Ordinary relative links may point into a repository.
+func isRelativeImageFile(target string) bool {
+	// Try literal names too: '#' and '%' are valid filename characters.
+	for _, candidate := range attachmentLinkCandidates(target) {
+		first, _, _ := strings.Cut(candidate, "/")
+		if first == "" || strings.Contains(first, ":") || filepath.IsAbs(candidate) {
+			continue
+		}
+		if info, err := os.Stat(filepath.FromSlash(candidate)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
 }
 
 // classifyLocalPathTarget returns the evidence that target is a runtime-local
@@ -98,9 +118,8 @@ func findLocalPathLinks(body string) []localPathLinkFinding {
 // `/foo` is a valid origin-relative URI reference (RFC 3986 §4.2) and is exactly
 // how `/acme/issues/123` is written, so an absolute-looking target that neither
 // lives in the workdir nor exists on disk is indistinguishable from a legitimate
-// in-app link and must not be guessed at. Relative targets are left alone for
-// the same reason. The prompt contract in the runtime brief — not this lint — is
-// what covers the residue.
+// in-app link and must not be guessed at. Relative links are left alone for
+// the same reason. Images have a separate file check above.
 func classifyLocalPathTarget(target string) string {
 	target = strings.TrimSpace(target)
 	if target == "" {
@@ -131,7 +150,7 @@ func classifyLocalPathTarget(target string) string {
 //
 // deliveryHint is the caller's own fix instruction. It is a parameter rather
 // than a constant because the right answer differs per command, and one of them
-// is a trap: `multica issue update` has no --attachment flag, so a shared
+// is a trap: `multica issue comment update` has no --attachment flag, so a shared
 // "pass --attachment" message would send the agent to an argument that does not
 // exist and turn one failure into two.
 func guardLocalPathLinks(body, field, deliveryHint string) error {

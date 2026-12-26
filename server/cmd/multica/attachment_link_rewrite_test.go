@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -279,7 +280,9 @@ func TestRunIssueCommentAddRewritesInlineAttachmentLinks(t *testing.T) {
 	const markdownURL = "https://app.example/api/attachments/att-1/download"
 	var posted map[string]any
 	posts := 0
+	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/issues/MUL-1":
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": "issue-1", "identifier": "MUL-1"})
@@ -308,6 +311,14 @@ func TestRunIssueCommentAddRewritesInlineAttachmentLinks(t *testing.T) {
 
 	cmd := newIssueCommentAddTestCmd()
 	_ = cmd.Flags().Set("content-file", "reply.md")
+	// Without an explicit attachment the CLI must stop before posting.
+	if err := runIssueCommentAdd(cmd, []string{"MUL-1"}); err == nil ||
+		!strings.Contains(err.Error(), "./a.png") || !strings.Contains(err.Error(), "--attachment") {
+		t.Fatalf("missing attachment should name the path and fix, got %v", err)
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("made %d requests before the attachment was supplied", got)
+	}
 	_ = cmd.Flags().Set("attachment", "./a.png")
 	_ = cmd.Flags().Set("output", "table")
 	stderr := captureStderr(t)

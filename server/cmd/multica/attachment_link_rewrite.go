@@ -97,9 +97,18 @@ func attachmentPathKeys(p string) []string {
 // file name such as `a.png` or `./a.png` — when exactly one attachment has
 // that name.
 func (m *attachmentLinkMatcher) match(target string) (int, bool) {
+	for _, c := range attachmentLinkCandidates(target) {
+		if i, ok := m.matchPath(c); ok {
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+func attachmentLinkCandidates(target string) []string {
 	raw := strings.TrimSpace(target)
 	if raw == "" {
-		return -1, false
+		return nil
 	}
 	candidates := []string{raw}
 	if unescaped := unescapeMarkdownDestination(raw); unescaped != raw {
@@ -110,12 +119,7 @@ func (m *attachmentLinkMatcher) match(target string) (int, bool) {
 			candidates = append(candidates, decoded)
 		}
 	}
-	for _, c := range candidates {
-		if i, ok := m.matchPath(c); ok {
-			return i, true
-		}
-	}
-	return -1, false
+	return candidates
 }
 
 func unescapeMarkdownDestination(s string) string {

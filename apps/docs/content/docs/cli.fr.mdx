@@ -552,6 +552,8 @@ En cas d’erreur HTTP 401, 403 ou 5xx de l’API, partagez uniquement le diagno
 
 Pour `issue create`, `issue update`, `issue comment add` et `issue question ask`, chaque `--attachment` prend un chemin de fichier littéral, y compris les virgules ou guillemets doubles présents dans le nom du fichier. Répétez l'option pour plusieurs fichiers : `--attachment 'report,final.csv' --attachment notes.txt`. Omettre l'option n'attache aucun fichier ; un chemin explicitement vide renvoie une erreur. Tous les chemins locaux sont vérifiés avant tout téléversement.
 
+Pour insérer une image locale, écrivez `![Graphique](./chart.png)` et passez `--attachment ./chart.png` dans la même commande. Lors de l’exécution d’un agent, la CLI refuse l’envoi si le chemin relatif d’une image pointe encore vers un fichier local après association des pièces jointes.
+
 Migration depuis l'ancien découpage CSV : remplacez `--attachment a,b` par `--attachment a --attachment b` pour joindre deux fichiers. La première forme désigne désormais un seul fichier nommé `a,b`. Retirez les guillemets CSV supplémentaires de l'ancien contournement `--attachment '"report,final.csv"'` ; utilisez `--attachment 'report,final.csv'`, sauf si le nom du fichier contient réellement ces guillemets doubles.
 
 `multica attachment download <attachment-id> -o ./attachments` crée le dossier si nécessaire. Sans `-o` (`--output-dir`), le CLI écrit dans le dossier courant. Un téléchargement réussi écrase tout fichier du même nom. Le CLI refuse avant toute écriture les réponses HTTP partielles, les téléchargements de plus de 100 Mio et les tailles différentes de la valeur `size_bytes` annoncée.

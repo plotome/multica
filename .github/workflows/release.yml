@@ -32,6 +32,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     services:
       postgres:
@@ -134,6 +135,18 @@ jobs:
             exit 1
           fi
 
+      # main already ran this suite on the same commit. Running it again adds
+      # only the chance that a flaky or time-of-day test blocks a tag that is
+      # already public. Skipped or missing jobs, or a failed lookup, run it here.
+      - name: Look for main CI results of this commit
+        id: main_ci
+        if: github.repository == 'plotome/multica'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ steps.release_meta.outputs.source_sha }}
+        run: node scripts/selfhost-gates.mjs adopt "$RELEASE_SHA"
+
       - name: Setup Go
         uses: actions/setup-go@v5.6.0
         with:
@@ -147,13 +160,16 @@ jobs:
         run: go version
 
       - name: Verify Go test wrapper
+        if: steps.main_ci.outputs.adopted != 'true'
         run: bash scripts/test-go.test.sh
 
       - name: Run migrations
+        if: steps.main_ci.outputs.adopted != 'true'
         working-directory: server
         run: go run ./cmd/migrate up
 
       - name: Run tests
+        if: steps.main_ci.outputs.adopted != 'true'
         run: bash scripts/test-go.sh --race
 
       - name: Scan Go vulnerabilities

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2181,6 +2182,24 @@ func taskCoversReplyParent(task db.AgentTaskQueue, parentID pgtype.UUID) bool {
 	return false
 }
 
+// recoverySignalRoutesReplyTo reports whether parentID is where this run was told
+// to reply because of a delegated-failure signal. The signal is hidden from
+// readers, so resolveDelegatedFailureClaimComment sends the reply to the
+// signal's own parent, or to a new top-level comment when it has none. Without
+// this the server refuses the reply its own instructions asked for.
+func (h *Handler) recoverySignalRoutesReplyTo(ctx context.Context, task db.AgentTaskQueue, workspaceID, parentID pgtype.UUID) bool {
+	routes := func(id pgtype.UUID) bool {
+		comment, err := h.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: id, WorkspaceID: workspaceID})
+		return err == nil && service.IsDelegatedFailureRecoveryComment(comment) &&
+			uuidToString(comment.ParentID) == uuidToString(parentID)
+	}
+	if routes(task.TriggerCommentID) {
+		return true
+	}
+	// A folded-in signal without a parent adds no reply target of its own.
+	return parentID.Valid && slices.ContainsFunc(task.CoalescedCommentIds, routes)
+}
+
 func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	r = h.withWakeupActor(r)
 	issueID := chi.URLParam(r, "id")
@@ -2357,7 +2376,7 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 			// unaffected.
 			if task.IssueID.Valid && uuidToString(task.IssueID) == uuidToString(issue.ID) {
 				if task.TriggerCommentID.Valid {
-					if !taskCoversReplyParent(task, parentID) {
+					if !taskCoversReplyParent(task, parentID) && !h.recoverySignalRoutesReplyTo(r.Context(), task, issue.WorkspaceID, parentID) {
 						// Keep this error actionable for agents (MUL-4417 / GH #5266).
 						// The two rejections need different copy. A resumed
 						// session carrying a previous turn's --parent forward

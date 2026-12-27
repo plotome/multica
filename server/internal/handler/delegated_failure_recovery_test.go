@@ -248,3 +248,158 @@ func TestDelegatedFailureRecoveryClaimDynamicPromptAndListFiltering(t *testing.T
 		t.Fatalf("claim dynamic recovery prompt unexpected: %q", claimed.Task.TriggerCommentContent)
 	}
 }
+
+type delegatedRecoveryFixture struct {
+	RuntimeID, CoordinatorID, IssueID, ChildIssueID string
+	SourceTaskID, SignalID, RecoveryTaskID          string
+}
+
+// newDelegatedRecoveryFixture queues the coordinator's recovery run for work it
+// delegated on a child issue. The second result is the comment the signal hangs
+// under, empty unless threaded.
+func newDelegatedRecoveryFixture(t *testing.T, threaded bool) (delegatedRecoveryFixture, string) {
+	t.Helper()
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	ctx := context.Background()
+	var fx delegatedRecoveryFixture
+	fx.RuntimeID = createClaimReclaimRuntime(t, ctx, "recovery recheck runtime")
+	fx.CoordinatorID, fx.IssueID = createClaimReclaimAgentAndIssue(t, ctx, fx.RuntimeID, "recovery recheck coordinator")
+	_, fx.ChildIssueID = createClaimReclaimAgentAndIssue(t, ctx, fx.RuntimeID, "recovery recheck worker")
+
+	var threadID string
+	var parent any
+	if threaded {
+		dbfx.QueryRow(t, `
+			INSERT INTO comment (issue_id, workspace_id, author_type, author_id, content, type)
+			VALUES ($1, $2, 'member', $3, 'please run phase 1', 'comment') RETURNING id`,
+			fx.IssueID, testWorkspaceID, testUserID).Scan(&threadID)
+		parent = threadID
+	}
+	dbfx.QueryRow(t, `
+		INSERT INTO agent_task_queue (agent_id, runtime_id, issue_id, status, priority,
+			originator_user_id, accountable_user_id, originator_source)
+		VALUES ($1, $2, $3, 'completed', 0, $4, $4, 'direct_human') RETURNING id`,
+		fx.CoordinatorID, fx.RuntimeID, fx.IssueID, testUserID).Scan(&fx.SourceTaskID)
+	failedID := fx.delegate(t, "failed", "10 minutes")
+	dbfx.QueryRow(t, `
+		INSERT INTO comment (issue_id, workspace_id, author_type, author_id, content, type, parent_id, source_task_id)
+		VALUES ($1, $2, 'system', '00000000-0000-0000-0000-000000000000', 'delegated run failed',
+		        'progress_update', $3, $4) RETURNING id`,
+		fx.IssueID, testWorkspaceID, parent, failedID).Scan(&fx.SignalID)
+	dbfx.QueryRow(t, `
+		INSERT INTO agent_task_queue (agent_id, runtime_id, issue_id, status, priority, trigger_comment_id,
+			originator_user_id, accountable_user_id, originator_source,
+			delegated_from_task_id, trigger_evidence_kind, trigger_evidence_ref_id)
+		VALUES ($1, $2, $3, 'queued', 0, $4, $5, $5, 'delegation', $6, 'delegated_failure', $6) RETURNING id`,
+		fx.CoordinatorID, fx.RuntimeID, fx.IssueID, fx.SignalID, testUserID, failedID).Scan(&fx.RecoveryTaskID)
+	return fx, threadID
+}
+
+// delegate records a run the coordinator's source run handed to the child issue.
+func (fx delegatedRecoveryFixture) delegate(t *testing.T, status, age string) string {
+	t.Helper()
+	var id string
+	dbfx.QueryRow(t, `
+		INSERT INTO agent_task_queue (agent_id, runtime_id, issue_id, status, priority,
+			originator_user_id, accountable_user_id, originator_source,
+			delegated_from_task_id, trigger_evidence_kind, created_at, completed_at)
+		VALUES ($1, $2, $3, $4, 0, $5, $5, 'delegation', $6, 'assignment',
+		        now() - $7::interval, now()) RETURNING id`,
+		fx.CoordinatorID, fx.RuntimeID, fx.ChildIssueID, status, testUserID, fx.SourceTaskID, age).Scan(&id)
+	return id
+}
+
+func TestDelegatedFailureRecoveryClaimRechecksChildIssue(t *testing.T) {
+	cases := []struct {
+		name    string
+		arrange func(*testing.T, delegatedRecoveryFixture)
+		cancel  bool
+	}{
+		{"failure still open", func(*testing.T, delegatedRecoveryFixture) {}, false},
+		{"child issue closed", func(t *testing.T, fx delegatedRecoveryFixture) {
+			dbfx.Exec(t, `UPDATE issue SET status = 'cancelled' WHERE id = $1`, fx.ChildIssueID)
+		}, true},
+		{"later handoff completed", func(t *testing.T, fx delegatedRecoveryFixture) {
+			fx.delegate(t, "completed", "5 minutes")
+		}, true},
+		{"later handoff failed too", func(t *testing.T, fx delegatedRecoveryFixture) {
+			fx.delegate(t, "completed", "5 minutes")
+			fx.delegate(t, "failed", "1 minute")
+		}, false},
+		{"earlier handoff completed", func(t *testing.T, fx delegatedRecoveryFixture) {
+			fx.delegate(t, "completed", "20 minutes")
+		}, false},
+		{"a person's comment is merged in", func(t *testing.T, fx delegatedRecoveryFixture) {
+			dbfx.Exec(t, `UPDATE issue SET status = 'cancelled' WHERE id = $1`, fx.ChildIssueID)
+			var commentID string
+			dbfx.QueryRow(t, `
+				INSERT INTO comment (issue_id, workspace_id, author_type, author_id, content, type)
+				VALUES ($1, $2, 'member', $3, 'also do this', 'comment') RETURNING id`,
+				fx.IssueID, testWorkspaceID, testUserID).Scan(&commentID)
+			dbfx.Exec(t, `UPDATE agent_task_queue SET coalesced_comment_ids = ARRAY[$2::uuid] WHERE id = $1`,
+				fx.RecoveryTaskID, commentID)
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx, _ := newDelegatedRecoveryFixture(t, false)
+			tc.arrange(t, fx)
+
+			w := httptest.NewRecorder()
+			req := newRequest(http.MethodPost, "/api/daemon/runtimes/"+fx.RuntimeID+"/claim", nil)
+			testHandler.ClaimTaskByRuntime(w, withURLParam(req, "runtimeId", fx.RuntimeID))
+
+			var status string
+			var settled bool
+			dbfx.QueryRow(t, `SELECT status FROM agent_task_queue WHERE id = $1`, fx.RecoveryTaskID).Scan(&status)
+			dbfx.QueryRow(t, `SELECT recovery_settled_at IS NOT NULL FROM comment WHERE id = $1`, fx.SignalID).Scan(&settled)
+			if cancelled := status == "cancelled"; cancelled != tc.cancel || settled != tc.cancel {
+				t.Fatalf("status = %q, settled = %v, want cancelled and settled = %v (claim %d: %s)",
+					status, settled, tc.cancel, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+// The claim tells a recovery run to answer in the signal's own thread, or at top
+// level when the signal has none, so the server has to accept exactly that.
+func TestDelegatedFailureRecoveryReplyRouteIsAccepted(t *testing.T) {
+	post := func(t *testing.T, fx delegatedRecoveryFixture, parentID string) int {
+		t.Helper()
+		body := map[string]any{"content": "coordination result"}
+		if parentID != "" {
+			body["parent_id"] = parentID
+		}
+		w := httptest.NewRecorder()
+		req := withURLParam(newRequest(http.MethodPost, "/api/issues/"+fx.IssueID+"/comments", body), "id", fx.IssueID)
+		req.Header.Set("X-Agent-ID", fx.CoordinatorID)
+		req.Header.Set("X-Task-ID", fx.RecoveryTaskID)
+		testHandler.CreateComment(w, req)
+		return w.Code
+	}
+	for name, threaded := range map[string]bool{"signal at top level": false, "signal in a thread": true} {
+		t.Run(name, func(t *testing.T) {
+			fx, threadID := newDelegatedRecoveryFixture(t, threaded)
+			dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'running', started_at = now() WHERE id = $1`, fx.RecoveryTaskID)
+			var foreignID string
+			dbfx.QueryRow(t, `
+				INSERT INTO comment (issue_id, workspace_id, author_type, author_id, content, type)
+				VALUES ($1, $2, 'member', $3, 'another thread', 'comment') RETURNING id`,
+				fx.IssueID, testWorkspaceID, testUserID).Scan(&foreignID)
+
+			if code := post(t, fx, foreignID); code != http.StatusConflict {
+				t.Errorf("reply under another thread = %d, want 409", code)
+			}
+			if threaded {
+				if code := post(t, fx, ""); code != http.StatusConflict {
+					t.Errorf("top-level reply to a threaded signal = %d, want 409", code)
+				}
+			}
+			if code := post(t, fx, threadID); code != http.StatusCreated {
+				t.Errorf("reply where the claim routes it = %d, want 201", code)
+			}
+		})
+	}
+}

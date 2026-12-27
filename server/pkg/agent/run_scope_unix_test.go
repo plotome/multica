@@ -30,8 +30,10 @@ const runScopeLeftoverScript = `( sleep 60 ) </dev/null >/dev/null 2>&1 &
 printf '%s %s\n' "$$" "$!" > "$SCOPE_PID_FILE"
 `
 
-// waitRunScopeProcessesGone fails the test unless every pid is gone within the
-// deadline, killing any survivor so a regression does not leak it.
+// waitRunScopeProcessesGone fails the test unless every pid has stopped within
+// the deadline, killing any survivor so a regression does not leak it. A process
+// that exited but is not reaped yet has stopped: reaping an orphan is init's job
+// and can take longer than a caller waits.
 func waitRunScopeProcessesGone(t *testing.T, pids []int, within time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(within)
@@ -39,7 +41,7 @@ func waitRunScopeProcessesGone(t *testing.T, pids []int, within time.Duration) {
 	for {
 		alive = alive[:0]
 		for _, pid := range pids {
-			if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+			if runs(t, pid) {
 				alive = append(alive, pid)
 			}
 		}
@@ -54,6 +56,25 @@ func waitRunScopeProcessesGone(t *testing.T, pids []int, within time.Duration) {
 	if len(alive) > 0 {
 		t.Fatalf("processes left behind by the runtime are still running: %v", alive)
 	}
+}
+
+func TestWaitRunScopeProcessesGoneAcceptsAnUnreapedExit(t *testing.T) {
+	t.Parallel()
+
+	cmd := exec.Command("/bin/sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Process.Kill()
+	if err := waitLeaderExit(pid); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("the exited process was already reaped: %v", err)
+	}
+	waitRunScopeProcessesGone(t, []int{pid}, 0)
+	_ = cmd.Wait()
 }
 
 func readRunScopePIDs(t *testing.T, path string) []int {

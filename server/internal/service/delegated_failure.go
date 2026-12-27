@@ -2,11 +2,15 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/attribution"
+	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/redact"
@@ -65,6 +69,62 @@ func delegatedRecoveryStopReason(ctx context.Context, q *db.Queries, target *del
 		return delegatedRecoveryUndelivered, nil
 	}
 	return "", nil
+}
+
+// SettleResolvedRecoveryClaim reports whether a claimed recovery run has nothing
+// left to coordinate, and if so settles its signal so no sweep replays it. The
+// caller then cancels the run. A recovery run queues behind the coordinator run
+// that delegated the work, which often repairs the failure itself: by the time
+// this run is claimed, the failed task's issue is closed or the same coordinator
+// run has handed it on and that run completed.
+//
+// Only a run that carries the signal alone qualifies; anything merged into it
+// still needs an answer. A failure on the coordinator's own issue always runs,
+// because nothing there tells its recovery apart from other work.
+func (s *TaskService) SettleResolvedRecoveryClaim(ctx context.Context, task db.AgentTaskQueue) (bool, error) {
+	if task.TriggerEvidenceKind.String != string(attribution.EvidenceDelegatedFailure) ||
+		!task.TriggerEvidenceRefID.Valid || !task.TriggerCommentID.Valid || len(task.CoalescedCommentIds) > 0 {
+		return false, nil
+	}
+	failed, err := s.Queries.GetAgentTask(ctx, task.TriggerEvidenceRefID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load failed delegated task: %w", err)
+	}
+	if !failed.IssueID.Valid || failed.IssueID == task.IssueID {
+		return false, nil
+	}
+	issue, err := s.Queries.GetIssue(ctx, failed.IssueID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load delegated issue: %w", err)
+	}
+	resolved := issuestatus.IsTerminal(ctx, s.Queries, issue.WorkspaceID, issue.Status)
+	if !resolved {
+		tasks, err := s.Queries.ListTasksByIssue(ctx, failed.IssueID)
+		if err != nil {
+			return false, fmt.Errorf("list delegated issue tasks: %w", err)
+		}
+		// Newest first: a later handoff that failed or still runs decides.
+		for _, later := range tasks {
+			if later.DelegatedFromTaskID.Valid && later.DelegatedFromTaskID == failed.DelegatedFromTaskID {
+				resolved = later.ID != failed.ID && later.Status == "completed" &&
+					later.CreatedAt.Time.After(failed.CreatedAt.Time)
+				break
+			}
+		}
+	}
+	if !resolved {
+		return false, nil
+	}
+	if _, err := s.Queries.SettleDelegatedFailureRecoveryComment(ctx, task.TriggerCommentID); err != nil {
+		return false, fmt.Errorf("settle resolved delegated failure recovery: %w", err)
+	}
+	return true, nil
 }
 
 // DelegatedFailureRecoveryPromptContent constructs the full coordinator LLM

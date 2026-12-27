@@ -115,6 +115,16 @@ The restriction applies to historical reads, live events and channel progress.
 Prose and reasoning remain visible to the run's existing audience.
 Migration 774 adds the visibility field without rewriting transcript history.
 
+## Task token self-inspection
+
+A task token can request its own identity by sending
+`X-Include-Task-Identity: 1` to `GET /api/me`. The additional `task_identity`
+object includes `id`, `agent_id`, `workspace_id`, `status` and `issue_id` (null
+for a task without an issue). The response is not cacheable. The server uses
+the authenticated task and its bound workspace. Other credentials and requests
+without the opt-in header retain the usual user response. Consumers must check
+the current status and binding before granting access.
+
 ## Recording a fork change
 
 Add or extend the capability in `selfhost/patches.json`. Give its user-facing

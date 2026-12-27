@@ -26,6 +26,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -656,7 +657,46 @@ func (h *Handler) GetMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.userToResponse(user))
+	principal, ok := middleware.PrincipalFromContext(r.Context())
+	if r.Header.Get("X-Include-Task-Identity") != "1" || !ok || principal.CredentialType != middleware.CredentialTaskToken {
+		writeJSON(w, http.StatusOK, h.userToResponse(user))
+		return
+	}
+
+	// Auth sets the workspace from the token after validating any explicit
+	// selector. Never accept a task or agent ID from the request headers.
+	w.Header().Set("Cache-Control", "no-store")
+	workspaceID := r.Header.Get("X-Workspace-ID")
+	task, err := h.Queries.GetAgentTaskInWorkspace(r.Context(), db.GetAgentTaskInWorkspaceParams{
+		ID: parseUUIDOrInvalid(principal.TaskID), WorkspaceID: parseUUIDOrInvalid(workspaceID),
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusInternalServerError, "failed to load task identity")
+		return
+	}
+	if err != nil || principal.UserID != userID || uuidToString(task.ID) != principal.TaskID || uuidToString(task.AgentID) != principal.AgentID {
+		writeError(w, http.StatusForbidden, "task identity unavailable")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, struct {
+		UserResponse
+		TaskIdentity taskIdentityResponse `json:"task_identity"`
+	}{
+		UserResponse: h.userToResponse(user),
+		TaskIdentity: taskIdentityResponse{
+			ID: principal.TaskID, AgentID: principal.AgentID, WorkspaceID: workspaceID,
+			Status: task.Status, IssueID: uuidToPtr(task.IssueID),
+		},
+	})
+}
+
+type taskIdentityResponse struct {
+	ID          string  `json:"id"`
+	AgentID     string  `json:"agent_id"`
+	WorkspaceID string  `json:"workspace_id"`
+	Status      string  `json:"status"`
+	IssueID     *string `json:"issue_id"`
 }
 
 type UpdateMeRequest struct {

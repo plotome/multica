@@ -747,7 +747,11 @@
     "server/migrations/1058_issue_blocker_skip_unstaged.down.sql",
     "server/migrations/1058_issue_blocker_skip_unstaged.up.sql",
     "server/migrations/1077_issue_blocker_skip_unstaged.down.sql",
-    "server/migrations/1077_issue_blocker_skip_unstaged.up.sql"
+    "server/migrations/1077_issue_blocker_skip_unstaged.up.sql",
+    "server/migrations/1059_comment_source_task_id_idx.down.sql",
+    "server/migrations/1059_comment_source_task_id_idx.up.sql",
+    "server/migrations/1080_comment_source_task_id_idx.down.sql",
+    "server/migrations/1080_comment_source_task_id_idx.up.sql"
   ],
   "mini-selfhost-build": [
     ".github/workflows/mini-selfhost-rebuild.yml",

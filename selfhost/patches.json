@@ -979,6 +979,42 @@
       "kind": "bugfix",
       "reason": "The replay of queued terminal reports could still create its directory after the daemon had stopped, which failed CI at random.",
       "merge_notes": "Cancel the daemon's context before waiting, so a delivery in flight cannot hold the stop. Retire when upstream's run waits for the replay loop."
+    },
+    {
+      "id": "direct-chat-questions",
+      "introduced_by": "1015ee741f7dccaacdcf882bc516ef6ebbb19ae5",
+      "required_files": [
+        "packages/views/chat/components/chat-question.test.tsx",
+        "packages/views/chat/components/chat-question.tsx",
+        "packages/views/chat/components/pending-chat-questions.tsx",
+        "server/cmd/multica/cmd_chat_question.go",
+        "server/cmd/multica/cmd_chat_question_test.go",
+        "server/internal/agentquestion/chat.go",
+        "server/internal/agentquestion/chat_test.go",
+        "server/internal/handler/chat_question.go",
+        "server/internal/handler/chat_question_test.go",
+        "server/migrations/1078_chat_question.down.sql",
+        "server/migrations/1078_chat_question.up.sql",
+        "server/migrations/1079_chat_pending_questions.down.sql",
+        "server/migrations/1079_chat_pending_questions.up.sql",
+        "server/pkg/db/generated/chat_question.sql.go",
+        "server/pkg/db/queries/chat_question.sql"
+      ],
+      "required_tests": [
+        "TestDirectChatQuestionBrief",
+        "TestChatQuestionRequiresReceipt",
+        "TestChatQuestionAcceptedIsNotAReceipt",
+        "TestChatQuestionMasksAgentCredentials",
+        "TestDirectChatQuestionLifecycle",
+        {
+          "file": "packages/views/chat/components/chat-question.test.tsx",
+          "name": "routes to the exact private message and removes it from the saved view on answer"
+        }
+      ],
+      "issue": "Direct chat decisions",
+      "kind": "feature",
+      "reason": "Keep questions visible after a turn ends. One member answer must resume the original private conversation exactly once.",
+      "merge_notes": "Preserve Markdown fallback, task-scoped posting, owner and agent access checks, transactional close and enqueue, and links from the saved issue view. Retire when upstream covers these together."
     }
   ]
 }

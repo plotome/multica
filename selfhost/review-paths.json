@@ -1026,5 +1026,9 @@
   "delegated-failure-recheck": [
     "server/internal/handler/delegated_failure_recovery_test.go",
     "server/internal/service/delegated_failure.go"
+  ],
+  "task-token-self-inspection": [
+    "server/internal/handler/auth.go",
+    "server/internal/taskidentitytest/identity_test.go"
   ]
 }

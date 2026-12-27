@@ -336,7 +336,7 @@
       "issue": "PR #5",
       "kind": "environment",
       "reason": "Fork tags need CLI archives without upstream Homebrew publishing credentials.",
-      "merge_notes": "Keep the fork-only release job and tap-free configuration. Its actions must match the versions in actions.lock, or GitHub refuses to start the release.",
+      "merge_notes": "Keep the fork-only release job and tap-free configuration. Its actions must match the versions in actions.lock, or GitHub refuses to start the release. The verify job skips the Go suite only when main CI for the same commit ran every suite job successfully; skipped jobs do not count.",
       "introduced_by": "43cd498ccca8c9a3725916b90819a71fc87af228",
       "required_files": [
         ".github/workflows/release.yml"
@@ -463,11 +463,14 @@
       "issue": "MYA-2451 (#70)",
       "kind": "environment",
       "reason": "Mini needs prebuilt selfhost artifacts tied to a verified integration commit.",
-      "merge_notes": "Require successful main checks for the exact build revision. Keep the CLI job on Linux: the fork cannot rely on hosted macOS runners being assigned.",
+      "merge_notes": "Require successful aggregate checks (backend, frontend, accepted-patches) for the exact build revision, not the whole CI run: the fork cannot rely on hosted macOS runners being assigned, and the backend gate already waives only confirmed starvation. Keep the CLI job on Linux. A main CI rerun that turns green must restart a build that stopped at the checks job.",
       "introduced_by": "2a48bf516a70d3fa74497254b36f7bd65c743049",
       "required_files": [
         ".github/workflows/mini-selfhost.yml",
-        "scripts/fetch-upstream-version-tags.sh"
+        ".github/workflows/mini-selfhost-rebuild.yml",
+        "scripts/fetch-upstream-version-tags.sh",
+        "scripts/selfhost-gates.mjs",
+        "scripts/selfhost-gates.test.mjs"
       ],
       "required_tests": []
     },
@@ -1034,6 +1037,24 @@
       "kind": "feature",
       "reason": "Let services verify which task is calling even when the task has no issue or shares its user with other tasks.",
       "merge_notes": "Keep the opt-in GET /api/me response scoped to the authenticated task and its bound workspace. Preserve current status, explicit null issue IDs, and the default user response. Retire when upstream provides equivalent verified identity and compatibility."
+    },
+    {
+      "id": "delegated-failure-recheck",
+      "introduced_by": "9f6d618679f04e209c5fd8cad0e0278a62e49863",
+      "required_files": [
+        "server/internal/handler/comment.go",
+        "server/internal/handler/daemon.go",
+        "server/internal/handler/delegated_failure_recovery_test.go",
+        "server/internal/service/delegated_failure.go"
+      ],
+      "required_tests": [
+        "TestDelegatedFailureRecoveryClaimRechecksChildIssue",
+        "TestDelegatedFailureRecoveryReplyRouteIsAccepted"
+      ],
+      "issue": "Delegated failure recovery",
+      "kind": "bugfix",
+      "reason": "A coordinator's recovery run started even after the delegating run had repaired the failure, and the server refused the reply its own instructions asked for.",
+      "merge_notes": "Cancel at claim time only when the run carries the signal alone and the failed task's issue is closed or a later handoff from the same coordinator run completed; settle the signal first so no sweep replays it. Accept a reply in the signal's own thread, or at top level when it has none. Retire when upstream covers both."
     }
   ]
 }

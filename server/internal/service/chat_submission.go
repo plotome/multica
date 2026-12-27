@@ -129,7 +129,7 @@ func (s *TaskService) SendDirectChatMessageWithSubmission(ctx context.Context, s
 	} else if response != nil {
 		return &DirectChatSendResult{Replayed: true, Acceptance: response}, nil
 	}
-	return s.sendDirectChatMessage(ctx, session, agent, userID, content, attachmentIDs, actorType, actorID, &submission, nil, mode)
+	return s.sendDirectChatMessage(ctx, session, agent, userID, content, attachmentIDs, actorType, actorID, &submission, nil, nil, mode)
 }
 
 func (submission chatSubmission) store(ctx context.Context, q *db.Queries, sent *DirectChatSendResult, attachmentsRequested bool) error {

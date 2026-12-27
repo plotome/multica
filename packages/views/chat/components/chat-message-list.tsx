@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatQuestion } from "./chat-question";
 import {
   memo,
   use,
@@ -1084,6 +1085,11 @@ const MessageBubble = memo(function MessageBubble({
         run: () => onRetryProjectCheckin(),
       };
     }
+  }
+
+  if (message.question_card && message.role === "assistant") {
+    return <ChatQuestion sessionId={message.chat_session_id} id={message.id} agentId={agentId ?? ""}
+      card={message.question_card} />;
   }
 
   return (

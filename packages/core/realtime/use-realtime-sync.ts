@@ -2460,6 +2460,8 @@ export function useRealtimeSync(
       // Write the user turn before invalidating so the prompt does not depend
       // on the refetch surviving (MUL-5711) — same shape as chat:done.
       applyChatMessageToCache(qc, payload);
+      const wsId = getCurrentWsId();
+      if (wsId && payload.role === "assistant") qc.invalidateQueries({ queryKey: chatKeys.questions(wsId) });
       // NOTE: intentionally does NOT touch the pending aggregate. chat:message
       // fires per streamed message with no status; the aggregate is maintained
       // by the task lifecycle handlers below (MUL-4159).
@@ -2761,6 +2763,7 @@ export function useRealtimeSync(
       const id = getCurrentWsId();
       if (!id) return;
       applyChatSessionUpdatedToCache(qc, id, payload);
+      qc.invalidateQueries({ queryKey: chatKeys.questions(id) });
     });
 
     // chat:session_deleted fires after a hard delete. The originating tab has
@@ -2776,6 +2779,7 @@ export function useRealtimeSync(
         const drop = (old?: { id: string }[]) =>
           old?.filter((s) => s.id !== payload.chat_session_id);
         qc.setQueryData(chatKeys.sessions(id), drop);
+        qc.invalidateQueries({ queryKey: chatKeys.questions(id) });
       }
       qc.removeQueries({ queryKey: chatKeys.messages(payload.chat_session_id) });
       qc.removeQueries({ queryKey: chatKeys.pendingTask(payload.chat_session_id) });

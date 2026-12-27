@@ -1,6 +1,7 @@
 {
   "page": {
     "title": "チャット",
+    "pending_questions_error": "チャットの未回答の質問を読み込めませんでした。",
     "no_agent_title": "チャットできるエージェントはまだいません",
     "no_agent_description": "エージェントを作成すると、ここで要望を話し合い、タスクに分解してもらえます。",
     "no_agent_action": "新規エージェント",

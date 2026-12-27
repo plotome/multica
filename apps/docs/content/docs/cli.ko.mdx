@@ -277,6 +277,12 @@ multica issue wakeup runs MUL-123 <wakeup-id>
 
 에이전트는 채팅에서 실행 중일 때 해당 대화만 읽을 수 있습니다. Multica의 일대일 채팅도 포함됩니다. `chat history`로 최근 메시지를 확인합니다. Slack에서는 최상위 메시지가 표시되며 `chat thread [id]`로 스레드를 열 수 있습니다.
 
+개인 채팅에서 작업 질문과 같은 JSON 형식으로 턴마다 카드 하나를 보낼 수 있습니다. 성공하면 `chat_session_id`와 `message_id`가 반환됩니다. 실패하면 답장에 질문과 선택지를 포함하세요.
+
+```bash
+multica chat question ask --file questions.json
+```
+
 ```bash
 multica chat search "release checklist" --limit 5
 multica chat history --around <message-id> --window 4

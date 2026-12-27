@@ -67,6 +67,7 @@ export const chatKeys = {
   /** A conversation's wakeups: active ones plus those that ended recently. */
   wakeups: (sessionId: string) => [...chatKeys.wakeupsAll(), sessionId] as const,
   /** The caller's wakeups across their conversations in this workspace. */
+  questions: (wsId: string) => [...chatKeys.all(wsId), "questions"] as const,
   myWakeups: (wsId: string) => [...chatKeys.all(wsId), "my-wakeups"] as const,
   /** Aggregate of in-flight chat tasks for the current user — FAB reads this. */
   pendingTasks: (wsId: string) => [...chatKeys.all(wsId), "pending-tasks"] as const,
@@ -164,6 +165,11 @@ export function chatMessagesPageOptions(sessionId: string, limit = 50) {
     getNextPageParam: (lastPage) =>
       lastPage.has_more ? lastPage.next_cursor ?? undefined : undefined,
     enabled: !!sessionId,
+    // A second device can settle an open question while this client is
+    // offline, even if its socket never reports a fresh connection.
+    refetchOnReconnect: (query) => query.state.data?.pages.some((page) =>
+      page.messages.some((message) => message.question_card?.status === "open"),
+    ) ? "always" : true,
     staleTime: Infinity,
   });
 }

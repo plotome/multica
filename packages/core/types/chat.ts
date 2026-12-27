@@ -1,3 +1,4 @@
+import type { AgentQuestion, AgentQuestionAnswer } from "./comment";
 import type { AgentTask } from "./agent";
 
 /** A user's pinned "quick agent" for the Chat list top bar. */
@@ -160,6 +161,11 @@ export interface ChatQuotedMessage {
 }
 
 export interface ChatMessage {
+  question_card?: {
+    question: AgentQuestion;
+    status: "open" | "answered" | "dismissed";
+    answer?: AgentQuestionAnswer | null;
+  };
   id: string;
   chat_session_id: string;
   role: "user" | "assistant";

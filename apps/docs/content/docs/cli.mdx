@@ -277,6 +277,12 @@ Creating one from a terminal as a member requires `--agent-id`; an agent creatin
 
 Only an agent running in a chat can read that conversation, including a direct chat in Multica. `chat history` shows recent messages. In Slack it lists top-level messages, and `chat thread [id]` opens one thread.
 
+In a direct chat, post one card per turn with the issue question JSON format. A successful response contains both `chat_session_id` and `message_id`. If posting fails, put the questions and options in your reply.
+
+```bash
+multica chat question ask --file questions.json
+```
+
 ```bash
 multica chat search "release checklist" --limit 5
 multica chat history --around <message-id> --window 4

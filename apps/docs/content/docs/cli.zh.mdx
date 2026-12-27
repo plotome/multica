@@ -277,6 +277,12 @@ multica issue wakeup runs MUL-123 <wakeup-id>
 
 智能体只能在聊天运行中读取当前对话，包括 Multica 内的私聊。`chat history` 列出最近的消息。在 Slack 中，它列出顶层消息，用 `chat thread [id]` 可展开一个讨论串。
 
+私聊每轮可发一张卡，沿用任务提问的 JSON 格式。成功回执包含 `chat_session_id` 和 `message_id`。发送失败时，请把问题和选项写进回复。
+
+```bash
+multica chat question ask --file questions.json
+```
+
 ```bash
 multica chat search "release checklist" --limit 5
 multica chat history --around <message-id> --window 4

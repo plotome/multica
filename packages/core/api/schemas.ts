@@ -1254,7 +1254,56 @@ const ChatQuotedMessageSchema = z.object({
   unavailable: z.boolean().optional().catch(undefined),
 }).loose().optional().catch(undefined);
 
+// Agent question card (MUL-7067). Lenient on purpose: a question this client
+// cannot read parses to undefined and the comment renders its Markdown copy,
+// instead of one malformed payload blanking the timeline or crashing the card.
+const AgentQuestionOptionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  description: z.string().optional().catch(undefined),
+  recommended: z.boolean().optional().catch(undefined),
+});
+
+const AgentQuestionItemSchema = z.object({
+  id: z.string().min(1),
+  type: z.enum(["single", "multiple"]).catch("single"),
+  title: z.string().min(1),
+  description: z.string().optional().catch(undefined),
+  options: z.array(AgentQuestionOptionSchema).min(1),
+  allow_other: z.boolean().catch(true),
+});
+
+const QuestionPayloadSchema = z.object({
+  text: z.string().optional().catch(undefined),
+  questions: z.array(AgentQuestionItemSchema).min(1),
+});
+const AgentQuestionSchema = QuestionPayloadSchema.nullable().optional().catch(undefined);
+
+const AgentQuestionAnswerSchema = z.object({
+  question_comment_id: z.string(),
+  answers: z.array(z.object({
+    question_id: z.string(),
+    option_ids: z.array(z.string()).catch([]),
+    other: z.string().optional().catch(undefined),
+  })),
+  annotations: z.array(z.object({ quote: z.string(), note: z.string() })).optional().catch(undefined),
+  note: z.string().optional().catch(undefined),
+}).nullable().optional().catch(undefined);
+
+export const PendingChatQuestionsSchema = z.array(z.object({
+  id: z.string().uuid(),
+  chat_session_id: z.string().uuid(),
+  agent_id: z.string().uuid(),
+  title: z.string(),
+  prompt: z.string(),
+}));
+
 export const ChatMessageSchema = z.object({
+  question_card: z.object({
+    question: QuestionPayloadSchema,
+    status: z.enum(["open", "answered", "dismissed"]),
+    answer: AgentQuestionAnswerSchema,
+  }).optional().catch(undefined),
   id: z.string(),
   chat_session_id: z.string(),
   role: z.enum(["user", "assistant"]).catch("assistant"),
@@ -1377,41 +1426,6 @@ const CommentSupplementReceiptsSchema = z.array(z.unknown()).optional().catch(un
     const parsed = CommentSupplementReceiptSchema.safeParse(item);
     return parsed.success ? [parsed.data] : [];
   }));
-
-// Agent question card (MUL-7067). Lenient on purpose: a question this client
-// cannot read parses to undefined and the comment renders its Markdown copy,
-// instead of one malformed payload blanking the timeline or crashing the card.
-const AgentQuestionOptionSchema = z.object({
-  id: z.string().min(1),
-  label: z.string().min(1),
-  description: z.string().optional().catch(undefined),
-  recommended: z.boolean().optional().catch(undefined),
-});
-
-const AgentQuestionItemSchema = z.object({
-  id: z.string().min(1),
-  type: z.enum(["single", "multiple"]).catch("single"),
-  title: z.string().min(1),
-  description: z.string().optional().catch(undefined),
-  options: z.array(AgentQuestionOptionSchema).min(1),
-  allow_other: z.boolean().catch(true),
-});
-
-const AgentQuestionSchema = z.object({
-  text: z.string().optional().catch(undefined),
-  questions: z.array(AgentQuestionItemSchema).min(1),
-}).nullable().optional().catch(undefined);
-
-const AgentQuestionAnswerSchema = z.object({
-  question_comment_id: z.string(),
-  answers: z.array(z.object({
-    question_id: z.string(),
-    option_ids: z.array(z.string()).catch([]),
-    other: z.string().optional().catch(undefined),
-  })),
-  annotations: z.array(z.object({ quote: z.string(), note: z.string() })).optional().catch(undefined),
-  note: z.string().optional().catch(undefined),
-}).nullable().optional().catch(undefined);
 
 const CommentReplyActionItemSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set_status"), status: z.string().min(1) }),

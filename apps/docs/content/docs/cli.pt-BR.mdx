@@ -277,6 +277,12 @@ Criar um despertar pelo terminal como membro exige `--agent-id`; um agente que c
 
 O agente só pode ler a conversa em que está sendo executado, inclusive um chat direto no Multica. `chat history` mostra as mensagens recentes. No Slack, esse comando lista as mensagens de nível superior e `chat thread [id]` abre uma thread.
 
+No chat privado, envie um cartão por turno no formato JSON das perguntas de tarefas. A resposta deve incluir `chat_session_id` e `message_id`. Em caso de falha, escreva as perguntas e as opções na mensagem.
+
+```bash
+multica chat question ask --file questions.json
+```
+
 ```bash
 multica chat search "release checklist" --limit 5
 multica chat history --around <message-id> --window 4

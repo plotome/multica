@@ -1,0 +1,36 @@
+name: Mini selfhost rebuild
+
+# mini-selfhost.yml starts once per push and stops when a check fails. When a
+# rerun then makes the checks pass, nothing else would start that build again.
+on:
+  workflow_run:
+    workflows: ["CI", "Selfhost integration integrity"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  contents: read
+
+# CI and integrity can finish together; only one of them may rerun the build.
+concurrency:
+  group: mini-selfhost-rebuild-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    if: github.repository == 'plotome/multica' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Rerun a Mini build that stopped at checks which now pass
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: node scripts/selfhost-gates.mjs rebuild "$HEAD_SHA"

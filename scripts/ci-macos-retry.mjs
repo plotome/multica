@@ -396,6 +396,11 @@ export function createGitHubApi({
     getWorkflowRun(runId) {
       return request("GET", `/repos/${repository}/actions/runs/${runId}`);
     },
+    async getLatestWorkflowRun(workflowFile, filters) {
+      const query = new URLSearchParams({ ...filters, per_page: "1" });
+      const data = await request("GET", `/repos/${repository}/actions/workflows/${workflowFile}/runs?${query}`);
+      return data?.workflow_runs?.[0] ?? null;
+    },
     async listAttemptJobs(runId, attemptNumber) {
       const jobs = [];
       for (let page = 1; page <= 20; page += 1) {

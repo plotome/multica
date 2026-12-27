@@ -20,36 +20,24 @@ jobs:
       integrity_run: ${{ steps.gate.outputs.selfhost-integrity }}
       version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Require successful main push checks for this exact commit
-        id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for workflow in ci selfhost-integrity; do
-            while true; do
-              run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs" \
-                -f branch=main -f event=push -f head_sha="$GITHUB_SHA" -F per_page=1 \
-                --jq '.workflow_runs[0]')
-              if [[ -n "$run" && "$run" != null ]]; then
-                jq -e --arg sha "$GITHUB_SHA" \
-                  '.head_sha == $sha and .head_branch == "main" and .event == "push"' <<< "$run" >/dev/null
-                if [[ "$(jq -r '.status' <<< "$run")" == completed ]]; then
-                  echo "$workflow $(jq -r '.html_url + " " + .conclusion' <<< "$run")"
-                  jq -e '.conclusion == "success"' <<< "$run" >/dev/null
-                  echo "$workflow=$(jq -r '.id' <<< "$run")" >> "$GITHUB_OUTPUT"
-                  break
-                fi
-              fi
-              sleep 30
-            done
-          done
-
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      # The aggregate checks, not whole-run conclusions: these artifacts build on
+      # Linux and must not wait for a macOS job no runner picks up. If the checks
+      # fail and a rerun then passes, mini-selfhost-rebuild.yml reruns this build.
+      - name: Require the main checks of this exact commit
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/selfhost-gates.mjs wait "$GITHUB_SHA"
 
       - name: Determine the selfhost version
         id: version

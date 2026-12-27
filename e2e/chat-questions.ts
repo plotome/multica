@@ -1,17 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 import pg from "pg";
 import { API_BASE, TestApiClient } from "./fixtures";
 
-test.use({ viewport: { width: 1440, height: 960 }, locale: "en-US" });
-
-test("a private question survives the run and resumes once across two clients", async ({ page, browser }) => {
+export async function checkPrivateChatQuestion(
+  page: Page, browser: Browser, owner: TestApiClient, workspace: string, slug: string, guestToken: string,
+) {
+  await page.setViewportSize({ width: 1440, height: 960 });
   // Only the isolated CI database supplies a synthetic running turn. No model
   // or live daemon is needed. All card writes go through authenticated HTTP.
   if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL to the isolated E2E database");
   const db = new pg.Client(process.env.DATABASE_URL);
   await db.connect();
-  const owner = new TestApiClient();
   const other = new TestApiClient();
   const device = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const run = randomUUID();
@@ -21,9 +21,6 @@ test("a private question survives the run and resumes once across two clients", 
   let runtime: string | undefined;
   let view: string | undefined;
   try {
-    await owner.login(`chat-owner-${run}@localhost`, "Chat owner");
-    const { id: workspace, slug } = await owner.ensureWorkspace("Chat questions", `chat-${run.slice(0, 12)}`);
-    await owner.markUserOnboarded();
     await other.login(`chat-member-${run}@localhost`, "Another member");
     await owner.addMemberByEmail(other.getEmail());
     const headers = (client: TestApiClient) => ({
@@ -71,6 +68,9 @@ test("a private question survives the run and resumes once across two clients", 
     const submit = (client: TestApiClient) => page.request.post(API_BASE + path, {
       headers: headers(client), data: { action: "answer", answers: [{ question_id: "format", option_ids: ["pdf"] }] },
     });
+    const guest = { Authorization: `Bearer ${guestToken}`, "X-Workspace-ID": workspace };
+    expect((await page.request.get(pending, { headers: guest })).status()).toBe(403);
+    expect((await page.request.post(API_BASE + path, { headers: guest, data: { action: "dismiss" } })).status()).toBe(403);
     const unseen = await page.request.get(pending, { headers: headers(other) });
     expect(unseen.status()).toBe(200);
     expect(await unseen.json()).toEqual([]);
@@ -116,16 +116,20 @@ test("a private question survives the run and resumes once across two clients", 
     expect((await result).status()).toBe(200);
     expect((await submit(owner)).status()).toBe(409);
     await device.setOffline(false);
-    await floating.reload({ waitUntil: "domcontentloaded" });
     const settled = floating.locator(card).getByTestId("agent-question-answered");
+    await expect(settled).toBeVisible({ timeout: 15000 });
+    await floating.reload({ waitUntil: "domcontentloaded" });
     await expect(settled).toBeVisible({ timeout: 15000 });
     await settled.getByRole("button").first().click();
     await expect(settled).toContainText("PDF");
     expect(await (await page.request.get(pending, { headers: headers(owner) })).json()).toEqual([]);
     const continued = await db.query(
-      "SELECT id FROM agent_task_queue WHERE chat_session_id=$1 AND id<>$2", [session, turn],
+      `SELECT m.content FROM agent_task_queue t
+       LEFT JOIN chat_message m ON m.task_id=t.id AND m.role='user'
+       WHERE t.chat_session_id=$1 AND t.id<>$2`, [session, turn],
     );
     expect(continued.rowCount).toBe(1);
+    expect(continued.rows[0].content).toContain("PDF");
   } finally {
     await device.close();
     if (view) await db.query("DELETE FROM issue_view WHERE id=$1", [view]);
@@ -137,7 +141,6 @@ test("a private question survives the run and resumes once across two clients", 
     await db.query("DELETE FROM agent WHERE id=$1", [agent]);
     if (runtime) await db.query("DELETE FROM agent_runtime WHERE id=$1", [runtime]);
     await db.end();
-    await owner.cleanup();
     await other.cleanup();
   }
-});
+}

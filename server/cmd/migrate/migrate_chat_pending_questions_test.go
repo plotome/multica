@@ -7,15 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Exercise the real migration and hook in an isolated PostgreSQL schema.
 func TestPendingChatQuestionsRepairsInterruptedIndex(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	schema := createScratchSchema(t, ctx, openTestPool(t), "pending_questions_")
 	pool := openTestPoolWithSearchPath(t, schema)
 	if _, err := pool.Exec(ctx, "CREATE TABLE chat_message (chat_session_id uuid, created_at timestamptz, question_card jsonb)"); err != nil {

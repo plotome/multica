@@ -984,7 +984,7 @@
       "id": "direct-chat-questions",
       "introduced_by": "1015ee741f7dccaacdcf882bc516ef6ebbb19ae5",
       "required_files": [
-        "e2e/chat-questions.spec.ts",
+        "e2e/chat-questions.ts",
         "server/cmd/migrate/migrate_chat_pending_questions_test.go",
         "packages/views/chat/components/chat-question.test.tsx",
         "packages/views/chat/components/chat-question.tsx",

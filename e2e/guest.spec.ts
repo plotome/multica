@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { API_BASE, TestApiClient } from "./fixtures";
+import { checkPrivateChatQuestion } from "./chat-questions";
 
 // Guests are deny-by-default: the API answers a guest only on the routes
 // allowlisted in server/internal/middleware/guest.go, while guest pages reuse
@@ -25,6 +26,7 @@ interface GuestFixture {
 
 let fixture: GuestFixture;
 let slug: string;
+let workspaceId: string;
 let owner: TestApiClient;
 
 // `scripts/dev-fixtures.mjs guest` builds the scenario, run against a
@@ -37,6 +39,7 @@ test.beforeAll(async ({}, testInfo) => {
   const workspace = await owner.ensureWorkspace(`E2E Guest ${RUN}`, `e2e-guest-${RUN}`);
   await owner.markUserOnboarded();
   slug = workspace.slug;
+  workspaceId = workspace.id;
 
   const guestEmail = `e2e-guest-${RUN}@multica.ai`;
   const guest = new TestApiClient();
@@ -423,4 +426,8 @@ test.describe("as a guest", () => {
     await expect(page.getByText("Issue not found")).toBeVisible({ timeout: 30_000 });
     await expectClean(seen);
   });
+});
+
+test("only the owner can see and answer a private question, even from a shared view", async ({ page, browser }) => {
+  await checkPrivateChatQuestion(page, browser, owner, workspaceId, slug, fixture.guest_token);
 });

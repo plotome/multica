@@ -953,7 +953,6 @@
     "server/internal/daemon/leftover_agents_test.go"
   ],
   "direct-chat-questions": [
-    ".github/workflows/ci.yml",
     "apps/docs/content/docs/chat.fr.mdx",
     "apps/docs/content/docs/chat.ja.mdx",
     "apps/docs/content/docs/chat.ko.mdx",
@@ -968,7 +967,8 @@
     "apps/docs/content/docs/cli.pt-BR.mdx",
     "apps/docs/content/docs/cli.zh-Hant.mdx",
     "apps/docs/content/docs/cli.zh.mdx",
-    "e2e/chat-questions.spec.ts",
+    "e2e/chat-questions.ts",
+    "e2e/guest.spec.ts",
     "packages/core/api/client.ts",
     "packages/core/api/schemas.test.ts",
     "packages/core/api/schemas.ts",

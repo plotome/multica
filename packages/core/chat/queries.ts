@@ -165,6 +165,11 @@ export function chatMessagesPageOptions(sessionId: string, limit = 50) {
     getNextPageParam: (lastPage) =>
       lastPage.has_more ? lastPage.next_cursor ?? undefined : undefined,
     enabled: !!sessionId,
+    // A second device can settle an open question while this client is
+    // offline, even if its socket never reports a fresh connection.
+    refetchOnReconnect: (query) => query.state.data?.pages.some((page) =>
+      page.messages.some((message) => message.question_card?.status === "open"),
+    ) ? "always" : true,
     staleTime: Infinity,
   });
 }

@@ -2680,13 +2680,14 @@ func buildChatLastMessage(at pgtype.Timestamptz, content, role string, failure p
 }
 
 type ChatMessageResponse struct {
-	ID            string  `json:"id"`
-	ChatSessionID string  `json:"chat_session_id"`
-	Role          string  `json:"role"`
-	Content       string  `json:"content"`
-	TaskID        *string `json:"task_id"`
-	InputTaskID   *string `json:"input_task_id,omitempty"`
-	CreatedAt     string  `json:"created_at"`
+	QuestionCard  json.RawMessage `json:"question_card,omitempty"`
+	ID            string          `json:"id"`
+	ChatSessionID string          `json:"chat_session_id"`
+	Role          string          `json:"role"`
+	Content       string          `json:"content"`
+	TaskID        *string         `json:"task_id"`
+	InputTaskID   *string         `json:"input_task_id,omitempty"`
+	CreatedAt     string          `json:"created_at"`
 	// FailureReason flags an assistant row synthesized by FailTask's chat
 	// fallback. Front-end uses it to switch to the destructive bubble.
 	FailureReason *string `json:"failure_reason"`
@@ -2796,6 +2797,7 @@ func chatMessageToResponse(m db.ChatMessage, attachments []AttachmentResponse) C
 		m.Content = ""
 	}
 	return ChatMessageResponse{
+		QuestionCard:  m.QuestionCard,
 		ID:            uuidToString(m.ID),
 		ChatSessionID: uuidToString(m.ChatSessionID),
 		Role:          m.Role,

@@ -1,5 +1,6 @@
 "use client";
 
+import { PendingChatQuestions } from "../chat/components/pending-chat-questions";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
@@ -619,6 +620,9 @@ export function IssueViewHeader({
           onConfirm={actions.remove}
         />
       </IssueHeaderRow>
+      {activeView?.scope_type === "workspace" && activeView.name === "待我回答" && (
+        <PendingChatQuestions workspaceId={wsId} />
+      )}
       <AnimatePresence initial={false}>
         {needsSetup && (
           <motion.div

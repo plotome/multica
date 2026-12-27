@@ -277,6 +277,12 @@ multica issue wakeup runs MUL-123 <wakeup-id>
 
 エージェントが履歴を読めるのは、実行中のチャットだけです。Multica 内の個別チャットも対象です。`chat history` は最近のメッセージを表示します。Slack ではトップレベルのメッセージが並び、`chat thread [id]` でスレッドを開けます。
 
+個別チャットではタスクの質問と同じ JSON 形式で、ターンごとにカードを 1 枚送れます。成功時には `chat_session_id` と `message_id` が返ります。失敗時は質問と選択肢を返信に含めます。
+
+```bash
+multica chat question ask --file questions.json
+```
+
 ```bash
 multica chat search "release checklist" --limit 5
 multica chat history --around <message-id> --window 4

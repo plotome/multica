@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -2791,7 +2792,7 @@ func (s *TaskService) SendDirectChatMessage(
 	if len(modes) > 0 {
 		mode = modes[0]
 	}
-	return s.sendDirectChatMessage(ctx, session, agent, initiatorUserID, content, attachmentIDs, uploaderType, uploaderID, nil, nil, mode)
+	return s.sendDirectChatMessage(ctx, session, agent, initiatorUserID, content, attachmentIDs, uploaderType, uploaderID, nil, nil, nil, mode)
 }
 
 // RespondDirectChatApproval records the choice, receipt and continuation together.
@@ -2799,7 +2800,21 @@ func (s *TaskService) RespondDirectChatApproval(ctx context.Context, session db.
 	if s.TxStarter == nil {
 		return nil, errors.New("chat approval requires a transaction")
 	}
-	return s.sendDirectChatMessage(ctx, session, agent, params.OwnerID, receipt, nil, "member", params.OwnerID, nil, &params, ChatSendMode{})
+	return s.sendDirectChatMessage(ctx, session, agent, params.OwnerID, receipt, nil, "member", params.OwnerID, nil, &params, nil, ChatSendMode{})
+}
+
+// ChatQuestionID gives a turn one stable, retryable card.
+func ChatQuestionID(taskID pgtype.UUID) pgtype.UUID {
+	return pgtype.UUID{Bytes: uuid.NewSHA1(taskID.Bytes, []byte("direct-chat-question")), Valid: true}
+}
+
+// AnswerChatQuestion closes the card in the transaction that appends the
+// answer and queues its own turn, even when the asking turn is still running.
+func (s *TaskService) AnswerChatQuestion(ctx context.Context, session db.ChatSession, agent db.Agent, decision db.CloseChatQuestionParams, receipt string) (*DirectChatSendResult, error) {
+	if s.TxStarter == nil || session.ID != decision.SessionID {
+		return nil, errors.New("invalid chat question transaction")
+	}
+	return s.sendDirectChatMessage(ctx, session, agent, session.CreatorID, receipt, nil, "member", session.CreatorID, nil, nil, &decision, ChatSendMode{})
 }
 
 func (s *TaskService) sendDirectChatMessage(
@@ -2813,6 +2828,7 @@ func (s *TaskService) sendDirectChatMessage(
 	uploaderID pgtype.UUID,
 	submission *chatSubmission,
 	approval *db.RespondTaskElicitationParams,
+	question *db.CloseChatQuestionParams,
 	mode ChatSendMode,
 ) (*DirectChatSendResult, error) {
 	if session.IsProjectChannel {
@@ -2912,6 +2928,14 @@ func (s *TaskService) sendDirectChatMessage(
 			return ErrChatTaskAgentNoRuntime
 		}
 
+		if question != nil {
+			if currentSession.CreatorID != initiatorUserID || currentSession.WorkspaceID != session.WorkspaceID {
+				return ErrChatSessionNotFound
+			}
+			if _, err := qtx.CloseChatQuestion(ctx, *question); err != nil {
+				return fmt.Errorf("answer chat question: %w", err)
+			}
+		}
 		if approval != nil {
 			if _, err := qtx.RespondTaskElicitation(ctx, *approval); err != nil {
 				return fmt.Errorf("record chat approval: %w", err)
@@ -5906,6 +5930,13 @@ func (s *TaskService) writeChatCompletionOutcome(ctx context.Context, qtx *db.Qu
 	// Attachments still force a row — the agent produced a deliverable the
 	// user must see.
 	if isEmpty && pendingAttachments == 0 {
+		// Posting a card already produced a visible reply. Avoid the contradictory
+		// "no response" bubble, including if the member answered immediately.
+		if _, err := qtx.GetChatQuestion(ctx, db.GetChatQuestionParams{SessionID: task.ChatSessionID, MessageID: ChatQuestionID(task.ID)}); err == nil {
+			return nil, nil
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("check chat question: %w", err)
+		}
 		if !task.ChatInputTaskID.Valid {
 			return nil, nil // legacy task
 		}

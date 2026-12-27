@@ -130,12 +130,25 @@ export function AgentQuestionBody({ issueId, entry, question }: { issueId: strin
 }
 
 function AgentQuestionCard({ draftKey, request, issueId, entry, question }: { draftKey: string; request: "answer" | "dismiss" | null; issueId: string; entry: TimelineEntry; question: AgentQuestion }) {
+  const answer = useAnswerCommentQuestion(issueId);
+  const dismissal = useDismissCommentQuestion(issueId);
+  return <QuestionForm {...{ draftKey, entry, question }} request={request}
+    onAnswer={answer.mutateAsync} onDismiss={dismissal.mutateAsync} />;
+}
+
+export function QuestionForm({ draftKey, entry, question, request, onAnswer, onDismiss }: {
+  draftKey: string;
+  entry: Pick<TimelineEntry, "id" | "actor_id" | "actor_type" | "actor_name">;
+  question: AgentQuestion;
+  request: "answer" | "dismiss" | null;
+  onAnswer: (input: Parameters<ReturnType<typeof useAnswerCommentQuestion>["mutateAsync"]>[0]) =>
+    Promise<Awaited<ReturnType<ReturnType<typeof useAnswerCommentQuestion>["mutateAsync"]>> | undefined>;
+  onDismiss: (id: string) => Promise<unknown>;
+}) {
   const { t } = useT("issues");
   const { getActorName } = useActorName();
   const registerCard = useRegisterOpenQuestionCard(entry.id);
   const agentName = entry.actor_name || getActorName(entry.actor_type, entry.actor_id);
-  const answer = useAnswerCommentQuestion(issueId);
-  const dismissal = useDismissCommentQuestion(issueId);
   const busy = request !== null;
   const choicesRef = useRef<HTMLDivElement>(null);
   const focusAfterStep = useRef(false);
@@ -209,7 +222,7 @@ function AgentQuestionCard({ draftKey, request, issueId, entry, question }: { dr
     // Read now: the click that submits may have just saved the note being written.
     const sent = held ? useCommentDraftStore.getState().getAnnotations(held.draftKey) : EMPTY_REPLY_ANNOTATIONS;
     if (!(canSubmit || sent.length > 0) || busy || held?.isReplying()) return;
-    answer.mutateAsync({
+    onAnswer({
       commentId: entry.id,
       answers,
       ...(sent.length > 0 ? { annotations: sent.map(({ quote, note }) => ({ quote: trimQuoteBlankLines(quote), note })) } : {}),
@@ -236,7 +249,7 @@ function AgentQuestionCard({ draftKey, request, issueId, entry, question }: { dr
 
   const dismiss = () => {
     if (busy) return;
-    dismissal.mutateAsync(entry.id).then(
+    onDismiss(entry.id).then(
       clearDraft,
       (err: unknown) => {
         if (closedFirst(err)) clearDraft();
@@ -663,7 +676,7 @@ function CollapsedQuestion({ testId, icon, summary, question, value, extraRows }
  * A dismissed question opens, read-only, to each question's options, so the
  * discussion that follows can still refer to them.
  */
-function DismissedQuestion({ question }: { question: AgentQuestion }) {
+export function DismissedQuestion({ question }: { question: AgentQuestion }) {
   const { t } = useT("issues");
   const separator = t(($) => $.comment.question.list_separator);
   return (
@@ -679,12 +692,21 @@ function DismissedQuestion({ question }: { question: AgentQuestion }) {
 
 /** An answered question opens to the answers. */
 function AnsweredQuestion({ issueId, entry, question }: { issueId: string; entry: TimelineEntry; question: AgentQuestion }) {
-  const { t } = useT("issues");
   const { getActorName } = useActorName();
   const answerEntry = useTimelineEntry(issueId, entry.question_answer_comment_id);
   const answers = answerEntry && !isDeletedComment(answerEntry) ? answerEntry.question_answer?.answers : undefined;
   const note = answerEntry && !isDeletedComment(answerEntry) ? answerEntry.question_answer?.note : undefined;
   const answeredBy = answerEntry ? answerEntry.actor_name || getActorName(answerEntry.actor_type, answerEntry.actor_id) : null;
+  return <QuestionSummary {...{ question, answers, note, answeredBy }} />;
+}
+
+export function QuestionSummary({ question, answers, note, answeredBy }: {
+  question: AgentQuestion;
+  answers?: AgentQuestionAnswerItem[];
+  note?: string;
+  answeredBy?: string | null;
+}) {
+  const { t } = useT("issues");
   const separator = t(($) => $.comment.question.list_separator);
   return (
     <CollapsedQuestion

@@ -126,3 +126,14 @@ func TestBriefWithAgentQuestionsByteIdenticalAcrossTriggers(t *testing.T) {
 		t.Fatal("brief changed with the trigger comment")
 	}
 }
+
+func TestDirectChatQuestionBrief(t *testing.T) {
+	for _, provider := range []string{"codex", "claude"} {
+		brief := buildMetaSkillContent(provider, TaskContextForEnv{ChatSessionID: "chat-1", AgentID: "agent-1", AgentName: "Eve"})
+		for _, s := range []string{"multica chat question ask", "message_id", "plain text", "not approval", "already authorized"} {
+			if !strings.Contains(brief, s) {
+				t.Errorf("%s missing %q", provider, s)
+			}
+		}
+	}
+}

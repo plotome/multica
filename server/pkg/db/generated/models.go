@@ -678,6 +678,7 @@ type ChatMessage struct {
 	ChannelTypingSettled          bool               `json:"channel_typing_settled"`
 	WakeupID                      pgtype.UUID        `json:"wakeup_id"`
 	QuotedMessageID               pgtype.UUID        `json:"quoted_message_id"`
+	QuestionCard                  []byte             `json:"question_card"`
 }
 
 type ChatPinnedAgent struct {

@@ -1159,6 +1159,17 @@ describe("ChatDraftRestoresResponseSchema", () => {
   });
 });
 
+describe("chat questions", () => {
+  it("keeps the readable fallback for malformed and future cards", () => {
+    const message = { id: "m", chat_session_id: "s", role: "assistant", content: "Format? PDF or CSV" };
+    for (const question_card of [{ status: "open", question: {} }, { status: "future" }, null]) {
+      const parsed = ChatMessageSchema.parse({ ...message, question_card });
+      expect(parsed.question_card).toBeUndefined();
+      expect(parsed.content).toBe(message.content);
+    }
+  });
+});
+
 describe("quoted chat messages", () => {
   const message = { id: "m2", chat_session_id: "s1", role: "user", content: "change this" };
 

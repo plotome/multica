@@ -363,6 +363,7 @@ export function ChatPage() {
       ) : null}
 
       <ChatConversationBody
+        targetMessageId={urlSession === c.activeSessionId ? searchParams.get("message") : null}
         conversation={c.conversation}
         enterTransition={activeTransition}
         allowBodyFocusRedirect

@@ -76,6 +76,7 @@ function ChatStatusBanner({
 }
 
 export interface ChatConversationBodyProps {
+  targetMessageId?: string | null;
   conversation: ChatConversationStageInput;
   /** Empty state shown when there are no visible messages and no pending task. */
   emptyState: ReactNode;
@@ -139,6 +140,7 @@ export interface ChatConversationBodyProps {
  * - Selection annotations + enlarged image direct reply + status banners + AppRequests
  */
 export function ChatConversationBody({
+  targetMessageId,
   conversation,
   emptyState,
   unmountMessagesWhenInactive = false,
@@ -232,6 +234,7 @@ export function ChatConversationBody({
     messagePages,
   });
   const quote = useChatQuote({
+    targetMessageId: showSkeleton || !isMessagesVisible ? null : targetMessageId,
     enabled: useAppShell()?.workspaceV1 ?? false,
     canQuote: canSend,
     sessionId,

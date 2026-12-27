@@ -268,6 +268,12 @@ multica issue wakeup runs MUL-123 <wakeup-id>
 
 AI 代理只能在聊天執行期間讀取目前的對話，包括 Multica 內的私人聊天。`chat history` 列出最近的訊息。在 Slack 中，它會列出頂層訊息，用 `chat thread [id]` 即可展開一個討論串。
 
+私聊每輪可發一張卡，沿用任務提問的 JSON 格式。成功回執包含 `chat_session_id` 和 `message_id`。傳送失敗時，請把問題和選項寫進回覆。
+
+```bash
+multica chat question ask --file questions.json
+```
+
 ```bash
 multica chat search "release checklist" --limit 5
 multica chat history --around <message-id> --window 4

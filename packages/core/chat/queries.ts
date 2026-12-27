@@ -67,6 +67,7 @@ export const chatKeys = {
   /** A conversation's wakeups: active ones plus those that ended recently. */
   wakeups: (sessionId: string) => [...chatKeys.wakeupsAll(), sessionId] as const,
   /** The caller's wakeups across their conversations in this workspace. */
+  questions: (wsId: string) => [...chatKeys.all(wsId), "questions"] as const,
   myWakeups: (wsId: string) => [...chatKeys.all(wsId), "my-wakeups"] as const,
   /** Aggregate of in-flight chat tasks for the current user — FAB reads this. */
   pendingTasks: (wsId: string) => [...chatKeys.all(wsId), "pending-tasks"] as const,

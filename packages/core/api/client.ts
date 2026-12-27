@@ -388,6 +388,7 @@ import {
   ChatWakeupListSchema,
   ChatMessageListSchema,
   ChatMessagesPageSchema,
+  PendingChatQuestionsSchema,
   ChatPendingTaskSchema,
   ChatQueuedTaskSchema,
   ChatSessionListSchema,
@@ -5601,6 +5602,23 @@ export class ApiClient {
 
   async unpinChatAgent(agentId: string): Promise<void> {
     await this.fetch(`/api/chat/pinned-agents/${agentId}`, { method: "DELETE" });
+  }
+
+  async listPendingChatQuestions(workspace: WorkspaceScope) {
+    const raw: unknown = await this.fetch("/api/chat/questions", { headers: workspaceHeader(workspace) });
+    return parseWithFallback<Array<{ id: string; chat_session_id: string; agent_id: string; title: string; prompt: string }>>(
+      raw, PendingChatQuestionsSchema, [], { endpoint: "GET /api/chat/questions" },
+    );
+  }
+
+  async respondChatQuestion(sessionId: string, id: string, decision:
+    | { action: "answer"; answers: AgentQuestionAnswerItem[]; note?: string }
+    | { action: "dismiss" }
+  ): Promise<void> {
+    await this.fetch(`/api/chat/sessions/${encodeURIComponent(sessionId)}/questions/${encodeURIComponent(id)}`, {
+      method: "POST",
+      body: JSON.stringify(decision),
+    });
   }
 
   async listChatMessages(sessionId: string): Promise<ChatMessage[]> {

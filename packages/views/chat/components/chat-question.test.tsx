@@ -7,12 +7,13 @@ import { api } from "@multica/core/api";
 import { resetAllRegisteredDrafts } from "@multica/core/drafts";
 import { chatKeys } from "@multica/core/chat/queries";
 import { renderWithI18n } from "../../test/i18n";
+import { useChatQuote } from "./chat-quote";
 import { ChatQuestion } from "./chat-question";
 import { PendingChatQuestions } from "./pending-chat-questions";
 
 vi.mock("@multica/core/api", async (original) => ({
   ...(await original<typeof import("@multica/core/api")>()),
-  api: { listPendingChatQuestions: vi.fn(), respondChatQuestion: vi.fn() },
+  api: { listChatMessagesPage: vi.fn(), listPendingChatQuestions: vi.fn(), respondChatQuestion: vi.fn() },
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 const push = vi.fn();
@@ -65,4 +66,27 @@ it("dismisses without an answer and renders settled cards on reload", async () =
   expect(screen.getByTestId("agent-question-answered")).toBeTruthy();
   fireEvent.click(screen.getByTestId("agent-question-dismiss"));
   await waitFor(() => expect(respond).toHaveBeenCalledWith("room", "msg", { action: "dismiss" }));
+});
+
+it("refreshes a short cached transcript before revealing a new question from another device", async () => {
+  const client = new QueryClient();
+  client.setQueryData(chatKeys.messagesPage("room"), { pages: [{ messages: [], limit: 50, has_more: false }], pageParams: [null] });
+  const reveal = vi.fn(() => true);
+  const fetchNextPage = vi.fn();
+  const page = vi.spyOn(api, "listChatMessagesPage").mockResolvedValue({
+    messages: [{ id: "late", chat_session_id: "room", role: "assistant", content: "PDF?", task_id: null, created_at: "" }],
+    limit: 50, has_more: false, next_cursor: null,
+  });
+  function Target() {
+    useChatQuote({
+      enabled: false, canQuote: false, agentName: "Kit", sessionId: "room", targetMessageId: "late",
+      messagePages: { pages: [{ messages: [], limit: 50, has_more: false, next_cursor: null }], hasNextPage: false, fetchNextPage },
+      revealRef: { current: reveal }, inputRef: { current: null },
+    });
+    return null;
+  }
+  renderWithI18n(<QueryClientProvider client={client}><Target /></QueryClientProvider>);
+  await waitFor(() => expect(reveal).toHaveBeenCalledWith("late"));
+  expect(page).toHaveBeenCalledTimes(1);
+  expect(fetchNextPage).not.toHaveBeenCalled();
 });

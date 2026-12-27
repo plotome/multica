@@ -28,8 +28,9 @@ func TestDirectChatQuestionLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	markTaskRunning(t, t.Context(), task)
+	secret := strings.Repeat("abcdef0123", 4)
 	ask := func() string {
-		r := withChatTestWorkspaceCtx(t, newRequest("POST", "/", map[string]any{"questions": []any{map[string]any{"id": "format", "title": "Export format?", "options": []any{map[string]string{"id": "a", "label": "PDF"}, map[string]string{"id": "b", "label": "CSV"}}}}}))
+		r := withChatTestWorkspaceCtx(t, newRequest("POST", "/", map[string]any{"questions": []any{map[string]any{"id": "format", "title": "Export format? mat_" + secret, "options": []any{map[string]string{"id": "a", "label": "PDF"}, map[string]string{"id": "b", "label": "CSV"}}}}}))
 		r.Header.Set("X-Actor-Source", "task_token")
 		r.Header.Set("X-Task-ID", task)
 		r.Header.Set("X-Agent-ID", agent)
@@ -59,10 +60,10 @@ func TestDirectChatQuestionLifecycle(t *testing.T) {
 		handler(w, r)
 		return w
 	}
-	if w := read(testHandler.ListChatMessages, testUserID); w.Code != 200 || !strings.Contains(w.Body.String(), "question_card") || !strings.Contains(w.Body.String(), "- PDF") {
+	if w := read(testHandler.ListChatMessages, testUserID); w.Code != 200 || !strings.Contains(w.Body.String(), "question_card") || !strings.Contains(w.Body.String(), "- PDF") || strings.Contains(w.Body.String(), secret) {
 		t.Fatal(w.Code, w.Body)
 	}
-	if w := read(testHandler.ListChatQuestions, testUserID); w.Code != 200 || !strings.Contains(w.Body.String(), mid) {
+	if w := read(testHandler.ListChatQuestions, testUserID); w.Code != 200 || !strings.Contains(w.Body.String(), mid) || strings.Contains(w.Body.String(), secret) {
 		t.Fatal(w.Code, w.Body)
 	}
 	respond := func() *http.Request {

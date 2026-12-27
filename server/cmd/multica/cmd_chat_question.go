@@ -47,6 +47,7 @@ func runChatQuestionAsk(cmd *cobra.Command, _ []string) (err error) {
 	}
 	defer func() {
 		if err != nil {
+			agentquestion.RedactChatQuestion(&raw)
 			fmt.Fprintln(cmd.ErrOrStderr(), "No confirmed card. Include these questions and options in the chat reply:\n"+agentquestion.RenderQuestion(raw))
 		}
 	}()

@@ -48,6 +48,10 @@ func (h *Handler) AskChatQuestion(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "requires a direct chat")
 		return
 	}
+	if !agentquestion.RedactChatQuestion(&q) {
+		writeError(w, 400, "invalid question or option identifier")
+		return
+	}
 	content := agentquestion.RenderQuestion(q)
 	if err := fieldlimit.CheckCommentContent(content, ""); err != nil {
 		writeError(w, 400, err.Error())

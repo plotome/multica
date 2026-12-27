@@ -11,6 +11,8 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { chatMessagesPageOptions } from "@multica/core/chat/queries";
 import { toast } from "sonner";
 import type { ChatMessage, ChatQuotedMessage } from "@multica/core/types";
 import { CornerUpLeft, X } from "@multica/ui/icons";
@@ -58,15 +60,18 @@ export function useChatQuote({
   inputRef: RefObject<ChatInputHandle | null>;
 }): ChatQuoteValue | null {
   const { t } = useT("chat");
+  const qc = useQueryClient();
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const sourceRef = useRef(messagePages);
   sourceRef.current = messagePages;
   // Bumped by every jump and chat switch, so a slow page load cannot move
   // the reader after they went somewhere else.
   const attemptRef = useRef(0);
+  const jumped = useRef<string | null>(null);
   useEffect(
     () => () => {
       attemptRef.current += 1;
+      jumped.current = null;
     },
     [sessionId],
   );
@@ -87,13 +92,25 @@ export function useChatQuote({
     [inputRef],
   );
   const onJump = useCallback(
-    async (messageId: string) => {
+    async (messageId: string, fromLink = false) => {
       const attempt = ++attemptRef.current;
-      if (revealRef.current?.(messageId)) {
+      if (!fromLink && revealRef.current?.(messageId)) {
         setHighlightedId(messageId);
         return;
       }
-      const source = sourceRef.current;
+      let source = sourceRef.current;
+      // A cached transcript can predate a card created on another device.
+      // Join any active refetch before deciding which older pages to load.
+      if (fromLink && source && sessionId) {
+        try {
+          const { pages } = await qc.fetchInfiniteQuery({ ...chatMessagesPageOptions(sessionId), staleTime: 0 });
+          if (attempt !== attemptRef.current) return;
+          source = { ...source, pages, hasNextPage: Boolean(pages.at(-1)?.has_more) };
+        } catch {
+          // Offline: a previously loaded card can still be revealed.
+        }
+      }
+      if (attempt !== attemptRef.current) return;
       const found = source ? await loadOlderUntil(source, messageId) : false;
       // The row can mount a few frames after its page arrives.
       for (let frame = 0; found && frame < REVEAL_RETRY_FRAMES; frame += 1) {
@@ -106,17 +123,16 @@ export function useChatQuote({
       }
       if (attempt === attemptRef.current) toast.error(t(($) => $.quote.unavailable));
     },
-    [revealRef, t],
+    [qc, revealRef, sessionId, t],
   );
 
-  const jumped = useRef<string | null>(null);
   const ready = !!messagePages?.pages?.length;
   useEffect(() => {
     if (!targetMessageId) jumped.current = null;
     if (!targetMessageId || !ready || jumped.current === targetMessageId) return;
     jumped.current = targetMessageId;
-    void onJump(targetMessageId);
-  }, [targetMessageId, ready, onJump]);
+    void onJump(targetMessageId, true);
+  }, [targetMessageId, ready, onJump, sessionId]);
 
   return useMemo(
     () =>

@@ -1018,6 +1018,22 @@
       "kind": "feature",
       "reason": "Keep questions visible after a turn ends. One member answer must resume the original private conversation exactly once.",
       "merge_notes": "Preserve Markdown fallback, task-scoped posting, owner and agent access checks, transactional close and enqueue, and links from the saved issue view. Retire when upstream covers these together."
+    },
+    {
+      "id": "task-token-self-inspection",
+      "introduced_by": "4ee28dc5298ce935eb3abc4d0c40a111e139ebaf",
+      "required_files": [
+        "server/internal/handler/auth.go",
+        "server/internal/taskidentitytest/identity_test.go"
+      ],
+      "required_tests": [
+        "TestGetMeTaskIdentity",
+        "TestGetMeTaskIdentityAuth"
+      ],
+      "issue": "Task token self-inspection",
+      "kind": "feature",
+      "reason": "Let services verify which task is calling even when the task has no issue or shares its user with other tasks.",
+      "merge_notes": "Keep the opt-in GET /api/me response scoped to the authenticated task and its bound workspace. Preserve current status, explicit null issue IDs, and the default user response. Retire when upstream provides equivalent verified identity and compatibility."
     }
   ]
 }

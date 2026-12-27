@@ -1,6 +1,7 @@
 {
   "page": {
     "title": "Chat",
+    "pending_questions_error": "Não foi possível carregar as perguntas pendentes do chat.",
     "no_agent_title": "Nenhum agente para conversar ainda",
     "no_agent_description": "Crie um agente, converse sobre o que você precisa aqui e deixe que ele transforme o pedido em tarefas.",
     "no_agent_action": "Novo agente",

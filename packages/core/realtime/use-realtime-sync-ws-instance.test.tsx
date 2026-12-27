@@ -510,6 +510,30 @@ describe("useRealtimeSync — ws instance change", () => {
     }
   });
 
+  it.each(["live", "reconnect"])("refreshes private decisions and transcript on %s", async (mode) => {
+    const ws = createMockWs();
+    renderHook(() => useRealtimeSync(ws, stores), { wrapper: createWrapper(qc) });
+    const keys = [chatKeys.questions("ws-1"), chatKeys.messagesPage("session")];
+    const observers = keys.map((queryKey) => {
+      qc.setQueryData(queryKey, ["open"]);
+      return new QueryObserver(qc, { queryKey, queryFn: async () => ["settled"], staleTime: Infinity });
+    });
+    const unsubscribe = observers.map((observer) => observer.subscribe(() => {}));
+    try {
+      if (mode === "live") {
+        const message = vi.mocked(ws.on).mock.calls.find(([name]) => name === "chat:message")?.[1];
+        message!({ chat_session_id: "session", message_id: "question", role: "assistant" } as never);
+      } else {
+        await vi.mocked(ws.onReconnect).mock.calls[0]![0]();
+      }
+      await waitFor(() => {
+        for (const key of keys) expect(qc.getQueryData(key)).toEqual(["settled"]);
+      });
+    } finally {
+      unsubscribe.forEach((stop) => stop());
+    }
+  });
+
   it("invalidates per-chat-session caches (no wsId in key) on ws instance change", () => {
     // These keys are not under the ["chat", wsId] prefix, so they need their
     // own recovery invalidation when reconnecting after missed chat/task events.

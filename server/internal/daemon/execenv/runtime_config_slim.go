@@ -61,9 +61,9 @@ func writeCompactCommands(b *strings.Builder, ctx TaskContextForEnv, kind taskKi
 	b.WriteString("### Core\n")
 	switch kind {
 	case kindChat:
-		b.WriteString("- `multica issue <list|get|create|update|status|comment>` / `multica workspace get` — query or act on issues and workspace state.\n")
-		b.WriteString("- In direct chats, when a decision is needed, use `multica chat question ask --file questions.json` (see --help). Bundle questions in one card. Never ask again for something already authorized. Only a successful receipt with chat_session_id and message_id means a card was posted. Provider tools such as request_user_input_async do not post here. On failure or missing receipt put every question and option in plain text in your final reply. After success end this turn. The answer resumes this chat. A follow-up leaves the card open. Skipping or dismissing is not approval. Application and site permissions still require their own approval controls.\n")
-		b.WriteString("- `multica chat wakeup create` — schedule a follow-up wakeup before replying when waiting on someone else. See `multica chat wakeup --help` and `multica chat wakeup create --help`.\n")
+		b.WriteString("- `multica issue <list|get|create|update|status|comment>` / `multica workspace get`.\n")
+		b.WriteString("- Direct chat decisions: `multica chat question ask --file questions.json` (see --help), never provider tools. Skip anything already authorized. End on success with chat_session_id and message_id (answer resumes chat). Otherwise reply in plain text with all questions and options. Skip/dismiss is not approval. Keep app/site approvals separate.\n")
+		b.WriteString("- `multica chat wakeup create` (see `multica chat wakeup --help`, `multica chat wakeup create --help`).\n")
 	case kindAutopilotRunOnly:
 		b.WriteString("- `multica issue <list|get|create|update|status|comment>` — only when autopilot instructions explicitly ask.\n")
 	}
@@ -110,8 +110,8 @@ func writeWorkflowChat(b *strings.Builder, ctx TaskContextForEnv) {
 	} else {
 		b.WriteString("- If the task requires code changes, use `multica repo checkout <url> [--ref <branch-or-sha>]` to get the code first.\n")
 	}
-	b.WriteString("- When you act toward someone else for the user (ask a person or agent something, hand off work, request a review, send an email or message) and they want the outcome back (a decision, an answer, a review, work done), or whenever you promise to report back later, create a chat wakeup before you reply — read `multica chat wakeup create --help` first. If they only wanted someone told, don't; when unsure, ask in your reply.\n")
-	b.WriteString("- To recall an earlier detail no longer in your context, run `multica chat search \"<keywords>\"`, then `multica chat history --around <message_id>`.\n\n")
+	b.WriteString("- Before replying, create a chat wakeup if you promise to report back or the user wants results from someone you contacted. Read `multica chat wakeup create --help` first. Skip for notify-only requests. Ask if unsure.\n")
+	b.WriteString("- Recall: `multica chat search \"<keywords>\"`, then `multica chat history --around <message_id>`.\n\n")
 	if ctx.IsProjectMainChat {
 		writeProjectLeadContract(b)
 	}

@@ -35,6 +35,7 @@ import {
   DashboardUsageDailyListSchema,
   ChatDraftRestoresResponseSchema,
   ChatMessageSchema,
+  PendingChatQuestionsSchema,
   ChatPendingTaskSchema,
   ChatQueuedTaskSchema,
   ChatSessionListSchema,
@@ -1160,6 +1161,12 @@ describe("ChatDraftRestoresResponseSchema", () => {
 });
 
 describe("chat questions", () => {
+  it("distinguishes an empty list from unreadable pending questions", () => {
+    expect(PendingChatQuestionsSchema.parse([])).toEqual([]);
+    expect(PendingChatQuestionsSchema.safeParse([{ prompt: "Format?" }]).success).toBe(false);
+    expect(PendingChatQuestionsSchema.safeParse(null).success).toBe(false);
+  });
+
   it("keeps the readable fallback for malformed and future cards", () => {
     const message = { id: "m", chat_session_id: "s", role: "assistant", content: "Format? PDF or CSV" };
     for (const question_card of [{ status: "open", question: {} }, { status: "future" }, null]) {

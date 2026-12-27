@@ -1,6 +1,7 @@
 {
   "page": {
     "title": "聊天",
+    "pending_questions_error": "待回答的聊天问题加载失败。",
     "no_agent_title": "还没有可以对话的智能体",
     "no_agent_description": "创建一个智能体后，就能在这里和它聊需求，让它拆成任务。",
     "no_agent_action": "新建智能体",

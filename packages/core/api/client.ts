@@ -5606,9 +5606,8 @@ export class ApiClient {
 
   async listPendingChatQuestions(workspace: WorkspaceScope) {
     const raw: unknown = await this.fetch("/api/chat/questions", { headers: workspaceHeader(workspace) });
-    return parseWithFallback<Array<{ id: string; chat_session_id: string; agent_id: string; title: string; prompt: string }>>(
-      raw, PendingChatQuestionsSchema, [], { endpoint: "GET /api/chat/questions" },
-    );
+    // A malformed response must not hide pending decisions as an empty list.
+    return PendingChatQuestionsSchema.parse(raw);
   }
 
   async respondChatQuestion(sessionId: string, id: string, decision:

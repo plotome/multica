@@ -984,6 +984,8 @@
       "id": "direct-chat-questions",
       "introduced_by": "1015ee741f7dccaacdcf882bc516ef6ebbb19ae5",
       "required_files": [
+        "e2e/chat-questions.spec.ts",
+        "server/cmd/migrate/migrate_chat_pending_questions_test.go",
         "packages/views/chat/components/chat-question.test.tsx",
         "packages/views/chat/components/chat-question.tsx",
         "packages/views/chat/components/pending-chat-questions.tsx",
@@ -1006,6 +1008,7 @@
         "TestChatQuestionAcceptedIsNotAReceipt",
         "TestChatQuestionMasksAgentCredentials",
         "TestDirectChatQuestionLifecycle",
+        "TestPendingChatQuestionsRepairsInterruptedIndex",
         {
           "file": "packages/views/chat/components/chat-question.test.tsx",
           "name": "routes to the exact private message and removes it from the saved view on answer"

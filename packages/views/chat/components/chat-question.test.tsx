@@ -29,6 +29,7 @@ const question = { questions: [{
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.clearAllMocks();
   setCurrentWorkspace("lab", "ws");
   resetAllRegisteredDrafts();
 });
@@ -89,4 +90,18 @@ it("refreshes a short cached transcript before revealing a new question from ano
   await waitFor(() => expect(reveal).toHaveBeenCalledWith("late"));
   expect(page).toHaveBeenCalledTimes(1);
   expect(fetchNextPage).not.toHaveBeenCalled();
+});
+
+it("reports a failed pending query and retries without treating it as an empty list", async () => {
+  const qc = new QueryClient();
+  const list = vi.spyOn(api, "listPendingChatQuestions").mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValueOnce([{ id: "m", chat_session_id: "s", agent_id: "a", title: "Reports", prompt: "Which format?" }]);
+  renderWithI18n(<QueryClientProvider client={qc}>
+    <WorkspaceSlugProvider slug="lab"><PendingChatQuestions workspaceId="ws" /></WorkspaceSlugProvider>
+  </QueryClientProvider>);
+  expect((await screen.findByRole("alert")).textContent).toContain("pending chat questions");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("button", { name: /Reports/ })).toBeTruthy();
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("alert")).toBeNull();
 });

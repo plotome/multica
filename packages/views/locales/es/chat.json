@@ -3,6 +3,7 @@
     "title": "Chat",
     "select_prompt": "Elige una conversación, o empieza una nueva con +",
     "agent_link_no_access": "No tienes acceso para chatear con este agente.",
+    "pending_questions_error": "No se pudieron cargar las preguntas pendientes del chat.",
     "no_agent_title": "Aún no hay ningún agente con el que conversar",
     "no_agent_description": "Crea un agente, habla aquí con él sobre lo que necesitas y deja que lo convierta en tareas.",
     "no_agent_action": "Nuevo agente"

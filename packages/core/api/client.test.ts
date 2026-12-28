@@ -2762,12 +2762,18 @@ describe("ApiClient explicit workspace targeting", () => {
   // still ask for the workspace the list belongs to.
   it("binds the workflow list to the given workspace id", async () => {
     const fetchMock = stubOk({ workflows: [] });
-    const { signal } = new AbortController();
-    await new ApiClient("https://api.example.test").listIssueWorkflows({ workspaceId: "ws-source", signal });
+    const controller = new AbortController();
+    await new ApiClient("https://api.example.test").listIssueWorkflows({
+      workspaceId: "ws-source",
+      signal: controller.signal,
+    });
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit & { headers: Record<string, string> };
     expect(init.headers["X-Workspace-ID"]).toBe("ws-source");
     expect(init.headers["X-Workspace-Slug"]).toBe("");
-    expect(init.signal).toBe(signal);
+    // Requests also carry a timeout, so the signal is combined rather than passed as is.
+    expect(init.signal?.aborted).toBe(false);
+    controller.abort();
+    expect(init.signal?.aborted).toBe(true);
   });
 
   // A chat send that started in one workspace must land there even if the

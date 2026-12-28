@@ -1034,5 +1034,12 @@
   "task-token-self-inspection": [
     "server/internal/handler/auth.go",
     "server/internal/taskidentitytest/identity_test.go"
+  ],
+  "quiet-agent-work": [
+    "server/cmd/server/agent_work_quiet_test.go",
+    "server/cmd/server/delegated_subscriber_test.go",
+    "server/cmd/server/notification_listeners.go",
+    "server/internal/inbox/tier.go",
+    "server/internal/inbox/tier_test.go"
   ]
 }

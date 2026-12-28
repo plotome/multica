@@ -236,6 +236,18 @@ type bystanderTier struct {
 // isSomeoneElses answers inbox.SubscriptionDelivery's owner question for
 // userID. An unreadable owner reads as the member's own issue: every event.
 func (b *bystanderTier) isSomeoneElses(userID string) bool {
+	b.loadOwner()
+	return b.ownerErr == nil && b.owner.IsSomeoneElses(userID)
+}
+
+// isAgentRun answers inbox.QuietsAgentWork's question. An unreadable owner
+// reads as a person's issue: every event.
+func (b *bystanderTier) isAgentRun() bool {
+	b.loadOwner()
+	return b.ownerErr == nil && b.owner.IsAgent()
+}
+
+func (b *bystanderTier) loadOwner() {
 	if !b.ownerLoaded {
 		b.ownerLoaded = true
 		b.owner, b.ownerErr = loadIssueOwner(b.ctx, b.queries, b.issueID)
@@ -244,7 +256,6 @@ func (b *bystanderTier) isSomeoneElses(userID string) bool {
 				"issue_id", b.issueID, "error", b.ownerErr)
 		}
 	}
-	return b.ownerErr == nil && b.owner.IsSomeoneElses(userID)
 }
 
 func (b *bystanderTier) isSquadIssue() bool {
@@ -252,19 +263,21 @@ func (b *bystanderTier) isSquadIssue() bool {
 }
 
 func (b *bystanderTier) deliver(userID, notifType string, statusIsHandoff bool) bool {
-	participant := false
-	if notifType == "new_comment" {
-		if !b.threadLoaded {
-			b.threadLoaded = true
-			b.thread, b.threadErr = loadThreadParticipants(b.ctx, b.queries, b.workspaceID, b.details)
-			if b.threadErr != nil {
-				slog.Warn("resolve comment thread for bystander delivery; delivering",
-					"issue_id", b.issueID, "error", b.threadErr)
-			}
-		}
-		participant = b.threadErr != nil || b.thread[userID]
-	}
+	participant := notifType == "new_comment" && b.inThread(userID)
 	return deliverToBystander(notifType, statusIsHandoff, participant)
+}
+
+// inThread reports whether userID took part in the notified comment's thread.
+func (b *bystanderTier) inThread(userID string) bool {
+	if !b.threadLoaded {
+		b.threadLoaded = true
+		b.thread, b.threadErr = loadThreadParticipants(b.ctx, b.queries, b.workspaceID, b.details)
+		if b.threadErr != nil {
+			slog.Warn("resolve comment thread for bystander delivery; delivering",
+				"issue_id", b.issueID, "error", b.threadErr)
+		}
+	}
+	return b.threadErr != nil || b.thread[userID]
 }
 
 // loadUserPrefs loads the notification preferences of a fanout's recipients
@@ -758,6 +771,14 @@ func notifyIssueSubscribers(
 			}
 		}
 
+		// Agents working an issue among themselves reach the member through a
+		// question, a mention or a reply in the member's own thread.
+		if notifType == "new_comment" && e.ActorType == "agent" &&
+			inbox.QuietsAgentWork(sub.Reason, userPrefs[subID], bystander.isAgentRun) &&
+			!bystander.inThread(subID) {
+			continue
+		}
+
 		rowDetails := details
 		if overrideRecipients[subID] && len(overrideDetails) > 0 {
 			rowDetails = overrideDetails
@@ -827,9 +848,19 @@ func notifyDelegatedIssueCreated(
 		slog.Error("delegated issue_created: list subscribers failed", "issue_id", issue.ID, "error", err)
 		return
 	}
+	var humanIDs []string
+	for _, sub := range subs {
+		if sub.UserType == "member" && sub.Reason == "delegated" {
+			humanIDs = append(humanIDs, util.UUIDToString(sub.UserID))
+		}
+	}
+	prefs := loadUserPrefs(ctx, queries, issue.WorkspaceID, humanIDs)
 	for _, sub := range subs {
 		subID := util.UUIDToString(sub.UserID)
 		if sub.UserType != "member" || sub.Reason != "delegated" || skip[subID] {
+			continue
+		}
+		if inbox.QuietsAgentWork(sub.Reason, prefs[subID], nil) {
 			continue
 		}
 		if issue.ParentIssueID != nil {

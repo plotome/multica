@@ -57,3 +57,31 @@ func TestIssueOwner_IsSomeoneElses(t *testing.T) {
 		t.Error("a squad's issue is someone else's")
 	}
 }
+
+func TestQuietsAgentWork(t *testing.T) {
+	all := map[string]string{OthersIssuesPref: "all"}
+	cases := []struct {
+		name     string
+		reason   string
+		prefs    map[string]string
+		agentRun bool
+		want     bool
+	}{
+		{"filed by an agent", "delegated", nil, false, true},
+		{"commented on an agent's issue", "commenter", nil, true, true},
+		{"mentioned in an agent's issue", "mentioned", nil, true, true},
+		{"commented on a person's issue", "commenter", nil, false, false},
+		{"filed it themselves", "creator", nil, true, false},
+		{"follows it by hand", "manual", nil, true, false},
+		{"unknown reason", "some_future_reason", nil, true, false},
+		{"others_issues=all, delegated", "delegated", all, true, false},
+		{"others_issues=all, commenter", "commenter", all, true, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := QuietsAgentWork(c.reason, c.prefs, func() bool { return c.agentRun }); got != c.want {
+				t.Fatalf("QuietsAgentWork(%q) = %v, want %v", c.reason, got, c.want)
+			}
+		})
+	}
+}

@@ -357,8 +357,15 @@ func (d *Daemon) prunePersistentLocalWorktrees(ctx context.Context, stats *gcSta
 		if !ok {
 			continue
 		}
+		// A declared environment can outlive the run that started it here.
+		releaseReservation, ok := d.environments.reserveRemoval(record.EntryRoot)
+		if !ok {
+			release()
+			continue
+		}
 		bytes := dirSize(record.EntryRoot)
 		err := execenv.RemovePersistentLocalWorktree(record, d.logger)
+		releaseReservation()
 		release()
 		var operatorErr *execenv.PersistentWorktreeOperatorError
 		if errors.As(err, &operatorErr) {

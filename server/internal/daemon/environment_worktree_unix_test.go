@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
 )
 
@@ -188,5 +190,45 @@ done
 	}
 	if got := gitOK(t, repo, "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 1 {
 		t.Fatalf("worktrees still registered:\n%s", got)
+	}
+}
+
+// Persistent worktrees are reclaimed by GC rather than Finalize, so GC has to
+// leave one alone while an environment still runs from it.
+func TestPrunePersistentLocalWorktreesKeepsOneServingAnEnvironment(t *testing.T) {
+	issueID := "11112222-3333-4444-5555-000000000009"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/daemon/issues/"+issueID+"/gc-check", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(IssueGCStatus{Status: "done"})
+	})
+	d := newGCTestDaemon(t, mux)
+	d.cfg.GCPersistentLocalWorktreeTTL = 24 * time.Hour
+	d.environments = newEnvironmentService(d.cfg, &recordingEnvironmentReporter{}, nil, d.logger)
+	_, record := createPersistentGCWorktree(t, d, string(execenv.GCKindIssue), issueID)
+	if err := os.MkdirAll(filepath.Join(record.WorktreePath, ".multica"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config := "[environments.preview]\nurl = \"\"\nstart = \"exec sleep 300\"\n"
+	if err := os.WriteFile(filepath.Join(record.WorktreePath, ".multica", "environments.toml"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	owner := localenv.Task{TaskID: "task-1", IssueID: issueID, WorkspaceID: record.WorkspaceID, RootDir: record.WorktreePath}
+	if _, err := d.environments.manager.Start(owner, record.WorktreePath, "preview", os.Getenv("PATH")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.environments.manager.Stop(owner, "preview") })
+
+	stats := &gcStats{}
+	d.prunePersistentLocalWorktrees(t.Context(), stats)
+	if _, err := os.Stat(record.WorktreePath); err != nil || stats.persistentWorktreesReclaimed != 0 {
+		t.Fatalf("reclaimed %d worktrees under a running environment: %v", stats.persistentWorktreesReclaimed, err)
+	}
+
+	if _, err := d.environments.manager.Stop(owner, "preview"); err != nil {
+		t.Fatal(err)
+	}
+	d.prunePersistentLocalWorktrees(t.Context(), stats)
+	if _, err := os.Stat(record.EntryRoot); !os.IsNotExist(err) || stats.persistentWorktreesReclaimed != 1 {
+		t.Fatalf("reclaimed %d after the environment stopped: %v", stats.persistentWorktreesReclaimed, err)
 	}
 }

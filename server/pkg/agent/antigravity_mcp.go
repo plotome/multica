@@ -389,7 +389,7 @@ func antigravityMcpNameClashes(servers map[string]any, globalPath, cwd string) m
 }
 
 // antigravityInjectedMcpClashError refuses the run when one of the clashes is
-// over a server Multica added itself.
+// over a server Multica added itself or guards.
 func antigravityInjectedMcpClashError(clashes map[string][]string, injected []string) error {
 	blocked := map[string][]string{}
 	for _, name := range injected {
@@ -400,7 +400,7 @@ func antigravityInjectedMcpClashError(clashes map[string][]string, injected []st
 	if len(blocked) == 0 {
 		return nil
 	}
-	return fmt.Errorf("antigravity MCP server %s is added to this run by Multica, and agy would start its own entry with the same name instead, with that entry's credentials; rename or remove the entry in every file listed", antigravityMcpClashList(blocked))
+	return fmt.Errorf("antigravity MCP server %s is added to this run by Multica or guarded by it, and agy would start its own entry with the same name instead, with that entry's command and credentials; rename or remove the entry in every file listed", antigravityMcpClashList(blocked))
 }
 
 // antigravityMcpClashList formats clashes as "`name` (file and file), ...".

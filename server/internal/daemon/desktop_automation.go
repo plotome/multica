@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 )
@@ -80,6 +83,38 @@ func guardTaskDesktopAutomation(provider, cliVersion string, config json.RawMess
 	}
 	managed, err = mergeTaskRemoteMCPConfig(config, overlay)
 	return managed, nil, err
+}
+
+// guardedDesktopAutomationServers names the servers in a guarded managed config
+// that start from the guarded root.
+func guardedDesktopAutomationServers(config json.RawMessage) ([]string, error) {
+	if len(bytes.TrimSpace(config)) == 0 {
+		return nil, nil
+	}
+	guardRoot, err := execenv.DesktopAutomationGuardRoot()
+	if err != nil {
+		return nil, err
+	}
+	var document struct {
+		MCPServers map[string]map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(config, &document); err != nil {
+		return nil, fmt.Errorf("guard computer use: parse MCP config: %w", err)
+	}
+	inGuardRoot := func(value any) bool {
+		path, ok := value.(string)
+		return ok && strings.HasPrefix(path, guardRoot+string(filepath.Separator))
+	}
+	var names []string
+	for name, entry := range document.MCPServers {
+		command, _ := entry["command"].([]any)
+		args, _ := entry["args"].([]any)
+		if inGuardRoot(entry["command"]) || slices.ContainsFunc(command, inGuardRoot) || slices.ContainsFunc(args, inGuardRoot) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // sessionMCPConfigBuilder rebuilds a task's MCP config for one session proxy slot.

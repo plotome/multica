@@ -170,8 +170,9 @@ type ExecOptions struct {
 	McpOverlay json.RawMessage
 
 	// InjectedMcpServers names the servers in McpConfig that Multica added to
-	// the run itself (Connected Apps, plugins) rather than the user. They act
-	// with the run's own account, so a backend whose CLI may start a same-name
+	// the run itself (Connected Apps, plugins) rather than the user, or rewrote
+	// to a guarded computer-use launcher. They act with the run's own account or
+	// under its approval guard, so a backend whose CLI may start a same-name
 	// entry of its own must refuse the run instead. Only antigravity needs it.
 	InjectedMcpServers []string
 	// ThinkingLevel is the runtime-native reasoning/effort value (e.g.

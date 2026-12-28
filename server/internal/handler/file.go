@@ -946,8 +946,8 @@ func (h *Handler) writeSignedAttachmentMetadata(w http.ResponseWriter, r *http.R
 			actorTaskID = strings.TrimSpace(r.Header.Get("X-Task-ID"))
 		}
 		now := time.Now()
-		resp.DownloadURL = attachmentActorCapabilityPath(resp.ID, actorUserID, actorTaskID, now, false)
-		resp.AttachmentDownloadURL = attachmentActorCapabilityPath(resp.ID, actorUserID, actorTaskID, now, true)
+		resp.DownloadURL = attachmentActorCapabilityPath(resp.ID, actorUserID, actorTaskID, now, h.attachmentDownloadURLTTL(), false)
+		resp.AttachmentDownloadURL = attachmentActorCapabilityPath(resp.ID, actorUserID, actorTaskID, now, 0, true)
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -903,6 +904,12 @@ func TestProjectChatAttachment_CloudModesUseRevocableProxyLinks(t *testing.T) {
 			for _, link := range []string{metaResp.DownloadURL, metaResp.AttachmentDownloadURL, dlMetaResp.DownloadURL, dlMetaResp.AttachmentDownloadURL} {
 				redeem(link, http.StatusOK)
 			}
+			// Previews stream with Range requests for longer than a download takes to start.
+			if preview, err := url.Parse(metaResp.DownloadURL); err != nil {
+				t.Fatal(err)
+			} else if exp, err := strconv.ParseInt(preview.Query().Get("exp"), 10, 64); err != nil || time.Until(time.Unix(exp, 0)) < h.attachmentDownloadURLTTL()-time.Minute {
+				t.Errorf("preview link expires at %d (%v), want the stream TTL %s", exp, err, h.attachmentDownloadURLTTL())
+			}
 
 			// Revoke B -> all 4 pre-revocation capability links AND /download immediately return 404.
 			revokeReq := withURLParams(withMemberEvalCtx(t, newRequest(http.MethodDelete, "/api/projects/"+project.ID+"/members/"+memberB, nil), testUserID), "id", project.ID, "userId", memberB)
@@ -942,8 +949,9 @@ func TestAttachmentActorCapability_VerifyAndTamperRejection(t *testing.T) {
 	otherUser := "01a2bbbd-0000-7000-8000-000000000003"
 	taskID := "01a2bbbd-0000-7000-8000-000000000004"
 
-	loadURL := attachmentActorCapabilityPath(attID, userID, "", now, false)
-	dlURL := attachmentActorCapabilityPath(attID, userID, taskID, now, true)
+	loadURL := attachmentActorCapabilityPath(attID, userID, "", now, 0, false)
+	dlURL := attachmentActorCapabilityPath(attID, userID, taskID, now, 45*time.Minute, true)
+	streamURL := attachmentActorCapabilityPath(attID, userID, "", now, 45*time.Minute, false)
 
 	parseQ := func(raw string) url.Values {
 		u, err := url.Parse(raw)
@@ -951,6 +959,14 @@ func TestAttachmentActorCapability_VerifyAndTamperRejection(t *testing.T) {
 			t.Fatalf("parse %q: %v", raw, err)
 		}
 		return u.Query()
+	}
+
+	// A streamed preview lasts for the configured TTL; a download never does.
+	if got, want := parseQ(streamURL).Get("exp"), strconv.FormatInt(now.Add(45*time.Minute).Unix(), 10); got != want {
+		t.Fatalf("stream exp = %s, want %s", got, want)
+	}
+	if got, want := parseQ(dlURL).Get("exp"), strconv.FormatInt(now.Add(attachmentCapabilityTTL).Unix(), 10); got != want {
+		t.Fatalf("download exp = %s, want %s", got, want)
 	}
 
 	qLoad := parseQ(loadURL)

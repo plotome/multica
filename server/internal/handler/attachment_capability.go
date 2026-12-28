@@ -185,8 +185,13 @@ func signAttachmentCapabilityActor(attachmentID string, exp int64, intent, userI
 // re-verifies live membership and project access before streaming bytes. Used
 // for project-chat attachments across every storage mode so revoking project
 // access invalidates already-minted preview and download links immediately.
-func attachmentActorCapabilityPath(attachmentID, userID, taskID string, now time.Time, forceDownload bool) string {
-	exp := now.Add(attachmentCapabilityTTL).Unix()
+// ttl applies to the load-intent link, which has to outlast streamed playback;
+// the forced download starts at once and keeps attachmentCapabilityTTL.
+func attachmentActorCapabilityPath(attachmentID, userID, taskID string, now time.Time, ttl time.Duration, forceDownload bool) string {
+	if ttl <= 0 || forceDownload {
+		ttl = attachmentCapabilityTTL
+	}
+	exp := now.Add(ttl).Unix()
 	intent := ""
 	if forceDownload {
 		intent = attachmentCapabilityDownloadIntent

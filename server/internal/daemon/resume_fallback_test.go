@@ -37,10 +37,13 @@ while IFS= read -r line; do
     *'"method":"thread/resume"'*)
       if [ "$CODEX_TEST_MODE" != warm ]; then
         printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"thread not found"}}\n' "$id"
-        thread=fresh
+        thread="fresh-$CODEX_TEST_MODE"
         continue
       fi;;
-    *'"method":"thread/start"'*) ;;
+    *'"method":"thread/start"'*)
+      # A persistent conversation home retries in a new process, which never saw
+      # the rejected resume. A new thread still gets a new ID, unique per run.
+      case "$CODEX_TEST_MODE" in inline|native) thread="fresh-$CODEX_TEST_MODE";; esac;;
     *'"method":"skills/list"'*)
       if [ "$CODEX_TEST_MODE" = native ]; then
         printf '{"jsonrpc":"2.0","id":%s,"result":{"data":[{"skills":[{"name":"review-code","enabled":true,"path":"%s/skills/review-code/SKILL.md"}]}]}}\n' "$id" "$CODEX_HOME"
@@ -105,7 +108,7 @@ done
 		reject := mode != "warm"
 		wantSession, want := "prior", 0
 		if reject {
-			wantSession, want = "fresh", 1
+			wantSession, want = "fresh-"+mode, 1
 		}
 		run, err := d.runTask(t.Context(), task, "codex", 0, logger)
 		if err != nil || run.Status != "completed" || run.SessionID != wantSession {

@@ -10246,6 +10246,15 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if err != nil {
 		return TaskResult{}, err
 	}
+	if provider == "antigravity" {
+		// agy starts its own same-name entry instead of the managed one, which
+		// would swap a guarded launcher for an unguarded one.
+		guarded, err := guardedDesktopAutomationServers(effectiveMcpConfig)
+		if err != nil {
+			return TaskResult{}, err
+		}
+		injectedMcpServers = append(injectedMcpServers, guarded...)
+	}
 	buildSessionMCPConfig = guardSessionMCPConfig(buildSessionMCPConfig, provider, resolvedVersion, agentCustomEnvForMCP, claudeMcpOverlayOnly)
 	// Decode openclaw-specific runtime_config knobs once so reuse / prepare /
 	// ExecOptions all see the same mode + gateway pin (issue #3260). Parse
@@ -10879,7 +10888,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		freshTaskCtx.AgentSkills = originalSkillContext
 		preparedNames, err := execenv.PrepareFreshCodexConversationHome(home, execenv.CodexHomeOptions{
 			CodexVersion: codexVersion, CodexCustomArgs: codexSandboxArgs,
-		}, freshTaskCtx, taskLog)
+		}, freshTaskCtx, taskLog, env.SkillDirectories)
 		if err != nil {
 			return err
 		}

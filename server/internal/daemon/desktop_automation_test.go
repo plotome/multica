@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -113,6 +114,15 @@ func TestDesktopAutomationGuardManagedConfig(t *testing.T) {
 				t.Errorf("%s %s = %q, want %q", provider, name, got[name], value)
 			}
 		}
+	}
+
+	// Antigravity refuses a run whose own entry would replace one of these.
+	managed, _, err := guardTaskDesktopAutomation("antigravity", "", merged, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names, err := guardedDesktopAutomationServers(managed); err != nil || !slices.Equal(names, []string{"lcu", "path", "renamed"}) {
+		t.Fatalf("guarded servers = %v, %v", names, err)
 	}
 
 	// Unrelated configuration passes through byte for byte.

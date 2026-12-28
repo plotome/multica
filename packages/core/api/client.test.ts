@@ -2758,6 +2758,24 @@ describe("ApiClient explicit workspace targeting", () => {
     expect(slugHeaderOf(fetchMock)).toBe("proxima-centauri");
   });
 
+  // The cached list is kept per workspace, so a refetch after a switch must
+  // still ask for the workspace the list belongs to.
+  it("binds the workflow list to the given workspace id", async () => {
+    const fetchMock = stubOk({ workflows: [] });
+    const controller = new AbortController();
+    await new ApiClient("https://api.example.test").listIssueWorkflows({
+      workspaceId: "ws-source",
+      signal: controller.signal,
+    });
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit & { headers: Record<string, string> };
+    expect(init.headers["X-Workspace-ID"]).toBe("ws-source");
+    expect(init.headers["X-Workspace-Slug"]).toBe("");
+    // Requests also carry a timeout, so the signal is combined rather than passed as is.
+    expect(init.signal?.aborted).toBe(false);
+    controller.abort();
+    expect(init.signal?.aborted).toBe(true);
+  });
+
   // A chat send that started in one workspace must land there even if the
   // user switches workspaces while the request is in flight.
   it("binds chat session creation and sends to the given workspace id", async () => {
@@ -4268,4 +4286,19 @@ describe("listRecentDesktopClients schema validation", () => {
       expect(await client.listRecentDesktopClients()).toEqual({ clients: [] });
     }
   });
+});
+
+it("keeps browser subscription secrets out of the request observer and fails closed on schema drift", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ active: "yes" })));
+  const onStart = vi.fn();
+  setApiRequestObserver({ onStart, onEnd: vi.fn() });
+  try {
+    const client = new ApiClient("https://api.example.test");
+    await expect(client.browserPush({ action: "subscribe", user_id: "member",
+      subscription: { endpoint: "https://example.org/private" } }))
+      .resolves.toEqual({ public_key: "", active: false });
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ body: null }));
+  } finally {
+    setApiRequestObserver(null);
+  }
 });

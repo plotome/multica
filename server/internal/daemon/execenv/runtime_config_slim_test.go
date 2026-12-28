@@ -68,18 +68,19 @@ func TestRuntimeBriefSlimLengthAndKeyRulesByKind(t *testing.T) {
 	// Length ceilings: non-issue kinds stay substantially smaller than issue
 	// because detailed issue manuals are deferred to --help / multica-platform.
 	// Chat has a little more room for upstream's notes on resumed copies of these
-	// instructions (#13552) and on searching stored messages (#13592).
-	if len(rendered["chat"]) >= 10250 {
-		t.Errorf("chat brief grew too large: %d bytes (want < 10250)", len(rendered["chat"]))
+	// instructions (#13552) and on searching stored messages (#13592). Every kind
+	// that lists skills also says where their files are installed (#13103).
+	if len(rendered["chat"]) >= 10450 {
+		t.Errorf("chat brief grew too large: %d bytes (want < 10450)", len(rendered["chat"]))
 	}
 	if !strings.Contains(rendered["chat"], "multica chat search") {
 		t.Error("chat brief does not say how to search earlier messages")
 	}
-	if len(rendered["doc_comment"]) >= 10000 {
-		t.Errorf("doc discussion brief grew too large: %d bytes (want < 10000)", len(rendered["doc_comment"]))
+	if len(rendered["doc_comment"]) >= 10200 {
+		t.Errorf("doc discussion brief grew too large: %d bytes (want < 10200)", len(rendered["doc_comment"]))
 	}
-	if len(rendered["run_only"]) >= 10000 {
-		t.Errorf("run_only brief grew too large: %d bytes (want < 10000)", len(rendered["run_only"]))
+	if len(rendered["run_only"]) >= 10300 {
+		t.Errorf("run_only brief grew too large: %d bytes (want < 10300)", len(rendered["run_only"]))
 	}
 	if len(rendered["quick-create"]) >= 7000 {
 		t.Errorf("quick-create brief grew too large: %d bytes (want < 7000)", len(rendered["quick-create"]))

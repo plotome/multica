@@ -275,14 +275,15 @@ func (l *CodexConversationHomeLease) StartFreshGeneration() error {
 }
 
 // PrepareFreshCodexConversationHome refreshes only the new home, without
-// replaying the worktree or mutating the previous generation's databases.
-func PrepareFreshCodexConversationHome(home string, opts CodexHomeOptions, task TaskContextForEnv, logger *slog.Logger) ([]string, error) {
+// replaying the worktree or mutating the previous generation's databases. It
+// points installed, keyed by skill ID, at the new home's skill directories.
+func PrepareFreshCodexConversationHome(home string, opts CodexHomeOptions, task TaskContextForEnv, logger *slog.Logger, installed map[string]string) ([]string, error) {
 	opts.ConversationHome = true
 	opts.ResumeSessionID = ""
 	if err := prepareCodexHomeWithOpts(home, opts, logger); err != nil {
 		return nil, err
 	}
-	return hydratePersistentCodexSkills(home, task.AgentSkills, task.DisabledRuntimeSkills, logger)
+	return hydratePersistentCodexSkillsTracked(home, task.AgentSkills, task.DisabledRuntimeSkills, logger, installed)
 }
 
 func validateLeasedCodexHome(home string) error {

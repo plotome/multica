@@ -188,6 +188,7 @@
     "server/internal/daemon/gc_codex_conversation_test.go",
     "server/internal/daemon/gc_codex_home.go",
     "server/internal/daemon/gc_test.go",
+    "server/internal/daemon/resume_fallback_test.go",
     "server/internal/handler/private_project_test.go",
     "server/pkg/agent/acp_session.go",
     "server/pkg/agent/agent.go",
@@ -480,6 +481,7 @@
     "server/internal/daemon/execenv/codex_runtime_config.go",
     "server/internal/daemon/execenv/desktop_automation_guard.go",
     "server/pkg/agent/agent.go",
+    "server/pkg/agent/antigravity_mcp.go",
     "server/pkg/agent/claude_mcp_overlay_test.go",
     "server/pkg/agent/claude_process.go"
   ],
@@ -551,6 +553,7 @@
     "server/internal/handler/file_upload_limits.go",
     "server/internal/handler/file_upload_limits_test.go",
     "server/internal/handler/handler.go",
+    "server/internal/handler/project_chat_attachment_privacy_test.go",
     "server/internal/imagemetadata/dimensions.go",
     "server/internal/imagemetadata/dimensions_test.go",
     "server/internal/storage/s3.go",
@@ -792,6 +795,7 @@
     "server/internal/daemon/config_test.go",
     "server/internal/daemon/daemon.go",
     "server/internal/daemon/daemon_test.go",
+    "server/internal/daemon/environment_worktree_unix_test.go",
     "server/internal/daemon/execenv/execenv.go",
     "server/internal/daemon/execenv/local_worktree.go",
     "server/internal/daemon/execenv/local_worktree_materialize_test.go",
@@ -1034,5 +1038,12 @@
   "task-token-self-inspection": [
     "server/internal/handler/auth.go",
     "server/internal/taskidentitytest/identity_test.go"
+  ],
+  "quiet-agent-work": [
+    "server/cmd/server/agent_work_quiet_test.go",
+    "server/cmd/server/delegated_subscriber_test.go",
+    "server/cmd/server/notification_listeners.go",
+    "server/internal/inbox/tier.go",
+    "server/internal/inbox/tier_test.go"
   ]
 }

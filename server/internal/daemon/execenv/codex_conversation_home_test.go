@@ -86,7 +86,7 @@ func TestFreshCodexConversationHomeReturnsAllocatedSkillNames(t *testing.T) {
 		if err := lease.StartFreshGeneration(); err != nil {
 			t.Fatal(err)
 		}
-		names, err := PrepareFreshCodexConversationHome(lease.Home(), CodexHomeOptions{}, task, testLogger())
+		names, err := PrepareFreshCodexConversationHome(lease.Home(), CodexHomeOptions{}, task, testLogger(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

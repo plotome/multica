@@ -61,12 +61,37 @@ func SubscriptionDelivery(reason string, prefs map[string]string, isSomeoneElses
 	return DeliveryKeyUpdates
 }
 
+// QuietsAgentWork reports whether a member's subscription leaves out the
+// comments agents post while they work the issue among themselves. Every agent
+// in a personal workspace belongs to its one member, so the bystander tier,
+// which asks whether the issue is someone else's, never narrows anything there.
+//
+// It covers subscriptions the member did not ask for: an issue an agent filed
+// on their behalf, and an agent's issue they commented on or were mentioned in.
+// Filing the issue yourself, being its assignee and following it by hand keep
+// every event, and so does others_issues=all. isAgentRun is only called for a
+// reason it can narrow.
+func QuietsAgentWork(reason string, prefs map[string]string, isAgentRun func() bool) bool {
+	if prefs[OthersIssuesPref] == "all" {
+		return false
+	}
+	switch reason {
+	case "delegated":
+		return true
+	case "commenter", "mentioned":
+		return isAgentRun()
+	default:
+		return false
+	}
+}
+
 // IssueOwner is who an issue is assigned to, resolved to the human behind it:
 // the assigned member, or the owner of the assigned agent. A squad assignee
 // has no single owner, so a squad's issue is nobody's own.
 type IssueOwner struct {
 	assigned bool
 	isSquad  bool
+	isAgent  bool
 	ownerID  string
 }
 
@@ -80,6 +105,11 @@ func (o IssueOwner) IsSomeoneElses(userID string) bool {
 // IsSquad reports whether the issue is assigned to a squad.
 func (o IssueOwner) IsSquad() bool {
 	return o.assigned && o.isSquad
+}
+
+// IsAgent reports whether the issue is assigned to an agent.
+func (o IssueOwner) IsAgent() bool {
+	return o.assigned && o.isAgent
 }
 
 // LoadIssueOwner resolves the owner of issue, reading the assigned agent when
@@ -100,7 +130,7 @@ func LoadIssueOwner(ctx context.Context, queries *db.Queries, issue db.Issue) (I
 		if agent.OwnerID.Valid {
 			owner = util.UUIDToString(agent.OwnerID)
 		}
-		return IssueOwner{assigned: true, ownerID: owner}, nil
+		return IssueOwner{assigned: true, isAgent: true, ownerID: owner}, nil
 	case "squad":
 		return IssueOwner{assigned: true, isSquad: true}, nil
 	default:

@@ -646,6 +646,9 @@ func TestDelegatedIssueCreated_NotifiesTheHumanOwner(t *testing.T) {
 	ctx := context.Background()
 	queries := db.New(testPool)
 	agentID, runtimeID := firstFixtureAgent(t)
+	// Agent-filed issues stay quiet by default in this fork (QuietsAgentWork);
+	// this test covers a member who asked for all activity.
+	setOthersIssuesPref(t, testUserID, "all")
 
 	issueCreatedRows := func(issueID string) int {
 		t.Helper()

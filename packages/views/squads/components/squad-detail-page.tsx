@@ -322,12 +322,13 @@ export function SquadDetailPage({ squadId: explicitSquadId }: { squadId?: string
   };
 
   const resetName = () => setNameResetToken((n) => n + 1);
-  const saveName = (next: string) => {
+  const saveName = (next: string, base: string) => {
     const discard = discardNameRef.current;
     discardNameRef.current = false;
     const trimmed = next.trim();
     if (trimmed === squad.name) return;
-    if (!trimmed || discard) {
+    // Back at `base`: the edit was undone, and someone renamed the squad meanwhile.
+    if (!trimmed || discard || trimmed === base) {
       resetName();
       return;
     }

@@ -54,8 +54,10 @@ const (
 	codexRPCProbeTimeout       = 10 * time.Second
 	antigravityVersionTimeout  = 5 * time.Second
 	antigravityUsageTimeout    = 25 * time.Second
-	grokUsageTimeout           = 8 * time.Second
-	claudeAuthStatusTimeout    = 5 * time.Second
+	// `grok usage` starts Grok's background service and makes an authenticated
+	// request, which regularly takes 6-14s.
+	grokUsageTimeout        = 25 * time.Second
+	claudeAuthStatusTimeout = 5 * time.Second
 )
 
 var rateLimitProbeProviders = map[string]bool{
@@ -547,8 +549,10 @@ func isAntigravityEnvelope(env antigravityEnvelope) bool {
 	return env.Status != "" || env.NumTurns > 0 || strings.TrimSpace(env.ConversationID) != "" || len(env.DeniedActions) > 0 || env.Command != nil
 }
 
-func decodeAntigravityEnvelopes(stdout []byte) []antigravityEnvelope {
-	var out []antigravityEnvelope
+// decodeJSONObjects returns every top-level JSON object in stdout that decodes
+// into T, regardless of line layout or surrounding non-JSON text.
+func decodeJSONObjects[T any](stdout []byte) []T {
+	var out []T
 	rest := stdout
 	for len(rest) > 0 {
 		idx := bytes.IndexByte(rest, '{')
@@ -557,11 +561,9 @@ func decodeAntigravityEnvelopes(stdout []byte) []antigravityEnvelope {
 		}
 		rest = rest[idx:]
 		dec := json.NewDecoder(bytes.NewReader(rest))
-		var env antigravityEnvelope
-		if err := dec.Decode(&env); err == nil {
-			if isAntigravityEnvelope(env) {
-				out = append(out, env)
-			}
+		var obj T
+		if err := dec.Decode(&obj); err == nil {
+			out = append(out, obj)
 			consumed := int(dec.InputOffset())
 			if consumed <= 0 {
 				consumed = 1
@@ -570,6 +572,16 @@ func decodeAntigravityEnvelopes(stdout []byte) []antigravityEnvelope {
 			continue
 		}
 		rest = rest[1:]
+	}
+	return out
+}
+
+func decodeAntigravityEnvelopes(stdout []byte) []antigravityEnvelope {
+	var out []antigravityEnvelope
+	for _, env := range decodeJSONObjects[antigravityEnvelope](stdout) {
+		if isAntigravityEnvelope(env) {
+			out = append(out, env)
+		}
 	}
 	return out
 }
@@ -699,13 +711,8 @@ type grokCLIUsageResponse struct {
 }
 
 func parseGrokUsageStdout(stdout []byte, now time.Time) (*RateLimitSnapshot, error) {
-	for _, rawLine := range bytes.Split(stdout, []byte("\n")) {
-		line := bytes.TrimSpace(rawLine)
-		if len(line) == 0 || line[0] != '{' {
-			continue
-		}
-		var resp grokCLIUsageResponse
-		if err := json.Unmarshal(line, &resp); err != nil || resp.Status != "ok" || resp.UsedPercent == nil {
+	for _, resp := range decodeJSONObjects[grokCLIUsageResponse](stdout) {
+		if resp.Status != "ok" || resp.UsedPercent == nil {
 			continue
 		}
 		pct := clampPercent(*resp.UsedPercent)

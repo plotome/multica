@@ -85,7 +85,7 @@ func multicaGHCommand() string {
 func writeBackgroundTaskSafetySlim(b *strings.Builder, provider string, kind taskKind) {
 	b.WriteString("## Background Task Safety\n\n")
 	if provider == "antigravity" {
-		b.WriteString("Multica marks the task terminal when the `agy -p` process exits — any run-owned work still active is orphaned, its result lost, and the final comment you meant to post never sends. Non-daemon `task-XXX` commands and subagents managed by agy keep `agy -p` alive and deliver completion notifications in the same process. Stop calling tools and yield the model subturn while waiting, without polling `manage_task` or task logs. Processes detached from agy (such as `&` or `nohup`) have no such wakeup; an issue or chat wakeup (`multica issue wakeup create` / `multica chat wakeup create`) is different — the platform stores it and starts a new run later. For detached work, never background-and-yield: collect required results inside foreground tool calls that block to completion, run unobservable work synchronously, and never end a turn \"standing by\" for something to finish — that message becomes your final output.\n\n")
+		b.WriteString("Multica marks the task terminal when the `agy` process exits — any run-owned work still active is orphaned, its result lost, and the final comment you meant to post never sends. Non-daemon `task-XXX` commands and subagents managed by agy keep `agy` alive and deliver completion notifications in the same process. Stop calling tools and yield the model subturn while waiting, without polling `manage_task` or task logs. Processes detached from agy (such as `&` or `nohup`) have no such wakeup; an issue or chat wakeup (`multica issue wakeup create` / `multica chat wakeup create`) is different — the platform stores it and starts a new run later. For detached work, never background-and-yield: collect required results inside foreground tool calls that block to completion, run unobservable work synchronously, and never end a turn \"standing by\" for something to finish — that message becomes your final output.\n\n")
 	} else if provider == "claude" {
 		b.WriteString("When Claude Code reports session state, a non-ambient background task it tracks itself keeps the run open until it ends and its report is handled. Stop long-lived work before finishing. Without session state, the run ends at your first result and fails if a non-ambient tracked task is still running then on current CLIs. Older one-shot CLIs can still finish queued reports. If unsure which applies, collect required results inside foreground tool calls. Anything you start outside that tracking is detached: any run-owned work still active is orphaned at run end. There is no background-completion wakeup, whatever a tool response promises. A platform wakeup (`multica issue wakeup create` / `multica chat wakeup create`) starts a later run. Never background-and-yield untracked work: use foreground tool calls that block, run unobservable work synchronously, and never end a turn \"standing by\".\n\n")
 	} else {
@@ -165,6 +165,52 @@ func BuildOnBehalfOfBlock(name, email string) string {
 		fmt.Fprintf(&b, "You are acting on behalf of **%s**. ", safeName)
 	}
 	b.WriteString("Apply any person-specific privacy or access rules in your instructions to this person. Your Multica credentials and access remain scoped to the runtime owner; do not assume this person can access everything you can.\n\n")
+	return b.String()
+}
+
+// projectChatLocaleDisplayLabel maps canonical Multica UI locale tags to a
+// clear prompt label. Keep in sync with supportedUILocales in internal/service.
+func projectChatLocaleDisplayLabel(locale string) string {
+	switch strings.TrimSpace(locale) {
+	case "en":
+		return "English (en)"
+	case "zh-Hans":
+		return "Simplified Chinese (zh-Hans)"
+	case "zh-Hant":
+		return "Traditional Chinese (zh-Hant)"
+	case "ja":
+		return "Japanese (ja)"
+	case "ko":
+		return "Korean (ko)"
+	case "fr":
+		return "French (fr)"
+	case "es":
+		return "Spanish (es)"
+	case "ru":
+		return "Russian (ru)"
+	case "pt-BR":
+		return "Brazilian Portuguese (pt-BR)"
+	default:
+		safe := sanitizeNameForBriefMarkdown(locale)
+		if safe == "" {
+			return ""
+		}
+		return safe
+	}
+}
+
+// BuildProjectChatMemberLanguageBlock renders the project chat member's saved
+// UI language in per-turn context (delta-gated by sessionContextLedger so
+// unchanged resumed turns pay 0 bytes and the cached brief prefix stays stable).
+// Returns "" when no explicit UI locale is known.
+func BuildProjectChatMemberLanguageBlock(locale string) string {
+	label := projectChatLocaleDisplayLabel(locale)
+	if label == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Member UI Language\n\n")
+	fmt.Fprintf(&b, "This member's UI language is %s. Use it as the fallback language for this private project chat when there is no prior conversation language basis yet; otherwise honor this member's explicit reply-language instruction (and its scope) or follow their current conversation language.\n\n", label)
 	return b.String()
 }
 
@@ -1158,9 +1204,10 @@ func builtinSlug(skills []SkillContextForEnv, name string) (string, bool) {
 	return "", false
 }
 
-// writeSkills keeps native discovery's names-only index, except for TRAE:
-// its task-local skills need descriptions and file-loading instructions when
-// the runtime does not discover them.
+// writeSkills keeps native discovery's names-only index plus the directory the
+// skills are installed in, except for TRAE: its task-local skills need
+// descriptions and file-loading instructions when the runtime does not
+// discover them.
 func writeSkills(b *strings.Builder, provider string, ctx TaskContextForEnv) {
 	skills := briefSkills(ctx.AgentSkills)
 	if len(skills) == 0 {
@@ -1176,6 +1223,14 @@ func writeSkills(b *strings.Builder, provider string, ctx TaskContextForEnv) {
 		fmt.Fprintf(b, "- **%s**\n", skill.Name)
 	}
 	b.WriteString("\n")
+	// Instructions may name a skill's script without loading the skill, and a
+	// bare name then sends the agent searching the whole filesystem (#13103).
+	// The path stays relative so the brief is identical in every work directory
+	// (MUL-5377). Runtimes that load skills from a private per-task home report
+	// another delivery location and get no hint.
+	if dir := filepath.ToSlash(skillsDirPath("", provider)); dir == SkillDeliveryLocation("", provider) {
+		fmt.Fprintf(b, "Skill files, including scripts, are under `%s/<listed name>/` in the task's initial working directory; look there instead of searching from `/`.\n\n", dir)
+	}
 	platformSlug, _ := builtinSlug(skills, platformSkillName)
 	// One recall hint for the platform skill, because it is the only listed
 	// skill whose trigger is "the platform itself" rather than a task the

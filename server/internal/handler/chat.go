@@ -1433,10 +1433,13 @@ type PendingChatTaskResponse struct {
 	// as today's bare "Waiting for local directory".
 	WaitReason string `json:"wait_reason,omitempty"`
 	// RetryAt is when a deferred retry starts. Emitted only while it waits.
-	RetryAt       string                   `json:"retry_at,omitempty"`
-	SupportsQueue bool                     `json:"supports_queue"`
-	CanSupplement bool                     `json:"can_supplement"`
-	QueuedTasks   []QueuedChatTaskResponse `json:"queued_tasks,omitempty"`
+	RetryAt string `json:"retry_at,omitempty"`
+	// NeedsVerificationFrom is the user whose two-step verification the task
+	// waits for (status "deferred"); empty when it waits for none.
+	NeedsVerificationFrom string                   `json:"needs_verification_from,omitempty"`
+	SupportsQueue         bool                     `json:"supports_queue"`
+	CanSupplement         bool                     `json:"can_supplement"`
+	QueuedTasks           []QueuedChatTaskResponse `json:"queued_tasks,omitempty"`
 }
 
 // waitReasonForStatus gates the stored hold text on the status it describes.
@@ -1874,15 +1877,20 @@ func (h *Handler) GetPendingChatTask(w http.ResponseWriter, r *http.Request) {
 	if head.Status == "deferred" {
 		retryAt = timestampToString(head.FireAt)
 	}
+	needsVerificationFrom := ""
+	if head.NeedsVerification {
+		needsVerificationFrom = uuidToString(head.OriginatorUserID)
+	}
 	writeJSON(w, http.StatusOK, PendingChatTaskResponse{
-		RetryAt:       retryAt,
-		TaskID:        uuidToString(head.ID),
-		Status:        head.Status,
-		CreatedAt:     timestampToString(head.CreatedAt),
-		WaitReason:    waitReasonForStatus(head.Status, head.WaitReason),
-		SupportsQueue: true,
-		CanSupplement: activeRunningTaskID.Valid && h.canSupplementChatTask(r, session, activeRunningTaskID, "running"),
-		QueuedTasks:   queued,
+		RetryAt:               retryAt,
+		NeedsVerificationFrom: needsVerificationFrom,
+		TaskID:                uuidToString(head.ID),
+		Status:                head.Status,
+		CreatedAt:             timestampToString(head.CreatedAt),
+		WaitReason:            waitReasonForStatus(head.Status, head.WaitReason),
+		SupportsQueue:         true,
+		CanSupplement:         activeRunningTaskID.Valid && h.canSupplementChatTask(r, session, activeRunningTaskID, "running"),
+		QueuedTasks:           queued,
 	})
 }
 
@@ -1903,7 +1911,8 @@ func (h *Handler) canSupplementChatTask(r *http.Request, session db.ChatSession,
 		return false
 	}
 	agent, err := h.Queries.GetAgent(r.Context(), session.AgentID)
-	return err == nil && h.canInvokeAgent(r.Context(), agent, actorType, actorID, userID, uuidToString(session.WorkspaceID))
+	return err == nil && h.canInvokeAgent(r.Context(), agent, actorType, actorID, userID, uuidToString(session.WorkspaceID)) &&
+		h.TaskService.MayReachTask(r.Context(), parseUUID(userID), taskID)
 }
 
 // System kickoff and automated project check-in turns are never user-editable

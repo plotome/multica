@@ -57,6 +57,7 @@ export type {
   AgentActivityBucket,
   AgentRunCount,
   WorkspaceWorkingAgent,
+  AgentName,
   WorkspaceWorkingAgentType,
   WorkspaceWorkingAgentMineRelation,
   TaskFailureReason,
@@ -160,6 +161,7 @@ export type {
   PasskeyRegistration,
   PasskeySignInAnswer,
 } from "./two-factor";
+export type { HeldRun, RunVerification, RunVerificationMachine } from "./run-verification";
 export type {
   PluginInstallation,
   PluginConfigField,

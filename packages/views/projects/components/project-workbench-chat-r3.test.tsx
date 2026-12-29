@@ -156,8 +156,9 @@ vi.mock("../../chat/components/use-chat-annotations", () => ({
     revealSourceRef: { current: null },
   }),
 }));
-vi.mock("../../chat/components/chat-wakeups", () => ({
+vi.mock("../../chat/components/chat-wakeups", async () => ({
   useChatWakeups: () => [],
+  CheckinCardContext: (await import("react")).createContext(null),
 }));
 vi.mock("../../chat/components/use-chat-task-actions", () => ({
   useChatTaskActions: () => ({

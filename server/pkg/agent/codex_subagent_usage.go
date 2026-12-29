@@ -3,6 +3,9 @@ package agent
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -96,10 +99,20 @@ func parseCodexSubagentRolloutSince(path string, startTime time.Time) map[string
 	previousFound := false
 	afterStartBoundary := false
 
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 256*1024), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Bytes()
+	// A line carrying a large tool result must not hide the records after it,
+	// so read like parseCodexSessionFileSince does.
+	reader := bufio.NewReaderSize(f, 256*1024)
+	for {
+		line, err := readAgentStreamLine(reader)
+		if errors.Is(err, bufio.ErrTooLong) {
+			continue
+		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				slog.Warn("codex subagent rollout read failed", "path", path, "error", err)
+			}
+			break
+		}
 		if !bytesContainsStr(line, "token_count") && !bytesContainsStr(line, "turn_context") {
 			continue
 		}

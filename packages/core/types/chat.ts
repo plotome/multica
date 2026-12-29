@@ -377,6 +377,8 @@ export interface ChatPendingTask {
   wait_reason?: string;
   /** When a `deferred` retry starts. Set only while it waits; absent on older servers. */
   retry_at?: string;
+  /** Whose two-step verification a `deferred` task waits for; absent when it waits for none. */
+  needs_verification_from?: string;
   /** Explicit capability gate; absent on servers predating follow-up queues. */
   supports_queue?: boolean;
   /** This caller can add text to the exact running turn; absent on older servers. */

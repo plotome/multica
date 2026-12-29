@@ -398,7 +398,9 @@
     "server/internal/service/task.go",
     "server/pkg/agent/agent.go",
     "server/pkg/db/queries/issue.sql",
-    "server/pkg/db/queries/workspace_delete.sql"
+    "server/pkg/db/queries/workspace_delete.sql",
+    "server/internal/handler/run_verification_test.go",
+    "server/internal/handler/storage_cleanup_unused_test.go"
   ],
   "device-owner-application-approvals": [
     "packages/core/agents/elicitation-queries.ts",
@@ -764,7 +766,8 @@
     "server/migrations/1077_two_factor_run_protection.up.sql",
     "server/migrations/1090_share_link_code_hash.down.sql",
     "server/migrations/1098_two_factor_run_protection.up.sql",
-    "server/pkg/db/queries/agent.sql"
+    "server/pkg/db/queries/agent.sql",
+    "server/internal/migrations/share_link_code_hash_migration_test.go"
   ],
   "mini-selfhost-build": [
     ".github/workflows/mini-selfhost-rebuild.yml",

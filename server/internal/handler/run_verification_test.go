@@ -612,10 +612,11 @@ func (m protectedMachine) addAutopilot(t *testing.T) string {
 
 func TestEnvironmentCommandsOnAProtectedMachine(t *testing.T) {
 	m := newProtectedMachine(t)
-	f := newEnvironmentControlFixture(t)
+	// A runtime cannot move to another machine, so it starts out on this one.
+	f := newEnvironmentControlFixture(t, testutil.Cols{"daemon_id": m.daemonID})
 	f.report(t, true, webEnvironment("running"))
 	envID := f.env(t, "web").ID
-	dbfx.Exec(t, `UPDATE agent_runtime SET owner_id = $2, daemon_id = $3 WHERE id = $1`, f.runtimeID, m.owner, m.daemonID)
+	dbfx.Exec(t, `UPDATE agent_runtime SET owner_id = $2 WHERE id = $1`, f.runtimeID, m.owner)
 	command := func(action, secret string) *testutil.Response {
 		req := inSession(newRequestAs(m.owner, http.MethodPost, "/", nil), m.owner)
 		return f.command(t, withProof(t, req, m.owner, secret), action, envID)

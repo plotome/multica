@@ -379,6 +379,7 @@ var storageCleanupIgnoredColumns = map[string]string{
 	"chat_session.rolling_summary":                   "summary of chat_message, which is read",
 	"client_usage_daily.provider_summary":            "usage figures",
 	"comment_delivery_obligation.comment_content":    "copy of comment.content, which is read",
+	"device_maintenance_event.body":                  "audit of a device update",
 	"doc_revision.content":                           "merge base of a live edit, not shown",
 	"github_installation.account_avatar_url":         "GitHub address",
 	"github_pending_installation.account_avatar_url": "GitHub address",

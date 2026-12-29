@@ -55,8 +55,8 @@ func TestShareLinkCodeHashMigrationConvertsExistingLinks(t *testing.T) {
 	insert("short", after, now.Add(24*time.Hour), 5, 2)
 	insert("long", after, now.Add(365*24*time.Hour), nil, 0)
 
-	applyMigrationFile(t, ctx, conn.Conn(), "1069_share_link_code_hash.up.sql")
-	applyMigrationFile(t, ctx, conn.Conn(), "1070_share_link_code_hash_uidx.up.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "1090_share_link_code_hash.up.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "1091_share_link_code_hash_uidx.up.sql")
 
 	for _, want := range []struct {
 		code    string
@@ -96,15 +96,15 @@ func TestShareLinkCodeHashMigrationConvertsExistingLinks(t *testing.T) {
 
 	// Rolling back would lose a sealed code, so it is refused until the code
 	// is back in plaintext.
-	down, err := os.ReadFile("../../migrations/1069_share_link_code_hash.down.sql")
+	down, err := os.ReadFile("../../migrations/1090_share_link_code_hash.down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	applyMigrationFile(t, ctx, conn.Conn(), "1070_share_link_code_hash_uidx.down.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "1091_share_link_code_hash_uidx.down.sql")
 	exec(`UPDATE workspace_share_link SET code = NULL, code_sealed = '\x01' WHERE code = 'short'`)
 	if _, err := conn.Exec(ctx, string(down)); err == nil {
 		t.Fatal("rollback dropped a sealed code")
 	}
 	exec(`UPDATE workspace_share_link SET code = 'short', code_sealed = NULL WHERE code IS NULL`)
-	applyMigrationFile(t, ctx, conn.Conn(), "1069_share_link_code_hash.down.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "1090_share_link_code_hash.down.sql")
 }

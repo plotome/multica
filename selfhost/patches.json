@@ -1055,23 +1055,6 @@
       "kind": "bugfix",
       "reason": "A coordinator's recovery run started even after the delegating run had repaired the failure, and the server refused the reply its own instructions asked for.",
       "merge_notes": "Cancel at claim time only when the run carries the signal alone and the failed task's issue is closed or a later handoff from the same coordinator run completed; settle the signal first so no sweep replays it. Accept a reply in the signal's own thread, or at top level when it has none. Retire when upstream covers both."
-    },
-    {
-      "id": "quiet-agent-work",
-      "introduced_by": "ed69a2225b387eea2534df8327666fe2fe8fb910",
-      "required_files": [
-        "server/cmd/server/agent_work_quiet_test.go",
-        "server/cmd/server/notification_listeners.go",
-        "server/internal/inbox/tier.go"
-      ],
-      "required_tests": [
-        "TestAgentWorkStaysOutOfTheInbox",
-        "TestQuietsAgentWork"
-      ],
-      "issue": "Owner request in chat, 2026-12-29",
-      "kind": "feature",
-      "reason": "In a one-member workspace every agent is the member's own, so upstream's key-updates tier never applies and comments between agents crowd out the ones addressed to the member.",
-      "merge_notes": "Narrow only new_comment written by an agent, and issue_created for agent-filed issues; questions, mentions and task_failed always arrive, and an unreadable owner or thread delivers. others_issues=all restores upstream behavior. TestDelegatedIssueCreated_NotifiesTheHumanOwner sets that preference. Retire when upstream lets a member narrow their own agents' issues."
     }
   ]
 }

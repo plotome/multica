@@ -758,7 +758,13 @@
     "server/migrations/1059_comment_source_task_id_idx.down.sql",
     "server/migrations/1059_comment_source_task_id_idx.up.sql",
     "server/migrations/1080_comment_source_task_id_idx.down.sql",
-    "server/migrations/1080_comment_source_task_id_idx.up.sql"
+    "server/migrations/1080_comment_source_task_id_idx.up.sql",
+    "server/internal/handler/share_link.go",
+    "server/migrations/1069_share_link_code_hash.down.sql",
+    "server/migrations/1077_two_factor_run_protection.up.sql",
+    "server/migrations/1090_share_link_code_hash.down.sql",
+    "server/migrations/1098_two_factor_run_protection.up.sql",
+    "server/pkg/db/queries/agent.sql"
   ],
   "mini-selfhost-build": [
     ".github/workflows/mini-selfhost-rebuild.yml",
@@ -803,9 +809,11 @@
     "server/internal/daemon/execenv/execenv.go",
     "server/internal/daemon/execenv/local_worktree.go",
     "server/internal/daemon/execenv/local_worktree_materialize_test.go",
+    "server/internal/daemon/execenv/local_worktree_submodules.go",
     "server/internal/daemon/execenv/local_worktree_test.go",
     "server/internal/daemon/execenv/persistent_add_failure_unix_test.go",
     "server/internal/daemon/execenv/persistent_local_worktree.go",
+    "server/internal/daemon/execenv/persistent_local_worktree_submodules_test.go",
     "server/internal/daemon/execenv/persistent_recovery_test.go",
     "server/internal/daemon/execenv/persistent_recovery_unix_test.go",
     "server/internal/daemon/execenv/ref_scaling_unix_test.go",

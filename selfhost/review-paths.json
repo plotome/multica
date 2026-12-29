@@ -101,6 +101,10 @@
     "server/pkg/agent/codex_subagent_usage.go",
     "server/pkg/agent/codex_subagent_usage_test.go"
   ],
+  "compact-nav-query-dismissal": [
+    "packages/views/layout/compact-nav-sheet.test.tsx",
+    "packages/views/layout/compact-nav-sheet.tsx"
+  ],
   "continue-after-usage-limit": [
     "apps/docs/content/docs/tasks.fr.mdx",
     "apps/docs/content/docs/tasks.ja.mdx",

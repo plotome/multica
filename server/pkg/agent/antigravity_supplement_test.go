@@ -575,6 +575,8 @@ func TestAntigravitySupplementStopContinuesWhitespaceOnlyTurn(t *testing.T) {
 		"a tool step's stray newline":     {[]string{command(`"\n"`, "ls"), noText}, stopEvent(), true, false},
 		"visible reply":                   {[]string{fmt.Sprintf(text, "Done.")}, stopEvent(), true, false},
 		"attachment upload":               {[]string{command("null", "multica attachment upload ./shot.png"), blank}, stopEvent(), true, false},
+		"question card":                   {[]string{command("null", "\"$MULTICA_CLI_PATH\" chat question ask --file ./q.json"), blank}, stopEvent(), true, false},
+		"question in a substitution":      {[]string{command("null", `receipt="$(multica chat question ask --file ./q.json)"`), blank}, stopEvent(), true, false},
 		"upload by path, captured":        {[]string{command("null", "markdown=$(/opt/multica attachment upload ./shot.png)"), blank}, stopEvent(), true, false},
 		"upload ending a line":            {[]string{command("null", "xargs \"$MULTICA_CLI_PATH\" attachment upload\necho ok"), blank}, stopEvent(), true, false},
 		"truncated upload command":        {[]string{truncated, blank}, stopEvent(), true, false},

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -373,6 +374,22 @@ func TestDaemonStopReportsHeldLockWithoutHealth(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "profile lock") || !strings.Contains(err.Error(), "--force --profile "+profile) {
 		t.Fatalf("stop returned %v, want an unresponsive daemon diagnostic", err)
 	}
+	idleStopState := func() string {
+		cmd := daemonStatusCmdFor(t, profile, "json")
+		cmd.Flags().Bool("when-idle", false, "")
+		if err := cmd.Flags().Set("when-idle", "true"); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		if err := runDaemonStop(cmd, nil); err != nil {
+			t.Fatalf("idle JSON stop: %v", err)
+		}
+		return strings.TrimSpace(out.String())
+	}
+	if got := idleStopState(); got != `{"state":"stopping"}` {
+		t.Fatalf("idle JSON stop with the lock held = %s", got)
+	}
 	// On macOS the release signals the daemon, so a refused stop must not do it.
 	if len(released) != 0 {
 		t.Fatalf("refused stop released supervisor for %q", released)
@@ -382,6 +399,12 @@ func TestDaemonStopReportsHeldLockWithoutHealth(t *testing.T) {
 	}
 	if err := child.Wait(); err != nil {
 		t.Fatalf("plain stop unexpectedly terminated the lock holder: %v", err)
+	}
+	if got := idleStopState(); got != `{"state":"stopped"}` {
+		t.Fatalf("idle JSON stop with the lock free = %s", got)
+	}
+	if len(released) != 0 {
+		t.Fatalf("idle JSON stop released supervisor for %q", released)
 	}
 	if err := runDaemonStop(daemonStatusCmdFor(t, profile, ""), nil); err != nil {
 		t.Fatalf("stop with no health and no lock holder: %v", err)

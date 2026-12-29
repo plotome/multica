@@ -470,7 +470,7 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 		if err := cleanupPersistentLocalWorktreeArtifacts(persistentEntryRoot, record.WorkDir, record.Provider); err != nil {
 			return nil, fmt.Errorf("execenv: clean artifacts from interrupted persistent local worktree task: %w", err)
 		}
-		existingUnmerged, err = unmergedPaths(worktreePath)
+		existingUnmerged, err = unmergedCheckoutPaths(worktreePath)
 		if err != nil {
 			return nil, fmt.Errorf("execenv: inspect persistent local worktree merge state: %w", err)
 		}
@@ -585,6 +585,17 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 		submoduleHead, err = runGitTrimmed(worktreePath, "rev-parse", "--verify", "HEAD")
 		if err != nil {
 			return nil, fmt.Errorf("execenv: resolve persistent local worktree HEAD: %w", err)
+		}
+		if plan.reset && len(existingUnmerged) > 0 {
+			// A reset would discard the merge the agent still has to finish and
+			// every edit beside it. Continue the branch as it stands instead.
+			record, owned := branchOwnedBy(gitRoot, plan.name, plan.owner, logger)
+			if !owned {
+				return nil, fmt.Errorf("execenv: persistent branch %q is not owned by this conversation", plan.name)
+			}
+			plan.reset, plan.continues = false, true
+			plan.base = submoduleHead
+			plan.priorState, plan.priorCheckpoint = record.state, record.checkpoint
 		}
 		if plan.reset {
 			if out, resetErr := runGit(worktreePath, "reset", "--hard", plan.base); resetErr != nil {

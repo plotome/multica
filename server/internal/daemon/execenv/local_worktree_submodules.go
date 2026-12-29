@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -335,6 +336,36 @@ func alignSubmodules(repo string) error {
 		}
 	}
 	return nil
+}
+
+// unmergedCheckoutPaths lists unresolved merges in a checkout or, when it has
+// none of its own, in its submodules, relative to the checkout. An unmerged
+// parent may have an unreadable .gitmodules, so its submodules are not read.
+func unmergedCheckoutPaths(repo string) ([]string, error) {
+	paths, err := unmergedPaths(repo)
+	if err != nil || len(paths) > 0 {
+		return paths, err
+	}
+	modules, err := localSubmodules(repo)
+	if err != nil {
+		return nil, err
+	}
+	for _, module := range modules {
+		dir := filepath.Join(repo, filepath.FromSlash(module.path))
+		if initialized, err := hasGitEntry(dir); err != nil {
+			return nil, err
+		} else if !initialized {
+			continue
+		}
+		nested, err := unmergedCheckoutPaths(dir)
+		if err != nil {
+			return nil, fmt.Errorf("submodule %q: %w", module.path, err)
+		}
+		for _, name := range nested {
+			paths = append(paths, path.Join(module.path, name))
+		}
+	}
+	return paths, nil
 }
 
 func (w *LocalWorktree) saveSubmodules() error {

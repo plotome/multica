@@ -507,7 +507,8 @@ type antigravityStopRecord struct {
 }
 
 // antigravityCommandUploads reports whether a transcripted run_command ran the
-// CLI's upload subcommand: `attachment` and `upload` as two adjacent shell
+// CLI's upload subcommand, or its question subcommand, whose card is itself the
+// visible reply: `attachment` and `upload` as two adjacent shell
 // words, however the binary is named or quoted. A search whose terms or file
 // names merely contain the words is no upload; the chat prompt itself names
 // the command, so only a tool call counts. agy stores CommandLine as a JSON
@@ -526,10 +527,10 @@ func antigravityCommandUploads(commandLine *string) (upload, known bool) {
 	}
 	words, ok := antigravityShellWords(command)
 	if !ok {
-		return false, !strings.Contains(command, "attachment")
+		return false, !strings.Contains(command, "attachment") && !strings.Contains(command, "question")
 	}
 	for i := 0; i+1 < len(words); i++ {
-		if words[i] == "attachment" && words[i+1] == "upload" {
+		if words[i] == "attachment" && words[i+1] == "upload" || words[i] == "question" && words[i+1] == "ask" {
 			return true, true
 		}
 	}

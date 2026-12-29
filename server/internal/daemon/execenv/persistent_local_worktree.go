@@ -366,7 +366,7 @@ func RemovePersistentLocalWorktree(record PersistentLocalWorktreeRecord, logger 
 				shellQuote(current.WorktreePath), shellQuote(current.Branch)),
 		}
 	}
-	if unmerged, err := unmergedPaths(current.WorktreePath); err != nil {
+	if unmerged, err := unmergedCheckoutPaths(current.WorktreePath); err != nil {
 		return err
 	} else if len(unmerged) > 0 {
 		return fmt.Errorf("persistent local worktree has unresolved merges in %s", quotedPaths(unmerged))

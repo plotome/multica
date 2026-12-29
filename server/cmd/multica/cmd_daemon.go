@@ -1649,15 +1649,21 @@ func runDaemonStop(cmd *cobra.Command, _ []string) error {
 	}
 	if !daemonAlive(health) {
 		label := "Daemon"
-		if stopOutput == "json" {
-			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"state": "stopped"})
-		}
 		if profile != "" {
 			label = fmt.Sprintf("Daemon [%s]", profile)
 		}
 		stopped, err := daemonStopComplete(profile)
 		if err != nil {
 			return fmt.Errorf("check daemon profile lock: %w", err)
+		}
+		if stopOutput == "json" {
+			// Automation replaces the daemon around an idle stop, so its
+			// supervisor registration stays as it is.
+			state := "stopped"
+			if !stopped {
+				state = "stopping"
+			}
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"state": state})
 		}
 		if !stopped {
 			hint := "multica daemon stop --force"

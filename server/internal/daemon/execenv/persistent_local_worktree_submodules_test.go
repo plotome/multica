@@ -1,7 +1,9 @@
 package execenv
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -115,4 +117,61 @@ func TestPersistentLocalWorktreeResetsSubmoduleAfterMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 	removePersistentForTest(t, second)
+}
+
+// A merge left unresolved inside a submodule goes back to the agent instead of
+// failing every later turn, and the parent's own uncommitted edits stay.
+func TestPersistentLocalWorktreeReturnsUnresolvedSubmoduleMerge(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	addLocalTestSubmodule(t, repo, newTestRepo(t), "child", "child")
+	params := persistentParamsForTest(t, repo, t.TempDir(), testBranchOwner.AgentID)
+
+	first := nextPersistentTurn(t, params, turnOneTask)
+	child := filepath.Join(first.Path, "child")
+	commit := func(message string) {
+		gitRun(t, child, "add", "clash.txt")
+		gitRun(t, child, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", message)
+	}
+	base := gitRun(t, child, "rev-parse", "HEAD")
+	writeTestSubmoduleFile(t, child, "clash.txt", "theirs\n")
+	commit("theirs")
+	theirs := gitRun(t, child, "rev-parse", "HEAD")
+	gitRun(t, child, "checkout", "--detach", base)
+	writeTestSubmoduleFile(t, child, "clash.txt", "ours\n")
+	commit("ours")
+	if out, err := runGit(child, "-c", "user.name=Test", "-c", "user.email=test@example.com", "merge", theirs); err == nil {
+		t.Fatalf("expected a submodule conflict: %s", out)
+	}
+	writeFile(t, filepath.Join(first.Path, "parent.txt"), "parent edit\n")
+	if outcome, err := first.Finalize(worktreeTestLogger()); err == nil {
+		t.Fatalf("Finalize delivered an unresolved submodule merge: %+v", outcome)
+	}
+
+	second := nextPersistentTurn(t, params, turnTwoTask)
+	if want := []string{"child/clash.txt"}; !slices.Equal(second.ReplayConflicts, want) {
+		t.Fatalf("ReplayConflicts = %q, want %q", second.ReplayConflicts, want)
+	}
+	if got, err := os.ReadFile(filepath.Join(second.Path, "parent.txt")); err != nil || string(got) != "parent edit\n" {
+		t.Fatalf("parent edit was lost: %q, %v", got, err)
+	}
+	writeTestSubmoduleFile(t, child, "clash.txt", "resolved\n")
+	commit("resolve")
+	outcome, err := second.Finalize(worktreeTestLogger())
+	if err != nil || outcome.Branch == "" {
+		t.Fatalf("Finalize after resolving = %+v, %v", outcome, err)
+	}
+	gitlink := gitRun(t, repo, "rev-parse", outcome.Branch+":child")
+	if got := gitRun(t, filepath.Join(repo, "child"), "show", gitlink+":clash.txt"); got != "resolved" {
+		t.Fatalf("resolved merge was not delivered: %q", got)
+	}
+	if got := gitRun(t, repo, "show", outcome.Branch+":parent.txt"); got != "parent edit" {
+		t.Fatalf("parent edit was not delivered: %q", got)
+	}
+
+	third := nextPersistentTurn(t, params, "33333333-3333-3333-3333-333333333333")
+	if len(third.ReplayConflicts) != 0 {
+		t.Fatalf("resolved merge came back: %q", third.ReplayConflicts)
+	}
+	requireCleanPersistentCheckout(t, third)
 }

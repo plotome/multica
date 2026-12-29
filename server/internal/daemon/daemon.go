@@ -11017,6 +11017,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		promptOptions = append(promptOptions, WithWorktreeBranch(env.LocalWorktree.Branch, env.LocalWorktree.BaseCommit))
 		// The branch block's rule for uncommitted files has one exception,
 		// decided by the same predicate Finalize uses (#9788 review).
+		if dir := env.LocalWorktree.SetAsideRepositories; dir != "" {
+			promptOptions = append(promptOptions, WithSetAsideRepositories(dir))
+		}
 		if env.LocalWorktree.CommitsAllLeftovers() {
 			promptOptions = append(promptOptions, WithWorktreeCommitsAllLeftovers())
 		}

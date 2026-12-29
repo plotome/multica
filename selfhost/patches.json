@@ -140,12 +140,17 @@
         "TestPrunePersistentDocWorktreesUsesIdleRetentionAndLock",
         "TestPrunePersistentLocalWorktreesIgnoresParentUpdatedAt",
         "TestPrunePersistentLocalWorktreesReportsDeletedRepository",
-        "TestPersistentLocalWorktreeRollsBackWhenRecordCannotBeWritten"
+        "TestPersistentLocalWorktreeRollsBackWhenRecordCannotBeWritten",
+        "TestPersistentLocalWorktreeSetsAsideNestedRepository",
+        "TestPersistentLocalWorktreeSetsAsideUncommittedSubmoduleAdd",
+        "TestPersistentLocalWorktreeSetsAsideCommittedGitlink",
+        "TestPersistentLocalWorktreeRecoversCleanupStuckOnNestedRepository",
+        "TestPersistentLocalWorktreeSetsAsideLinkedWorktree"
       ],
       "issue": "MYA-789, MYA-830, MYA-1537 (#4, #8, #40, #61, #62)",
       "kind": "feature",
       "reason": "Conversation work must survive separate daemon tasks, interrupted preparation and growing local ref counts.",
-      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4. Upstream's stable worktree path (#13434) still removes the checkout after each task, so it does not replace this patch; its reuse path runs only when persistent worktrees are off. Dependencies are copied after the repository lock is released, so a record that cannot be written retakes that lock before rolling back a new checkout."
+      "merge_notes": "Keep stable worktree identity, locked recovery and bounded preparation cost. Retain the candidate ancestry and regression gate introduced with PR #4. Upstream's stable worktree path (#13434) still removes the checkout after each task, so it does not replace this patch; its reuse path runs only when persistent worktrees are off. Dependencies are copied after the repository lock is released, so a record that cannot be written retakes that lock before rolling back a new checkout. Nested repositories a turn leaves behind are moved beside the entry, never deleted, so the checkout can be reused."
     },
     {
       "id": "per-task-codex-processes",

@@ -371,6 +371,10 @@ func RemovePersistentLocalWorktree(record PersistentLocalWorktreeRecord, logger 
 	} else if len(unmerged) > 0 {
 		return fmt.Errorf("persistent local worktree has unresolved merges in %s", quotedPaths(unmerged))
 	}
+	// Removing the checkout would delete the only copy of a nested repository.
+	if err := setAsideNestedRepositories(current.WorktreePath, current.EntryRoot, logger); err != nil {
+		return fmt.Errorf("set aside nested repositories before persistent worktree cleanup: %w", err)
+	}
 	if err := (&LocalWorktree{GitRoot: current.GitRoot, Path: current.WorktreePath}).saveSubmodules(); err != nil {
 		return fmt.Errorf("checkpoint submodules before persistent worktree cleanup: %w", err)
 	}

@@ -403,7 +403,7 @@ var storageCleanupIgnoredColumns = map[string]string{
 }
 
 var (
-	storageCleanupContentName     = regexp.MustCompile(`(^|_)(content|description|body|instructions?|message|text|prompt|markdown|html|draft|notes?|question|answer|summary|context|files|steps|snapshot|avatar_url)$`)
+	storageCleanupContentName     = regexp.MustCompile(`(^|_)(content|description|body|instructions?|message|text|prompt|markdown|html|draft|notes?|question|question_card|answer|summary|context|files|steps|snapshot|avatar_url)$`)
 	storageCleanupSourceLine      = regexp.MustCompile(`SELECT concat_ws\(' ', (.+?)\)`)
 	storageCleanupWorkspaceFilter = regexp.MustCompile(`WHERE (\w+)\.workspace_id = sqlc\.arg`)
 	// The aliases the query gives the tables it finds a row's workspace by.

@@ -912,6 +912,7 @@
     "server/pkg/db/generated/issue.sql.go",
     "server/pkg/db/generated/models.go",
     "server/pkg/db/generated/runtime.sql.go",
+    "server/pkg/db/generated/storage_cleanup.sql.go",
     "server/pkg/db/generated/workspace_delete.sql.go"
   ],
   "squad-detail-route-id": [
@@ -1032,6 +1033,7 @@
     "server/internal/handler/chat.go",
     "server/internal/handler/chat_question.go",
     "server/internal/handler/chat_question_test.go",
+    "server/internal/handler/storage_cleanup_unused_test.go",
     "server/internal/service/chat_submission.go",
     "server/internal/service/task.go",
     "server/migrations/1078_chat_question.down.sql",
@@ -1044,7 +1046,8 @@
     "server/pkg/db/generated/chat_question.sql.go",
     "server/pkg/db/generated/chat_wakeup.sql.go",
     "server/pkg/db/generated/models.go",
-    "server/pkg/db/queries/chat_question.sql"
+    "server/pkg/db/queries/chat_question.sql",
+    "server/pkg/db/queries/storage_cleanup.sql"
   ],
   "delegated-failure-recheck": [
     "server/internal/handler/delegated_failure_recovery_test.go",

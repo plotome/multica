@@ -76,6 +76,7 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	b.WriteString(buildSharedLocalDirectoryBlock(opts.sharedLocalDirectory))
 	b.WriteString(buildWorktreeReplayConflictBlock(opts.worktreeReplayConflicts))
 	b.WriteString(buildUnrestoredLeftoversBlock(opts.unrestoredLeftovers))
+	b.WriteString(buildSetAsideRepositoriesBlock(opts.setAsideRepositories))
 	b.WriteString(buildWorktreeBranchBlock(opts.worktreeBranch, opts.worktreeBase, opts.worktreeCommitsAllLeftovers))
 	if task.PriorSessionResumeUnavailable {
 		b.WriteString(sessionContinuityNoticeFor(task))
@@ -255,6 +256,7 @@ type promptOpts struct {
 	worktreeBase                string
 	worktreeCommitsAllLeftovers bool
 	unrestoredLeftovers         string
+	setAsideRepositories        string
 	priorContext                *sessionContextSnapshot
 	gitHubCLIAuthMode           execenv.GitHubCLIAuthMode
 }
@@ -316,6 +318,12 @@ func WithWorktreeCommitsAllLeftovers() PromptOption {
 // attempt this run retries, when they could not be put back into the worktree.
 func WithUnrestoredLeftovers(ref string) PromptOption {
 	return func(o *promptOpts) { o.unrestoredLeftovers = ref }
+}
+
+// WithSetAsideRepositories names the directory holding the nested repositories
+// moved out of this turn's worktree — execenv.LocalWorktree.SetAsideRepositories.
+func WithSetAsideRepositories(dir string) PromptOption {
+	return func(o *promptOpts) { o.setAsideRepositories = dir }
 }
 
 // WithPriorContextSnapshot supplies the per-turn dynamic context snapshot that
@@ -397,6 +405,15 @@ func BuildWorktreeDeliveryRepairPrompt(problem *execenv.DeliveryProblem) string 
 	fmt.Fprintf(&b, "Before the `git commit` line, check `git diff --cached %s`: it should show only the changes you meant to make. If it undoes something `%s` contains that you did not intend to remove, restore it first. You may keep separate commits instead (for example by rebasing them onto `%s`), as long as the end state is the same.\n\n", problem.BaseCommit, problem.BaseCommit, problem.BaseCommit)
 	b.WriteString("Do only this — no other changes, no new comments or status updates. Reply with one line saying what you did.\n")
 	return b.String()
+}
+
+// buildSetAsideRepositoriesBlock tells the agent where its nested repositories
+// went: a resumed session still expects them inside the worktree.
+func buildSetAsideRepositoriesBlock(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	return fmt.Sprintf("## Nested repositories\n\nGit repositories left inside this worktree without being ignored or registered as submodules are moved out of it, with their commits and edits, to `%s`. Clone outside the worktree, or ignore the path, to keep one in place.\n\n", dir)
 }
 
 // buildSharedLocalDirectoryBlock warns an unlocked turn that its working

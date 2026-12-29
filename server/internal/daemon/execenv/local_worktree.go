@@ -227,6 +227,9 @@ type LocalWorktree struct {
 	// version is right — so this is what the turn's prompt tells it to fix.
 	// Finalize refuses to deliver while any of them are still unmerged.
 	ReplayConflicts []string
+	// SetAsideRepositories is the directory holding the nested repositories
+	// moved out of this persistent checkout, empty when there are none.
+	SetAsideRepositories string
 	// Persistent keeps this checkout registered after Finalize. Its task env
 	// root still remains disposable; only Path / WorkDir live in the separate
 	// daemon registry named by PersistentEntryRoot.
@@ -475,6 +478,9 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 			return nil, fmt.Errorf("execenv: inspect persistent local worktree merge state: %w", err)
 		}
 		if len(existingUnmerged) == 0 {
+			if err := setAsideNestedRepositories(worktreePath, persistentEntryRoot, logger); err != nil {
+				return nil, fmt.Errorf("execenv: set aside nested repositories of persistent worktree: %w", err)
+			}
 			// The parent cannot record edits inside a submodule until they are
 			// committed there.
 			if err := (&LocalWorktree{GitRoot: gitRoot, Path: worktreePath}).saveSubmodules(); err != nil {
@@ -677,6 +683,11 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 			_ = os.RemoveAll(persistentEntryRoot)
 		}
 		return reason
+	}
+	if persistent {
+		if dir := NestedRepositoriesDir(persistentEntryRoot); dirExists(dir) {
+			wt.SetAsideRepositories = dir
+		}
 	}
 	populated, err := hasPopulatedSubmodule(worktreePath)
 	wt.preserveOnDiscard = populated || err != nil
@@ -979,6 +990,16 @@ func (w *LocalWorktree) Finalize(logger *slog.Logger) (LocalWorktreeOutcome, err
 			w.Branch, quotedPaths(unmerged), w.Path, w.GitRoot)
 	}
 
+	// Before anything stages the tree, so that no bare gitlink reaches the
+	// branch or the leftovers.
+	if w.Persistent {
+		if err := setAsideNestedRepositories(w.Path, w.PersistentEntryRoot, logger); err != nil {
+			outcome.Branch = ""
+			outcome.PreservedPath = w.Path
+			return outcome, fmt.Errorf("could not set aside nested repositories: %w; the work is preserved in the worktree at %s", err, w.Path)
+		}
+	}
+
 	// Persist submodule commits before the parent stages their gitlinks.
 	if err := w.saveSubmodules(); err != nil {
 		outcome.Branch = ""
@@ -1094,7 +1115,7 @@ func (w *LocalWorktree) Finalize(logger *slog.Logger) (LocalWorktreeOutcome, err
 			}
 			outcome.LeftoverRef = ref
 			if w.Persistent {
-				if cleanErr := w.clearSavedLeftovers(ref); cleanErr != nil {
+				if cleanErr := w.clearSavedLeftovers(ref, logger); cleanErr != nil {
 					outcome.PreservedPath = w.Path
 					return outcome, fmt.Errorf("could not clear saved leftovers from persistent branch %s: %w; the worktree remains at %s", w.Branch, cleanErr, w.Path)
 				}
@@ -1430,7 +1451,7 @@ func (w *LocalWorktree) RestoreLeftovers(attemptID string, logger *slog.Logger) 
 
 // clearSavedLeftovers makes a persistent checkout match the delivered branch.
 // The hidden ref must already contain its exact tracked and untracked tree.
-func (w *LocalWorktree) clearSavedLeftovers(ref string) error {
+func (w *LocalWorktree) clearSavedLeftovers(ref string, logger *slog.Logger) error {
 	if ref == "" {
 		return errors.New("dirty persistent checkout has no saved leftover ref")
 	}
@@ -1454,6 +1475,11 @@ func (w *LocalWorktree) clearSavedLeftovers(ref string) error {
 	// saveSubmodules already kept the submodule commits the leftovers name.
 	if err := alignSubmodules(w.Path); err != nil {
 		return fmt.Errorf("return submodules to the delivered branch: %w", err)
+	}
+	// The reset unregisters a submodule added but not committed, which leaves
+	// its checkout behind as a nested repository.
+	if err := setAsideNestedRepositories(w.Path, w.PersistentEntryRoot, logger); err != nil {
+		return err
 	}
 	if dirty, err := worktreeIsDirty(w.Path); err != nil || dirty {
 		return fmt.Errorf("persistent checkout remains dirty after clearing saved leftovers: dirty=%v err=%v", dirty, err)

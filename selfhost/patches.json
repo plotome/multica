@@ -1039,6 +1039,24 @@
       "merge_notes": "Keep the opt-in GET /api/me response scoped to the authenticated task and its bound workspace. Preserve current status, explicit null issue IDs, and the default user response. Retire when upstream provides equivalent verified identity and compatibility."
     },
     {
+      "id": "compact-nav-query-dismissal",
+      "introduced_by": "2779a7fd1b813f19d282f9d9586ed0b1bd9764f2",
+      "required_files": [
+        "packages/views/layout/compact-nav-sheet.tsx",
+        "packages/views/layout/compact-nav-sheet.test.tsx"
+      ],
+      "required_tests": [
+        {
+          "file": "packages/views/layout/compact-nav-sheet.test.tsx",
+          "name": "dismisses the sheet when switching issues within the inbox"
+        }
+      ],
+      "issue": "Compact inbox navigation",
+      "kind": "bugfix",
+      "reason": "On narrow screens the classic navigation sheet covered the selected issue when only the query string changed.",
+      "merge_notes": "Keep dismissal on path or query changes. Retire when upstream covers query navigation or removes the classic sheet."
+    },
+    {
       "id": "delegated-failure-recheck",
       "introduced_by": "9f6d618679f04e209c5fd8cad0e0278a62e49863",
       "required_files": [

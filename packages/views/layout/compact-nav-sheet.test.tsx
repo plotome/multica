@@ -4,13 +4,17 @@ import { CompactNavSheet } from "./compact-nav-sheet";
 
 const state = vi.hoisted(() => ({
   pathname: "/acme/issues",
+  search: "",
   isCompact: true,
   openMobile: false,
   setOpenMobile: vi.fn(),
 }));
 
 vi.mock("../navigation", () => ({
-  useNavigation: () => ({ pathname: state.pathname }),
+  useNavigation: () => ({
+    pathname: state.pathname,
+    searchParams: new URLSearchParams(state.search),
+  }),
 }));
 vi.mock("@multica/ui/components/ui/sidebar", () => ({
   useSidebar: () => ({
@@ -43,6 +47,7 @@ afterEach(() => {
 
 beforeEach(() => {
   state.pathname = "/acme/issues";
+  state.search = "";
   state.isCompact = true;
   state.openMobile = false;
   state.setOpenMobile.mockClear();
@@ -60,7 +65,21 @@ describe("CompactNavSheet dismissal", () => {
     expect(state.setOpenMobile).toHaveBeenCalledWith(false);
   });
 
+  it("dismisses the sheet when switching issues within the inbox", () => {
+    state.pathname = "/acme/inbox";
+    state.search = "issue=a";
+    state.openMobile = true;
+    const { rerender } = renderWithI18n(<CompactNavSheet />);
+    state.setOpenMobile.mockClear();
+
+    state.search = "issue=b";
+    rerender(<CompactNavSheet />);
+    expect(state.setOpenMobile).toHaveBeenCalledWith(false);
+  });
+
   it("does not re-dismiss while the route holds still", () => {
+    state.search = "view=my_work";
+    state.openMobile = true;
     const { rerender } = renderWithI18n(<CompactNavSheet />);
     state.setOpenMobile.mockClear();
 

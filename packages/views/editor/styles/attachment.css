@@ -394,12 +394,7 @@
   left: var(--image-toolbar-x, 0);
 }
 
-/* Blur only while shown. A backdrop filter gets its own compositor layer even
-   at opacity 0, and every such layer inside a `corner-shape` clip needs a mask
-   as large as that clip: nine images in one comment cost ~560 MB of tiles at
-   2x, so the page was painted with missing pieces and flickered. */
 .image-toolbar:is([data-placement="top"], [data-placement="bottom"]) {
-  backdrop-filter: blur(8px);
   opacity: 1;
   pointer-events: auto;
   backdrop-filter: blur(8px);

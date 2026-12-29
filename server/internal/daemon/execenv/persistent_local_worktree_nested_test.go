@@ -150,3 +150,48 @@ func TestPersistentLocalWorktreeSetsAsideLinkedWorktree(t *testing.T) {
 		t.Fatalf("saved worktree status = %q", got)
 	}
 }
+
+// Nested repositories whose .git is a file pointing at something else in the
+// checkout, or in its Git directory, are saved complete.
+func TestPersistentLocalWorktreeSetsAsideDependentRepositories(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	addLocalTestSubmodule(t, repo, newTestRepo(t), "child", "child")
+	params := persistentParamsForTest(t, repo, t.TempDir(), testBranchOwner.AgentID)
+
+	first := nextPersistentTurn(t, params, turnOneTask)
+	commit := func(dir, name string) string {
+		writeTestSubmoduleFile(t, dir, name, "work\n")
+		gitRun(t, dir, "add", name)
+		gitRun(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", name)
+		return gitRun(t, dir, "rev-parse", "HEAD")
+	}
+	clone := filepath.Join(first.Path, "clone")
+	newNestedRepo(t, clone)
+	gitRun(t, clone, "worktree", "add", "--detach", filepath.Join(first.Path, "wt"))
+	cloneCommit := commit(filepath.Join(first.Path, "wt"), "from-wt.txt")
+	child := filepath.Join(first.Path, "child")
+	gitRun(t, child, "worktree", "add", "--detach", filepath.Join(first.Path, "child-wt"))
+	childCommit := commit(filepath.Join(first.Path, "child-wt"), "from-child-wt.txt")
+	// A submodule added inside the submodule, then unregistered.
+	gitRun(t, child, "-c", "protocol.file.allow=always", "submodule", "add", "--name", "inner", "--", newTestRepo(t), "inner")
+	innerCommit := commit(filepath.Join(child, "inner"), "inner.txt")
+	gitRun(t, child, "rm", "--cached", "-f", "inner")
+	gitRun(t, child, "rm", "-f", ".gitmodules")
+	commitInTurn(t, first, "delivered.txt")
+	finalizeOK(t, first)
+	requireCleanPersistentCheckout(t, first)
+
+	second := nextPersistentTurn(t, params, turnTwoTask)
+	requireCleanPersistentCheckout(t, second)
+	removePersistentForTest(t, second)
+	for rel, want := range map[string]string{"wt": cloneCommit, "child-wt": childCommit, filepath.Join("child", "inner"): innerCommit} {
+		saved := requireSetAside(t, second, rel, want)
+		if got := gitRun(t, saved, "rev-parse", "HEAD"); got != want {
+			t.Errorf("saved %s HEAD = %s, want %s", rel, got, want)
+		}
+		if got := gitRun(t, saved, "status", "--porcelain"); got != "" {
+			t.Errorf("saved %s status = %q", rel, got)
+		}
+	}
+}

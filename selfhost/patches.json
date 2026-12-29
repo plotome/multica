@@ -145,7 +145,8 @@
         "TestPersistentLocalWorktreeSetsAsideUncommittedSubmoduleAdd",
         "TestPersistentLocalWorktreeSetsAsideCommittedGitlink",
         "TestPersistentLocalWorktreeRecoversCleanupStuckOnNestedRepository",
-        "TestPersistentLocalWorktreeSetsAsideLinkedWorktree"
+        "TestPersistentLocalWorktreeSetsAsideLinkedWorktree",
+        "TestPersistentLocalWorktreeSetsAsideDependentRepositories"
       ],
       "issue": "MYA-789, MYA-830, MYA-1537 (#4, #8, #40, #61, #62)",
       "kind": "feature",

@@ -366,10 +366,13 @@ func RemovePersistentLocalWorktree(record PersistentLocalWorktreeRecord, logger 
 				shellQuote(current.WorktreePath), shellQuote(current.Branch)),
 		}
 	}
-	if unmerged, err := unmergedPaths(current.WorktreePath); err != nil {
+	if unmerged, err := unmergedCheckoutPaths(current.WorktreePath); err != nil {
 		return err
 	} else if len(unmerged) > 0 {
 		return fmt.Errorf("persistent local worktree has unresolved merges in %s", quotedPaths(unmerged))
+	}
+	if err := (&LocalWorktree{GitRoot: current.GitRoot, Path: current.WorktreePath}).saveSubmodules(); err != nil {
+		return fmt.Errorf("checkpoint submodules before persistent worktree cleanup: %w", err)
 	}
 	if dirty, err := worktreeIsDirty(current.WorktreePath); err != nil {
 		return err

@@ -76,6 +76,27 @@ func TestCodexSubagentUsageBillsOnlyGrowthAfterRunStart(t *testing.T) {
 	}
 }
 
+// A line with a large tool result used to end the scan and drop every total
+// recorded after it.
+func TestCodexSubagentUsageReadsPastOversizedLines(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
+	codexSubagentRollout(t, home, "worker", guardianMeta("main"),
+		codexTurnContext(at(1), "gpt-5.5"),
+		codexTotal(at(2), 100, 0, 10),
+		`{"type":"response_item","payload":{"output":"`+strings.Repeat("x", 2<<20)+`"}}`,
+		codexTotal(at(3), 300, 0, 30),
+	)
+
+	got := scanCodexSubagentUsage(start, home, "main")
+	want := map[string]TokenUsage{"gpt-5.5": {InputTokens: 300, OutputTokens: 30}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("usage = %#v, want %#v", got, want)
+	}
+}
+
 func TestCodexSubagentUsageSplitsContinuationAcrossRuns(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

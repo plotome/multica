@@ -929,7 +929,7 @@
       "issue": "Owner report in chat, 2026-12-25",
       "kind": "bugfix",
       "reason": "Opening an issue with many images flickered and left parts of the page unpainted.",
-      "merge_notes": "The cost comes from a backdrop filter inside a corner-shape clip, so any always-mounted blurred control repeated per image or block brings it back. Retire this if upstream stops blurring hidden toolbars or drops corner-shape from clipping cards."
+      "merge_notes": "The cost comes from a backdrop filter inside a corner-shape clip, so any always-mounted blurred control repeated per image or block brings it back. Upstream #14101 covers the image toolbar, so only the diagram toolbar rule in mermaid.css is ours. Retire this if upstream stops blurring that one too or drops corner-shape from clipping cards."
     },
     {
       "id": "antigravity-stopped-run-accounting",

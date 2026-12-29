@@ -398,7 +398,9 @@
     "server/internal/service/task.go",
     "server/pkg/agent/agent.go",
     "server/pkg/db/queries/issue.sql",
-    "server/pkg/db/queries/workspace_delete.sql"
+    "server/pkg/db/queries/workspace_delete.sql",
+    "server/internal/handler/run_verification_test.go",
+    "server/internal/handler/storage_cleanup_unused_test.go"
   ],
   "device-owner-application-approvals": [
     "packages/core/agents/elicitation-queries.ts",
@@ -758,7 +760,14 @@
     "server/migrations/1059_comment_source_task_id_idx.down.sql",
     "server/migrations/1059_comment_source_task_id_idx.up.sql",
     "server/migrations/1080_comment_source_task_id_idx.down.sql",
-    "server/migrations/1080_comment_source_task_id_idx.up.sql"
+    "server/migrations/1080_comment_source_task_id_idx.up.sql",
+    "server/internal/handler/share_link.go",
+    "server/migrations/1069_share_link_code_hash.down.sql",
+    "server/migrations/1077_two_factor_run_protection.up.sql",
+    "server/migrations/1090_share_link_code_hash.down.sql",
+    "server/migrations/1098_two_factor_run_protection.up.sql",
+    "server/pkg/db/queries/agent.sql",
+    "server/internal/migrations/share_link_code_hash_migration_test.go"
   ],
   "mini-selfhost-build": [
     ".github/workflows/mini-selfhost-rebuild.yml",
@@ -803,9 +812,11 @@
     "server/internal/daemon/execenv/execenv.go",
     "server/internal/daemon/execenv/local_worktree.go",
     "server/internal/daemon/execenv/local_worktree_materialize_test.go",
+    "server/internal/daemon/execenv/local_worktree_submodules.go",
     "server/internal/daemon/execenv/local_worktree_test.go",
     "server/internal/daemon/execenv/persistent_add_failure_unix_test.go",
     "server/internal/daemon/execenv/persistent_local_worktree.go",
+    "server/internal/daemon/execenv/persistent_local_worktree_submodules_test.go",
     "server/internal/daemon/execenv/persistent_recovery_test.go",
     "server/internal/daemon/execenv/persistent_recovery_unix_test.go",
     "server/internal/daemon/execenv/ref_scaling_unix_test.go",
@@ -879,6 +890,7 @@
     "selfhost/patches.json",
     "selfhost/review-paths.json",
     "server/cmd/multica/cmd_daemon.go",
+    "server/cmd/multica/cmd_daemon_stop_test.go",
     "server/cmd/multica/cmd_version.go",
     "server/cmd/multica/cmd_version_test.go",
     "server/go.mod",
@@ -903,6 +915,7 @@
     "server/pkg/db/generated/issue.sql.go",
     "server/pkg/db/generated/models.go",
     "server/pkg/db/generated/runtime.sql.go",
+    "server/pkg/db/generated/storage_cleanup.sql.go",
     "server/pkg/db/generated/workspace_delete.sql.go"
   ],
   "squad-detail-route-id": [
@@ -1023,17 +1036,21 @@
     "server/internal/handler/chat.go",
     "server/internal/handler/chat_question.go",
     "server/internal/handler/chat_question_test.go",
+    "server/internal/handler/storage_cleanup_unused_test.go",
     "server/internal/service/chat_submission.go",
     "server/internal/service/task.go",
     "server/migrations/1078_chat_question.down.sql",
     "server/migrations/1078_chat_question.up.sql",
     "server/migrations/1079_chat_pending_questions.down.sql",
     "server/migrations/1079_chat_pending_questions.up.sql",
+    "server/pkg/agent/antigravity_supplement.go",
+    "server/pkg/agent/antigravity_supplement_test.go",
     "server/pkg/db/generated/chat.sql.go",
     "server/pkg/db/generated/chat_question.sql.go",
     "server/pkg/db/generated/chat_wakeup.sql.go",
     "server/pkg/db/generated/models.go",
-    "server/pkg/db/queries/chat_question.sql"
+    "server/pkg/db/queries/chat_question.sql",
+    "server/pkg/db/queries/storage_cleanup.sql"
   ],
   "delegated-failure-recheck": [
     "server/internal/handler/delegated_failure_recovery_test.go",

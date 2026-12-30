@@ -8,13 +8,16 @@ import { renderWithI18n } from "../../test/i18n";
 import { formatAgentNames, SteerBadge, SteerReceipts } from "./steer-receipts";
 
 vi.mock("@multica/core/api", () => ({ api: {
-  retryTaskSupplement: vi.fn(), createComment: vi.fn(), listTasksByIssue: vi.fn(),
+  retryTaskSupplement: vi.fn(), resendTaskSupplement: vi.fn(), createComment: vi.fn(), listTasksByIssue: vi.fn(),
   previewCommentTriggers: vi.fn(),
 } }));
 
 function recipients(...ids: string[]) {
   return { agents: ids.map((id) => ({ id, name: id, source: "mention_agent", reason: "" })) };
 }
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (select: (state: { user: { id: string } }) => unknown) => select({ user: { id: "user" } }),
+}));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace" }));
 vi.mock("@multica/core/workspace/hooks", () => ({
   useActorName: () => ({ getActorName: (_type: string, id: string) => (id === "orion" ? "Orion" : "Lambda") }),
@@ -104,6 +107,20 @@ describe("SteerReceipts", () => {
     await waitFor(() => expect(api.createComment).toHaveBeenCalled());
     const suppressed = vi.mocked(api.createComment).mock.calls[0]![5];
     expect(suppressed).toEqual(["orion"]);
+  });
+
+  it("delivers someone else's comment again without posting a copy", async () => {
+    vi.mocked(api.resendTaskSupplement).mockResolvedValue();
+    for (const author of [{ actor_type: "agent", actor_id: "orion" }, { actor_type: "member", actor_id: "teammate" }]) {
+      render(<SteerReceipts issueId="issue" entry={entry({ ...author, supplements: [
+        { task_id: turn, agent_id: "lambda", status: "failed", failure_reason: "turn_ended" },
+      ] })} />, [task({ status: "completed" })]);
+      fireEvent.click(screen.getByRole("button", { name: "Send as a new run" }));
+      await waitFor(() => expect(api.resendTaskSupplement).toHaveBeenLastCalledWith("issue", turn, "steer"));
+      cleanup();
+    }
+    expect(api.resendTaskSupplement).toHaveBeenCalledTimes(2);
+    expect(api.createComment).not.toHaveBeenCalled();
   });
 
   it("retries a stable delivery failure into the same running turn", async () => {

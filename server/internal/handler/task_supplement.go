@@ -634,6 +634,71 @@ func (h *Handler) RetryTaskSupplement(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, supplementReceipt(row))
 }
 
+// ResendTaskSupplement starts a follow-up run for the agent whose run did not
+// get a comment. The comment stays as written, under its own author; the run is
+// attributed to the member who asked for it.
+func (h *Handler) ResendTaskSupplement(w http.ResponseWriter, r *http.Request) {
+	issue, task, memberID, ok := h.loadTaskSupplementTarget(w, r)
+	if !ok {
+		return
+	}
+	commentID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "commentId"), "comment id")
+	if !ok {
+		return
+	}
+	comment, err := h.Queries.GetCommentInWorkspace(r.Context(), db.GetCommentInWorkspaceParams{
+		ID: commentID, WorkspaceID: issue.WorkspaceID,
+	})
+	if err != nil || comment.IssueID != issue.ID || comment.DeletedAt.Valid {
+		writeError(w, http.StatusNotFound, "comment not found")
+		return
+	}
+	var parent *db.Comment
+	if comment.ParentID.Valid {
+		row, err := h.Queries.GetCommentInWorkspace(r.Context(), db.GetCommentInWorkspaceParams{
+			ID: comment.ParentID, WorkspaceID: issue.WorkspaceID,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load parent comment")
+			return
+		}
+		parent = &row
+	}
+	member := uuidToString(memberID)
+	// Routed as the resending member, which is also how a deferred delivery is
+	// routed again later.
+	triggers, _ := h.computeCommentAgentTriggers(r.Context(), issue, comment.Content, parent, "member", member, commentTriggerComputeOptions{
+		ExcludeTriggerCommentID: comment.ID, OriginatorUserID: member,
+	})
+	i := slices.IndexFunc(triggers, func(t commentAgentTrigger) bool { return t.Agent.ID == task.AgentID })
+	if i < 0 {
+		writeErrorCode(w, http.StatusConflict, "task_supplement_not_retryable", "this message cannot reach that agent")
+		return
+	}
+	marked, err := h.Queries.MarkTaskSupplementMissed(r.Context(), db.MarkTaskSupplementMissedParams{
+		WorkspaceID: issue.WorkspaceID, CommentID: comment.ID, TaskID: task.ID,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to resend additional message")
+		return
+	}
+	if marked == 0 {
+		writeErrorCode(w, http.StatusConflict, "task_supplement_not_retryable", "this message cannot be resent")
+		return
+	}
+	results := h.enqueueCommentAgentTriggers(r.Context(), issue, commentDeliverySource{
+		Comment: comment, ActorType: "member", ActorID: member, OriginatorUserID: member,
+	}, triggers[i:i+1])
+	// The receipt is hidden while the follow-up holds the comment and shows
+	// again if it was refused.
+	h.publishCommentSupplementUpdate(r.Context(), issue.WorkspaceID, comment.ID)
+	if results[uuidToString(task.AgentID)].status == DispatchBlocked {
+		writeErrorCode(w, http.StatusConflict, "task_supplement_not_retryable", "this message cannot be resent")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 type ackTaskSupplementRequest struct {
 	Delivered bool   `json:"delivered"`
 	Error     string `json:"error,omitempty"`

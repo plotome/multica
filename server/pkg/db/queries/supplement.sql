@@ -312,6 +312,15 @@ WHERE s.comment_id = @comment_id AND s.workspace_id = @workspace_id
   AND s.status = 'failed' AND s.failure_reason = 'turn_missed'
   AND t.id = s.task_id AND t.agent_id = @agent_id;
 
+-- name: MarkTaskSupplementMissed :execrows
+-- A member resends another author's comment to the run that did not get it.
+-- Marking the receipt missed lets the accepted follow-up input cover it, the
+-- same way HandOffMissedSteers does.
+UPDATE task_supplement
+SET failure_reason = 'turn_missed', updated_at = now()
+WHERE workspace_id = @workspace_id AND comment_id = @comment_id AND task_id = @task_id
+  AND status = 'failed';
+
 -- name: GetTaskSupplementClaimState :one
 -- Every running task polls the claim route, and almost every poll finds
 -- nothing (MUL-10995). This one read answers both questions the route asks

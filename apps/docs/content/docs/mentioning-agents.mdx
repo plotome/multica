@@ -66,7 +66,7 @@ After you send, the comment shows "Waiting for … to read it", which changes to
 
 If the run completes successfully before the agent reads your comment, Multica queues it for the same agent's next run, so you don't need to send it again. This happens when the daemon never picked the comment up, or when Pi confirms on the first attempt that the run ended without reading it. The comment must still be one that would trigger that agent.
 
-Nothing is queued automatically if the run failed or was stopped, if you retried the delivery, or if Multica can't tell whether the agent read the comment. Check the log, then retry or send it as a new run.
+Nothing is queued automatically if the run failed or was stopped, if you retried the delivery, or if Multica can't tell whether the agent read the comment. Check the log, then retry or send it as a new run. If someone else wrote the comment, sending it as a new run delivers that comment to the agent again; it stays under its author, and no copy is posted.
 
 Open the full log to see each delivered message in context with its full text, author, and delivery time. You can search these messages and include them when copying the log.
 

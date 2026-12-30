@@ -2011,6 +2011,18 @@ export function useRetryTaskSupplement(issueId: string) {
   });
 }
 
+export function useResendTaskSupplement(issueId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, commentId }: { taskId: string; commentId: string }) =>
+      api.resendTaskSupplement(issueId, taskId, commentId),
+    onSettled: () => {
+      client.invalidateQueries({ queryKey: issueKeys.timeline(issueId) });
+      client.invalidateQueries({ queryKey: issueKeys.tasks(issueId) });
+    },
+  });
+}
+
 export function useRetryIssueRun(issueId: string) {
   const client = useQueryClient();
   return useMutation({

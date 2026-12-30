@@ -1023,6 +1023,30 @@ func (q *Queries) LockTaskSupplementsByComment(ctx context.Context, arg LockTask
 	return items, nil
 }
 
+const markTaskSupplementMissed = `-- name: MarkTaskSupplementMissed :execrows
+UPDATE task_supplement
+SET failure_reason = 'turn_missed', updated_at = now()
+WHERE workspace_id = $1 AND comment_id = $2 AND task_id = $3
+  AND status = 'failed'
+`
+
+type MarkTaskSupplementMissedParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	CommentID   pgtype.UUID `json:"comment_id"`
+	TaskID      pgtype.UUID `json:"task_id"`
+}
+
+// A member resends another author's comment to the run that did not get it.
+// Marking the receipt missed lets the accepted follow-up input cover it, the
+// same way HandOffMissedSteers does.
+func (q *Queries) MarkTaskSupplementMissed(ctx context.Context, arg MarkTaskSupplementMissedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markTaskSupplementMissed, arg.WorkspaceID, arg.CommentID, arg.TaskID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const retryTaskSupplement = `-- name: RetryTaskSupplement :one
 WITH comment AS MATERIALIZED (
     SELECT id FROM comment

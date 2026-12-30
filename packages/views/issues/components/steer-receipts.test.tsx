@@ -109,16 +109,17 @@ describe("SteerReceipts", () => {
     expect(suppressed).toEqual(["orion"]);
   });
 
-  it.each([
-    ["an agent's", { actor_type: "agent", actor_id: "orion" }],
-    ["another member's", { actor_type: "member", actor_id: "teammate" }],
-  ])("delivers %s comment again without posting a copy", async (_name, author) => {
+  it("delivers someone else's comment again without posting a copy", async () => {
     vi.mocked(api.resendTaskSupplement).mockResolvedValue();
-    render(<SteerReceipts issueId="issue" entry={entry({ ...author, supplements: [
-      { task_id: turn, agent_id: "lambda", status: "failed", failure_reason: "turn_ended" },
-    ] })} />, [task({ status: "completed" })]);
-    fireEvent.click(screen.getByRole("button", { name: "Send as a new run" }));
-    await waitFor(() => expect(api.resendTaskSupplement).toHaveBeenCalledWith("issue", turn, "steer"));
+    for (const author of [{ actor_type: "agent", actor_id: "orion" }, { actor_type: "member", actor_id: "teammate" }]) {
+      render(<SteerReceipts issueId="issue" entry={entry({ ...author, supplements: [
+        { task_id: turn, agent_id: "lambda", status: "failed", failure_reason: "turn_ended" },
+      ] })} />, [task({ status: "completed" })]);
+      fireEvent.click(screen.getByRole("button", { name: "Send as a new run" }));
+      await waitFor(() => expect(api.resendTaskSupplement).toHaveBeenLastCalledWith("issue", turn, "steer"));
+      cleanup();
+    }
+    expect(api.resendTaskSupplement).toHaveBeenCalledTimes(2);
     expect(api.createComment).not.toHaveBeenCalled();
   });
 

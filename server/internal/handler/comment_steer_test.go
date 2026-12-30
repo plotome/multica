@@ -766,3 +766,48 @@ func TestMissedSteerReceiptsAreReadInOneStatement(t *testing.T) {
 		}
 	}
 }
+
+// Resending someone else's comment delivers that comment again. Posting its
+// text would put it under the resending member's name.
+func TestResendTaskSupplementKeepsTheCommentAndItsAuthor(t *testing.T) {
+	for _, authorType := range []string{"agent", "member"} {
+		t.Run(authorType, func(t *testing.T) {
+			f := newSupplementFixture(t, "codex", "completed", false)
+			dbfx.Cleanup(t, testutil.DeleteTasksWhere(`issue_id = $1`), f.issueID)
+			dbfx.Cleanup(t, `DELETE FROM comment_delivery_obligation WHERE issue_id = $1`, f.issueID)
+			author := dbfx.Agent(t, "resend author", f.runtimeID)
+			if authorType == "member" {
+				author = dbfx.User(t, "resend teammate", "resend-teammate@example.com")
+			}
+			commentID := dbfx.Comment(t, f.issueID, agentMention("Supplement", f.agentID)+" please check",
+				testutil.Cols{"author_type": authorType, "author_id": author})
+			dbfx.Exec(t, `INSERT INTO task_supplement (task_id, workspace_id, issue_id, comment_id, author_id, client_request_id, status, failure_reason)
+				VALUES ($1, $2, $3, $4, $5, $4, 'failed', 'turn_ended')`, f.taskID, testWorkspaceID, f.issueID, commentID, author)
+			comments := dbfx.Count(t, `SELECT count(*) FROM comment WHERE issue_id = $1`, f.issueID)
+
+			resend := func() *testutil.Response {
+				return testutil.Call(t, testHandler.ResendTaskSupplement, withURLParams(
+					newRequest(http.MethodPost, "/resend", nil),
+					"id", f.issueID, "taskId", f.taskID, "commentId", commentID))
+			}
+			resend().Want(http.StatusNoContent)
+			resend().Want(http.StatusConflict)
+
+			if n := runsCovering(t, f.agentID, commentID); n != 1 {
+				t.Fatalf("follow-ups = %d, want 1", n)
+			}
+			if n := dbfx.Count(t, `SELECT count(*) FROM comment WHERE issue_id = $1`, f.issueID); n != comments {
+				t.Fatalf("comments = %d, want %d", n, comments)
+			}
+			if n := dbfx.Count(t, `SELECT count(*) FROM comment WHERE id = $1 AND author_type = $2 AND author_id = $3`, commentID, authorType, author); n != 1 {
+				t.Fatal("the comment changed author")
+			}
+			if n := dbfx.Count(t, `SELECT count(*) FROM agent_task_queue WHERE agent_id = $1 AND trigger_comment_id = $2 AND originator_user_id = $3`, f.agentID, commentID, testUserID); n != 1 {
+				t.Fatal("the follow-up is not attributed to the resending member")
+			}
+			if got := steerReceipts(t, commentID); len(got) != 0 {
+				t.Fatalf("receipt still offers a resend: %+v", got)
+			}
+		})
+	}
+}

@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, CornerDownRight, Loader2, RotateCcw } from "@multica/ui/icons";
 import { Spinner } from "@multica/ui/components/ui/spinner";
 import { toast } from "sonner";
-import { useCreateComment, useRetryTaskSupplement } from "@multica/core/issues/mutations";
+import { useCreateComment, useResendTaskSupplement, useRetryTaskSupplement } from "@multica/core/issues/mutations";
+import { useAuthStore } from "@multica/core/auth";
 import { api } from "@multica/core/api";
 import { issueKeys, issueTasksOptions } from "@multica/core/issues/queries";
 import { commentSupplementReceipts, isSupplementInFlight } from "@multica/core/issues/run-steering";
@@ -98,14 +99,25 @@ function SteerReceipt({ issueId, entry, receipt }: {
   const { name, task } = useReceiptAgentName(issueId, receipt);
   const retry = useRetryTaskSupplement(issueId);
   const resend = useCreateComment(issueId);
+  const redeliver = useResendTaskSupplement(issueId);
+  const userId = useAuthStore((s) => s.user?.id);
+  const own = entry.actor_type === "member" && entry.actor_id === userId;
   const [resent, setResent] = useState(false);
   const terminal = !!task && TERMINAL.has(task.status);
   const inFlight = isSupplementInFlight(receipt);
   const queryClient = useQueryClient();
   const [resending, setResending] = useState(false);
-  // Only this receipt's agent missed the message: the same text as a new
-  // comment must not reach anyone it already served, or who chose to skip it.
+  // Only this receipt's agent missed the message. Someone else's comment is
+  // delivered again as it is; posting its text would put it under this member's
+  // name. The member's own text goes out as a new comment that must not reach
+  // anyone it already served, or who chose to skip it.
   const resendToAgent = async () => {
+    if (!own) {
+      redeliver.mutate({ taskId: receipt.task_id, commentId: entry.id }, {
+        onError: () => toast.error(t(($) => $.inline_run.steer_resend_failed)),
+      });
+      return;
+    }
     const content = entry.content ?? "";
     const parentId = entry.parent_id ?? undefined;
     const agentId = receipt.agent_id || task?.agent_id;
@@ -173,9 +185,9 @@ function SteerReceipt({ issueId, entry, receipt }: {
         </Button>
       )}
       {!resent && (
-        <Button type="button" size="xs" variant="outline" className="text-foreground" disabled={resending || resend.isPending}
+        <Button type="button" size="xs" variant="outline" className="text-foreground" disabled={resending || resend.isPending || redeliver.isPending}
           onClick={() => void resendToAgent()}>
-          {resending || resend.isPending ? <Loader2 className="size-3 motion-safe:animate-spin motion-reduce:animate-none" /> : <CornerDownRight className="size-3" />}
+          {resending || resend.isPending || redeliver.isPending ? <Loader2 className="size-3 motion-safe:animate-spin motion-reduce:animate-none" /> : <CornerDownRight className="size-3" />}
           {t(($) => $.inline_run.steer_resend)}
         </Button>
       )}

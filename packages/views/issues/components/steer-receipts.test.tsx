@@ -8,13 +8,16 @@ import { renderWithI18n } from "../../test/i18n";
 import { formatAgentNames, SteerBadge, SteerReceipts } from "./steer-receipts";
 
 vi.mock("@multica/core/api", () => ({ api: {
-  retryTaskSupplement: vi.fn(), createComment: vi.fn(), listTasksByIssue: vi.fn(),
+  retryTaskSupplement: vi.fn(), resendTaskSupplement: vi.fn(), createComment: vi.fn(), listTasksByIssue: vi.fn(),
   previewCommentTriggers: vi.fn(),
 } }));
 
 function recipients(...ids: string[]) {
   return { agents: ids.map((id) => ({ id, name: id, source: "mention_agent", reason: "" })) };
 }
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (select: (state: { user: { id: string } }) => unknown) => select({ user: { id: "user" } }),
+}));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace" }));
 vi.mock("@multica/core/workspace/hooks", () => ({
   useActorName: () => ({ getActorName: (_type: string, id: string) => (id === "orion" ? "Orion" : "Lambda") }),
@@ -104,6 +107,19 @@ describe("SteerReceipts", () => {
     await waitFor(() => expect(api.createComment).toHaveBeenCalled());
     const suppressed = vi.mocked(api.createComment).mock.calls[0]![5];
     expect(suppressed).toEqual(["orion"]);
+  });
+
+  it.each([
+    ["an agent's", { actor_type: "agent", actor_id: "orion" }],
+    ["another member's", { actor_type: "member", actor_id: "teammate" }],
+  ])("delivers %s comment again without posting a copy", async (_name, author) => {
+    vi.mocked(api.resendTaskSupplement).mockResolvedValue();
+    render(<SteerReceipts issueId="issue" entry={entry({ ...author, supplements: [
+      { task_id: turn, agent_id: "lambda", status: "failed", failure_reason: "turn_ended" },
+    ] })} />, [task({ status: "completed" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Send as a new run" }));
+    await waitFor(() => expect(api.resendTaskSupplement).toHaveBeenCalledWith("issue", turn, "steer"));
+    expect(api.createComment).not.toHaveBeenCalled();
   });
 
   it("retries a stable delivery failure into the same running turn", async () => {

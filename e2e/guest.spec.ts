@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { API_BASE, TestApiClient } from "./fixtures";
 import { checkPrivateChatQuestion } from "./chat-questions";
+import { signIn } from "./helpers";
 
 // Guests are deny-by-default: the API answers a guest only on the routes
 // allowlisted in server/internal/middleware/guest.go, while guest pages reuse
@@ -122,10 +123,7 @@ function watch(page: Page, { notFound = [] as string[] } = {}): PageWatch {
 }
 
 async function openAsGuest(page: Page, path: string, options?: { notFound?: string[] }) {
-  await page.addInitScript((token) => {
-    localStorage.setItem("multica_token", token);
-    localStorage.setItem("multica:chat:isOpen", "false");
-  }, fixture.guest_token);
+  await signIn(page, fixture.guest_token);
   const seen = watch(page, options);
   await page.goto(path, { waitUntil: "domcontentloaded" });
   return seen;

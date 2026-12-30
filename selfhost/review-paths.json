@@ -647,6 +647,7 @@
     "server/cmd/migrate/migrate_small_aggregate_foreign_keys_test.go",
     "server/cmd/migrate/migrate_task_process_cleanup_index_test.go",
     "server/cmd/migrate/migrate_task_usage_covering_index_test.go",
+    "server/cmd/migrate/migrate_task_usage_hourly_dirty_agents_test.go",
     "server/cmd/migrate/migrate_task_usage_hourly_rollup_hour_key_test.go",
     "server/cmd/migrate/migrate_task_usage_hourly_squad_test.go",
     "server/cmd/migrate/migrate_task_usage_task_id_index_retirement_test.go",
@@ -689,6 +690,10 @@
     "server/migrations/1061_user_two_factor_period.up.sql",
     "server/migrations/1062_wakeup_change_actor.down.sql",
     "server/migrations/1062_wakeup_change_actor.up.sql",
+    "server/migrations/1083_task_usage_hourly_recompute_dirty_agents.down.sql",
+    "server/migrations/1083_task_usage_hourly_recompute_dirty_agents.up.sql",
+    "server/migrations/1104_task_usage_hourly_recompute_dirty_agents.down.sql",
+    "server/migrations/1104_task_usage_hourly_recompute_dirty_agents.up.sql",
     "server/migrations/593_task_elicitation.down.sql",
     "server/migrations/593_task_elicitation.up.sql",
     "server/migrations/594_task_elicitation_unique_index.down.sql",
@@ -816,6 +821,8 @@
     "server/internal/daemon/execenv/local_worktree_test.go",
     "server/internal/daemon/execenv/persistent_add_failure_unix_test.go",
     "server/internal/daemon/execenv/persistent_local_worktree.go",
+    "server/internal/daemon/execenv/persistent_local_worktree_nested.go",
+    "server/internal/daemon/execenv/persistent_local_worktree_nested_test.go",
     "server/internal/daemon/execenv/persistent_local_worktree_submodules_test.go",
     "server/internal/daemon/execenv/persistent_recovery_test.go",
     "server/internal/daemon/execenv/persistent_recovery_unix_test.go",
@@ -1059,5 +1066,21 @@
   "task-token-self-inspection": [
     "server/internal/handler/auth.go",
     "server/internal/taskidentitytest/identity_test.go"
+  ],
+  "resend-keeps-comment-author": [
+    "apps/docs/content/docs/mentioning-agents.fr.mdx",
+    "apps/docs/content/docs/mentioning-agents.ja.mdx",
+    "apps/docs/content/docs/mentioning-agents.ko.mdx",
+    "apps/docs/content/docs/mentioning-agents.mdx",
+    "apps/docs/content/docs/mentioning-agents.pt-BR.mdx",
+    "apps/docs/content/docs/mentioning-agents.zh-Hant.mdx",
+    "apps/docs/content/docs/mentioning-agents.zh.mdx",
+    "packages/core/issues/mutations.ts",
+    "packages/views/issues/components/steer-receipts.test.tsx",
+    "packages/views/issues/components/steer-receipts.tsx",
+    "server/internal/handler/comment_steer_test.go",
+    "server/internal/handler/task_supplement.go",
+    "server/pkg/db/generated/supplement.sql.go",
+    "server/pkg/db/queries/supplement.sql"
   ]
 }

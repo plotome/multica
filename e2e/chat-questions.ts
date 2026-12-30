@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { expect, type Browser, type Page } from "@playwright/test";
 import pg from "pg";
 import { API_BASE, TestApiClient } from "./fixtures";
+import { signIn, skipProjectsIntro } from "./helpers";
 
 export async function checkPrivateChatQuestion(
   page: Page, browser: Browser, owner: TestApiClient, workspace: string, slug: string, guestToken: string,
@@ -83,10 +84,7 @@ export async function checkPrivateChatQuestion(
     expect(created.status()).toBe(201);
     view = (await created.json()).id;
     const list = `/${slug}/issues?view=${view}`;
-    await page.addInitScript((token) => {
-      localStorage.setItem("multica_token", token!);
-      localStorage.setItem("multica:chat:isOpen", "false");
-    }, owner.getToken());
+    await signIn(page, owner.getToken());
     await page.goto(list, { waitUntil: "domcontentloaded" });
     const link = page.getByRole("button", { name: /Choose export format/ });
     await expect(link).toBeVisible({ timeout: 15000 });
@@ -99,6 +97,7 @@ export async function checkPrivateChatQuestion(
     // A second storage partition opens the same question in the floating
     // window, then misses the answer while offline.
     const floating = await device.newPage();
+    await skipProjectsIntro(floating, owner.getToken());
     await floating.addInitScript(({ token, session, agent, slug, user }) => {
       localStorage.setItem("multica_token", token!);
       localStorage.setItem("multica_v1_layout_override", JSON.stringify({ state: { classicByUserId: { [user]: true } }, version: 0 }));

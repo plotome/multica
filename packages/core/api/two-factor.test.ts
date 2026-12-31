@@ -34,6 +34,25 @@ const ceremony = {
   expires_in: 300,
 };
 
+it("selects Desktop only for native sign-in or an explicit browser handoff", async () => {
+  const fetchMock = respond({ user, token: "signed" });
+  const desktop = new ApiClient("https://api.example.test", { identity: { platform: "desktop" } });
+  await desktop.verifyCode(user.email, "123456");
+  await desktop.verifyTwoFactorLogin({ challenge: "one", ...passkeyProof });
+  await desktop.issueCliToken();
+  await client().issueCliToken(true);
+  await client().googleLogin("code", "uri", true);
+  await client().googleLogin("code", "uri");
+  expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname + new URL(url).search)).toEqual([
+    "/auth/verify-code?desktop=1",
+    "/auth/two-factor?desktop=1",
+    "/api/cli-token",
+    "/api/cli-token?desktop=1",
+    "/auth/google?desktop=1",
+    "/auth/google",
+  ]);
+});
+
 describe("two-step verification sign-in", () => {
   it("reads the challenge a first step is refused with", async () => {
     respond(

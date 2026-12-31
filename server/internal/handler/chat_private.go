@@ -18,9 +18,23 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// Only the signed browser login channel is unambiguous. Desktop bearer
-// tokens and handoffs are also issued to CLI clients.
+// The selector routes a verified login. It never authenticates a request.
+func privateDesktopRequested(r *http.Request, user pgtype.UUID) bool {
+	if r.URL.Query().Get("desktop") != "1" {
+		return false
+	}
+	b, enabled := privatechat.Load()
+	return enabled && b.Owner == user
+}
+
 func privateLogin(ctx context.Context, user string) bool {
+	p, ok := middleware.PrincipalFromContext(ctx)
+	return privateBrowserLogin(ctx, user) || (ok && p.UserID == user &&
+		p.CredentialType == middleware.CredentialSessionBearer &&
+		p.Client == auth.SessionClientDesktop && !middleware.IsPersonalAccessToken(ctx))
+}
+
+func privateBrowserLogin(ctx context.Context, user string) bool {
 	p, ok := middleware.PrincipalFromContext(ctx)
 	return ok && p.UserID == user && p.CredentialType == middleware.CredentialSessionCookie &&
 		p.Client == auth.SessionClientLogin && !middleware.IsPersonalAccessToken(ctx)
@@ -39,6 +53,16 @@ func hiddenPrivateChat(ctx context.Context, session, agent pgtype.UUID) bool {
 
 func nativeChatSender(r *http.Request, user, kind, id string) bool {
 	return privateLogin(r.Context(), user) && kind == "member" && id == user && r.Header.Get("X-Actor-Source") == ""
+}
+
+// Older shared login/handoff grants are ambiguous and remain observable
+// as coverage gaps. Exclude only credentials we know came from automation.
+func machineChatSender(r *http.Request, kind string) bool {
+	p, _ := middleware.PrincipalFromContext(r.Context())
+	return actsAsAgent(r, kind) || middleware.IsPersonalAccessToken(r.Context()) ||
+		p.CredentialType == middleware.CredentialPAT || p.CredentialType == middleware.CredentialMCPOAuth ||
+		p.CredentialType == middleware.CredentialTaskToken || p.CredentialType == middleware.CredentialDaemonToken ||
+		p.Client == auth.SessionClientCLICode
 }
 
 func privateService(r *http.Request, b privatechat.Binding) bool {
@@ -233,17 +257,36 @@ const trustedBatchSQL = `(SELECT bool_and(` + nativeInputSQL + ` OR ` + privateW
  FROM chat_message i WHERE i.chat_session_id=s.id AND i.role='user'
  AND i.task_id=t.chat_input_task_id)`
 
-// Keep the input proof outside the time filter: a reply can land in a later window.
-const privateSourceSQL = `SELECT m.id,s.id,s.agent_id,m.role,m.content,m.created_at
+// Count raw direct inputs independently of task and proof availability.
+// Only trusted rows carry content out of SQL. Read both in one snapshot,
+// looking outside the window for the original input batch of later replies.
+const privateSourceSQL = `SELECT m.id,s.id,s.agent_id,m.role,
+ CASE WHEN ` + privateTaskSQL + ` AND
+ ((m.role='user' AND EXISTS(SELECT 1 FROM chat_message i WHERE i.id=m.id AND ` + nativeInputSQL + `))
+ OR (m.role='assistant' AND t.status='completed' AND ` + trustedBatchSQL + `))
+ THEN m.content END,m.created_at
  FROM chat_session s JOIN chat_message m ON m.chat_session_id=s.id
- JOIN agent_task_queue t ON t.id=m.task_id AND t.chat_session_id=s.id
- WHERE ` + privateSessionSQL + ` AND ` + privateTaskSQL + `
+ LEFT JOIN agent_task_queue t ON t.id=m.task_id AND t.chat_session_id=s.id
+ WHERE ` + privateSessionSQL + `
  AND m.created_at >= $4 AND m.created_at < $5 AND m.message_kind='message'
+ AND m.role IN ('user','assistant')
  AND NOT m.channel_ingested AND m.quoted_message_id IS NULL AND m.wakeup_id IS NULL
  AND m.failure_reason IS NULL AND m.question_card IS NULL AND m.channel_outbound_type IS NULL
- AND ((m.role='user' AND EXISTS(SELECT 1 FROM chat_message i WHERE i.id=m.id AND ` + nativeInputSQL + `))
- OR (m.role='assistant' AND t.status='completed' AND ` + trustedBatchSQL + `))
+ AND m.channel_context_revision IS NULL AND t.channel_context_revision IS NULL
+ AND t.autopilot_run_id IS NULL AND t.issue_id IS NULL
+ AND (t.context->>'chat_input_actor_type' IS DISTINCT FROM 'agent'
+      OR EXISTS (SELECT 1 FROM chat_task_supplement x WHERE x.message_id=m.id))
+ AND NOT EXISTS (SELECT 1 FROM chat_submission_receipt r
+ WHERE r.chat_session_id=s.id AND r.workspace_id=$1
+ AND ((r.actor_type='machine_input' AND r.submission_id=m.id)
+ OR (r.actor_type='agent' AND r.response->>'message_id'=m.id::text)))
  ORDER BY m.created_at,m.id`
+
+type privateCoverage struct {
+	Agent    pgtype.UUID `json:"agent_id"`
+	Observed int         `json:"observed"`
+	Eligible int         `json:"eligible"`
+}
 
 type privateMessage struct {
 	ID      pgtype.UUID `json:"id"`
@@ -270,10 +313,37 @@ func (h *Handler) PrivateChatSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "private source unavailable")
 		return
 	}
-	messages, err := pgx.CollectRows(rows, pgx.RowToStructByPos[privateMessage])
-	if err != nil {
+	defer rows.Close()
+	messages := []privateMessage{}
+	coverage := []privateCoverage{}
+	byAgent := make(map[pgtype.UUID]int)
+	for rows.Next() {
+		var m privateMessage
+		var content pgtype.Text
+		if err := rows.Scan(&m.ID, &m.Session, &m.Agent, &m.Role, &content, &m.TS); err != nil {
+			writeError(w, 500, "private source unavailable")
+			return
+		}
+		if m.Role == "user" {
+			idx, exists := byAgent[m.Agent]
+			if !exists {
+				idx = len(coverage)
+				byAgent[m.Agent] = idx
+				coverage = append(coverage, privateCoverage{Agent: m.Agent})
+			}
+			coverage[idx].Observed++
+			if content.Valid {
+				coverage[idx].Eligible++
+			}
+		}
+		if content.Valid {
+			m.Text = content.String
+			messages = append(messages, m)
+		}
+	}
+	if rows.Err() != nil {
 		writeError(w, 500, "private source unavailable")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"messages": messages})
+	writeJSON(w, 200, map[string]any{"messages": messages, "coverage": coverage})
 }

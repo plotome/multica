@@ -174,7 +174,7 @@ function LoginPageContent() {
       // authenticated — mint a bearer token from the cookie session and hand
       // it off via deep link instead of silently redirecting to the workspace.
       api
-        .issueCliToken()
+        .issueCliToken(Boolean(desktopNonce))
         .then(({ token }) => {
           setDesktopToken(token);
           window.location.href = buildDesktopCallbackUrl(token, desktopNonce);

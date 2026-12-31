@@ -19,14 +19,13 @@ import { useNavigation } from "../navigation";
 import { CREATIVE_STUDIO_PATH, creativeInit, creativeOpen, parseStudioMessage, type CreativeNavigateTarget } from "./bridge";
 
 /**
- * Bearer credential for the studio. Desktop already holds one; the web app
- * runs on cookies, so it asks for a short-lived token the same way the CLI
- * login does. Re-read hourly so a long-open page keeps a valid one.
+ * Give the iframe its own generic grant. Never forward the native Desktop
+ * login session to an embedded app. Refresh hourly for long-open pages.
  */
 function useStudioToken() {
   return useQuery({
     queryKey: ["creative", "studio-token"],
-    queryFn: async () => api.getToken() ?? (await api.issueCliToken()).token,
+    queryFn: async () => (await api.issueCliToken()).token,
     staleTime: 60 * 60 * 1000,
     refetchInterval: 60 * 60 * 1000,
   });

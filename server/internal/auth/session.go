@@ -46,6 +46,9 @@ const (
 	// forward to a CLI callback. It is a separate session from the cookie,
 	// so a body token replayed as a cookie is still told apart.
 	SessionClientLoginToken = "login_token"
+	// SessionClientDesktop is issued only at fresh sign-in or a browser
+	// cookie handoff to Desktop. Generic bearer grants cannot upgrade.
+	SessionClientDesktop = "desktop_login"
 	// SessionClientHandoff is a session minted from an existing browser
 	// session for the CLI callback or a Desktop deep link.
 	SessionClientHandoff = "handoff"

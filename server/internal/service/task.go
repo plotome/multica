@@ -3160,15 +3160,22 @@ func (s *TaskService) sendDirectChatMessage(
 		out.Message = msg
 
 		// The ordinary direct_human attribution also covers machine credentials.
-		// Record verified login sends independently of the optional client key.
-		if privatechat.Native(ctx) && !msg.QuotedMessageID.Valid && !session.IsAgentIntro && !session.IsProjectMain {
+		// Record verified and known machine origins even without a client key.
+		origin := privatechat.Origin(ctx)
+		if approval != nil || question != nil {
+			// Rendered decisions also occupy user rows.
+			origin = privatechat.MachineInput
+		}
+		if b, enabled := privatechat.Load(); enabled && b.Workspace == session.WorkspaceID &&
+			b.Owner == session.CreatorID && origin != "" && !msg.QuotedMessageID.Valid &&
+			!session.IsAgentIntro && !session.IsProjectMain {
 			sum := sha256.Sum256([]byte(msg.Content))
 			proof, _ := json.Marshal(map[string]string{"agent_id": session.AgentID.String()})
 			if err := qtx.CreateChatSubmissionReceipt(ctx, db.CreateChatSubmissionReceiptParams{
 				ChatSessionID: session.ID, WorkspaceID: session.WorkspaceID, InitiatorUserID: initiatorUserID,
-				ActorType: "native_login", ActorID: initiatorUserID, SubmissionID: msg.ID, RequestFingerprint: sum[:], Response: proof,
+				ActorType: origin, ActorID: initiatorUserID, SubmissionID: msg.ID, RequestFingerprint: sum[:], Response: proof,
 			}); err != nil {
-				return fmt.Errorf("record native chat receipt: %w", err)
+				return fmt.Errorf("record chat origin receipt: %w", err)
 			}
 		}
 

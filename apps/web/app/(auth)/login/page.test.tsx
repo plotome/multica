@@ -197,6 +197,7 @@ describe("LoginPage", () => {
         expect(hrefSetter).toHaveBeenCalledWith(
           "multica://auth/callback?token=handoff-jwt&nonce=nonce-xyz-123",
         );
+        expect(mockIssueCliToken).toHaveBeenCalledWith(true);
       });
     } finally {
       Object.defineProperty(window, "location", {
@@ -238,6 +239,7 @@ describe("LoginPage", () => {
         expect(hrefSetter).toHaveBeenCalledWith(
           "multica://auth/callback?token=handoff-jwt",
         );
+        expect(mockIssueCliToken).toHaveBeenCalledWith(false);
       });
       expect(
         await screen.findByRole("button", { name: "Open Multica Desktop" }),

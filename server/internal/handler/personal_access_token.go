@@ -15,6 +15,52 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+// RequirePATBearer excludes session credentials before Auth can renew them.
+// Auth still verifies the bearer, including REST scope and account status.
+func RequirePATBearer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if len(r.Header.Values("Authorization")) != 1 || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer mul_") {
+			writeError(w, http.StatusForbidden, "current PAT unavailable")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// CurrentPersonalAccessToken identifies the presented REST bearer in the
+// selected workspace. It takes no target and never enumerates account tokens.
+func (h *Handler) CurrentPersonalAccessToken(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	principal, authenticated := middleware.PrincipalFromContext(ctx)
+	pat, hasPAT := middleware.PersonalAccessTokenFromContext(ctx)
+	member, joined := middleware.MemberFromContext(ctx)
+	workspace := ctxWorkspaceID(ctx)
+	raw, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	deny := func() { writeError(w, http.StatusForbidden, "current PAT unavailable") }
+	if !authenticated || principal.CredentialType != middleware.CredentialPAT ||
+		!hasPAT || (pat.AuthType != "" && pat.AuthType != "pat") ||
+		!bearer || !strings.HasPrefix(raw, "mul_") || len(r.Header.Values("Authorization")) != 1 ||
+		!joined || principal.UserID != pat.UserID || member.UserID.String() != pat.UserID ||
+		member.WorkspaceID.String() != workspace || (pat.WorkspaceID != "" && pat.WorkspaceID != workspace) ||
+		r.URL.RawQuery != "" || r.ContentLength != 0 {
+		deny()
+		return
+	}
+
+	// Auth may have used a cached entry. Check the active row again so a
+	// revoked, expired or differently scoped credential cannot be bound.
+	row, err := h.Queries.GetPersonalAccessTokenByHash(ctx, auth.HashToken(raw))
+	if err != nil || row.ID.String() != pat.TokenID || row.UserID != member.UserID ||
+		!auth.PATAllowsREST(row.Scopes) || (row.WorkspaceID.Valid && row.WorkspaceID != member.WorkspaceID) {
+		deny()
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"token_id": row.ID.String(), "user_id": row.UserID.String(), "workspace_id": member.WorkspaceID.String(),
+	})
+}
+
 // PATRenewThreshold is the remaining-lifetime window at which a PAT becomes
 // eligible for an in-place renewal. The daemon polls every ~3 days, so a 7-day
 // threshold guarantees at least one renewal attempt while the token still has

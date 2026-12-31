@@ -52,6 +52,8 @@ import { Callout } from "fumadocs-ui/components/callout";
 multica login --token
 ```
 
+在支援 PAT 自查的自架伺服器上，可在 Agent 任務外執行 `multica auth pat-self`。伺服器會驗證目前的 REST PAT 和工作區成員資格，JSON 僅含 `token_id`、`user_id` 和所選的 `workspace_id`。請勿將權杖當作引數傳入。
+
 ## 在 API 請求中使用 PAT
 
 把 PAT 放進 `Authorization` header：

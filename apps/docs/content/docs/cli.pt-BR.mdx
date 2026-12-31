@@ -685,7 +685,7 @@ Migração da análise em CSV: substitua `--attachment a,b` por `--attachment a 
 
 | Comando | Subcomando | Finalidade | Principais flags |
 | --- | --- | --- | --- |
-| `auth` | `status` / `logout` | Verificar status de autenticação; `logout` remove apenas o token salvo localmente e não o revoga no servidor | |
+| `auth` | `status` / `pat-self` / `logout` | Verificar status de autenticação; `logout` remove apenas o token salvo localmente e não o revoga no servidor | |
 | `user` | `profile get/update` | Ver ou atualizar o perfil do usuário atual | |
 | `login` | — | Fazer login pelo navegador e configurar todos os espaços de trabalho automaticamente | `--token` (solicita interativamente no terminal quando passado sem valor); `--remote` (fazer login colando um código obtido no navegador de outro dispositivo); `--callback-host` (substituir o host de callback do navegador: `localhost` ou `127.0.0.1` por padrão, ou um IPv4 RFC 1918 quando um servidor self-hosted habilita `ALLOW_PRIVATE_CLI_CALLBACK=true`; via SSH nesse servidor com URL do app em IP privado, o IPv4 de LAN do servidor é escolhido automaticamente) |
 | `setup` | `cloud` (padrão), `self-host` | Salvar o endereço do servidor, concluir login e iniciar o daemon | `--remote`, `--callback-host`; `self-host`: `--server-url`, `--app-url`, `--port`, `--frontend-port` |

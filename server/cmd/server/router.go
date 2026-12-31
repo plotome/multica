@@ -2031,6 +2031,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	}
 	apiRateLimiter := newAPIRateLimiter(apiRateLimitConfigFromEnv(trustedProxies), apiRateLimitRedis, queries, entitlementClient, opts.BusinessMetrics)
 
+	// PAT self-inspection must never issue or refresh browser or CDN cookies.
+	r.With(handler.RequirePATBearer, apiRateLimiter.AuthFailures,
+		middleware.Auth(queries, patCache, nil), apiRateLimiter.Middleware,
+		middleware.RequireWorkspaceMember(queries)).Get("/api/me/pat", h.CurrentPersonalAccessToken)
+
 	// Browser-session relay for sandboxed plugin surfaces. The iframe talks to
 	// the host over MessagePort; the host calls this internal route with the
 	// signed-in user's session and the installation header. Keeping it outside

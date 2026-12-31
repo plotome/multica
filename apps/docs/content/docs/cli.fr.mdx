@@ -685,7 +685,7 @@ Migration depuis l'ancien découpage CSV : remplacez `--attachment a,b` par `--a
 
 | Commande | Sous-commande | Rôle | Options principales |
 | --- | --- | --- | --- |
-| `auth` | `status` / `logout` | Vérifier l'état de l'authentification ; `logout` supprime seulement le jeton enregistré localement et ne le révoque pas côté serveur | |
+| `auth` | `status` / `pat-self` / `logout` | Vérifier l'état de l'authentification ; `logout` supprime seulement le jeton enregistré localement et ne le révoque pas côté serveur | |
 | `user` | `profile get/update` | Consulter ou mettre à jour le profil de l'utilisateur actuel | |
 | `login` | — | Se connecter via le navigateur et configurer automatiquement tous les espaces de travail | `--token` (demande la saisie de façon interactive dans le terminal lorsque l'option est passée sans valeur) ; `--remote` (se connecter en collant un code obtenu dans le navigateur d'un autre appareil) ; `--callback-host` (remplacer l'hôte de rappel du navigateur : `localhost` ou `127.0.0.1` par défaut, ou une adresse IPv4 RFC 1918 si un serveur auto-hébergé active `ALLOW_PRIVATE_CLI_CALLBACK=true` ; en SSH sur ce serveur doté d'une URL d'application en IP privée, l'IPv4 LAN du serveur est choisie automatiquement) |
 | `setup` | `cloud` (par défaut), `self-host` | Enregistrer l'adresse du serveur, finaliser la connexion et démarrer le daemon | `--remote`, `--callback-host` ; `self-host` : `--server-url`, `--app-url`, `--port`, `--frontend-port` |

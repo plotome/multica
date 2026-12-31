@@ -17,7 +17,18 @@ deny access.
 Treat the scheduler credential and dedicated runtime as readers of private
 messages. Keep them isolated from other agents. The scheduler must be a
 member of the configured workspace. Use the usual CLI workspace selector.
-All three commands print JSON.
+
+Before binding, have a person issue the scheduler's REST PAT through the
+normal UI and configure a dedicated profile. Outside an agent task, with
+no environment overrides, run `multica --profile <profile> auth pat-self`.
+The command takes no secret or target argument. It always prints JSON on
+success. Check `user_id` against the intended service account and
+`workspace_id` against the selected workspace before mapping `user_id` to
+`service_id` and `token_id` to `service_token_id`. A token prefix cannot
+substitute for this ID. This read cannot issue, renew or bind a credential.
+It works before private chat is enabled and grants no chat access.
+
+All three private chat commands print JSON.
 
 * `chat private wake --key DIGEST` accepts only the scheduler. One key
   returns the same `session_id` and `task_id` while the chat exists.

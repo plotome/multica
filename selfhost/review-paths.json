@@ -909,6 +909,7 @@
     "server/internal/handler/issue_environment_test.go",
     "server/internal/handler/runtime_restart_test.go",
     "server/internal/handler/runtime_visibility_test.go",
+    "server/internal/integrations/channel/engine/router_test.go",
     "server/internal/integrations/wecom/dedupe_deadline_test.go",
     "server/internal/service/builtin_skills/multica-platform/references/agents.md",
     "server/pkg/agent/muse_lifecycle_test.go",

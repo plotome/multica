@@ -100,6 +100,7 @@ func TestCredentialRoutesRejectTaskToken(t *testing.T) {
 		{name: "cli-login-code", method: http.MethodPost, path: "/api/cli-login-code", body: cliLoginCodeBody},
 		{name: "create pat", method: http.MethodPost, path: "/api/tokens", body: map[string]any{"name": "mul-8154-escalation"}},
 		{name: "list pats", method: http.MethodGet, path: "/api/tokens"},
+		{name: "inspect current pat", method: http.MethodGet, path: "/api/me/pat"},
 		{name: "revoke pat", method: http.MethodDelete, path: "/api/tokens/" + patID},
 		{name: "renew current", method: http.MethodPost, path: "/api/tokens/current/renew"},
 	} {
@@ -117,6 +118,43 @@ func TestCredentialRoutesRejectTaskToken(t *testing.T) {
 	if after := countCLILoginCodes(); after != beforeCodes {
 		t.Fatalf("cli login code count changed %d -> %d; rejected requests must have no side effect", beforeCodes, after)
 	}
+
+	t.Run("only the presented PAT can identify itself", func(t *testing.T) {
+		for _, tc := range []struct {
+			token  string
+			cookie bool
+			want   int
+		}{{testToken, true, http.StatusForbidden}, {testToken, false, http.StatusForbidden}, {humanPAT, false, http.StatusOK}} {
+			req, err := http.NewRequest(http.MethodGet, testServer.URL+"/api/me/pat", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.cookie {
+				req.AddCookie(&http.Cookie{Name: auth.AuthCookieName, Value: tc.token})
+			} else {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			req.Header.Set("X-Workspace-ID", testWorkspaceID)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if len(resp.Header.Values("Set-Cookie")) != 0 {
+				t.Fatal("self-inspection issued cookies")
+			}
+			if resp.StatusCode != tc.want {
+				t.Fatalf("status %d, want %d", resp.StatusCode, tc.want)
+			}
+			if tc.want == http.StatusOK {
+				var got map[string]string
+				if json.NewDecoder(resp.Body).Decode(&got) != nil || len(got) != 3 ||
+					got["token_id"] != patID || got["user_id"] != testUserID || got["workspace_id"] != testWorkspaceID {
+					t.Fatal("expected only the authenticated PAT, user and workspace IDs")
+				}
+			}
+		}
+	})
 
 	// Human credentials keep working through the same chain.
 	t.Run("jwt cli-token", func(t *testing.T) {

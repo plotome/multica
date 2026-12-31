@@ -52,6 +52,8 @@ SSH セッション、コンテナ、クラウド VM など、ブラウザから
 multica login --token
 ```
 
+PAT の自己確認に対応したセルフホスト環境では、エージェントのタスク外で `multica auth pat-self` を実行します。サーバーは現在の REST PAT とワークスペースのメンバー資格を確認します。JSON には `token_id`、`user_id`、選択した `workspace_id` のみが含まれます。トークンは引数に指定しないでください。
+
 ## API リクエストで PAT を使う
 
 PAT を `Authorization` ヘッダーに入れます:

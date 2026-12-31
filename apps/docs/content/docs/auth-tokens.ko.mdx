@@ -52,6 +52,8 @@ Web에서 PAT를 먼저 만든 뒤 CLI가 안전하게 입력을 요청하도록
 multica login --token
 ```
 
+PAT 자체 조회를 지원하는 자체 호스팅 서버에서는 에이전트 작업 밖에서 `multica auth pat-self`를 실행하세요. 서버가 현재 REST PAT와 워크스페이스 멤버 자격을 확인합니다. JSON에는 `token_id`, `user_id`, 선택한 `workspace_id`만 포함됩니다. 토큰을 인수로 전달하지 마세요.
+
 ## API 요청에서 PAT 사용
 
 PAT를 `Authorization` header에 넣습니다.

@@ -1105,6 +1105,20 @@
       "id": "private-chat-receipts",
       "introduced_by": "67fde377be37df06ca9d087716f538e4c8dfa0e3",
       "required_files": [
+        "apps/docs/content/docs/auth-tokens.fr.mdx",
+        "apps/docs/content/docs/auth-tokens.ja.mdx",
+        "apps/docs/content/docs/auth-tokens.ko.mdx",
+        "apps/docs/content/docs/auth-tokens.mdx",
+        "apps/docs/content/docs/auth-tokens.pt-BR.mdx",
+        "apps/docs/content/docs/auth-tokens.zh-Hant.mdx",
+        "apps/docs/content/docs/auth-tokens.zh.mdx",
+        "apps/docs/content/docs/cli.fr.mdx",
+        "apps/docs/content/docs/cli.ja.mdx",
+        "apps/docs/content/docs/cli.ko.mdx",
+        "apps/docs/content/docs/cli.mdx",
+        "apps/docs/content/docs/cli.pt-BR.mdx",
+        "apps/docs/content/docs/cli.zh-Hant.mdx",
+        "apps/docs/content/docs/cli.zh.mdx",
         "apps/web/app/(auth)/login/page.test.tsx",
         "apps/web/app/(auth)/login/page.tsx",
         "apps/web/app/auth/callback/page.test.tsx",
@@ -1115,11 +1129,15 @@
         "packages/views/creative/creative-page.test.tsx",
         "packages/views/creative/creative-page.tsx",
         "selfhost/private-chat.md",
+        "server/cmd/multica/cmd_auth_pat_self.go",
+        "server/cmd/multica/cmd_auth_pat_self_test.go",
         "server/cmd/multica/cmd_chat_private.go",
         "server/cmd/multica/cmd_chat_private_test.go",
+        "server/cmd/server/credential_mint_actor_integration_test.go",
         "server/cmd/server/router.go",
         "server/internal/auth/session.go",
         "server/internal/auth/session_test.go",
+        "server/internal/cli/pat_self.go",
         "server/internal/handler/auth.go",
         "server/internal/handler/chat.go",
         "server/internal/handler/chat_private.go",
@@ -1129,11 +1147,13 @@
         "server/internal/handler/chat_wakeup.go",
         "server/internal/handler/connected_apps.go",
         "server/internal/handler/daemon.go",
+        "server/internal/handler/personal_access_token.go",
         "server/internal/handler/two_factor.go",
         "server/internal/privatechat/binding.go",
         "server/internal/privatechat/binding_test.go",
         "server/internal/service/chat_wakeup.go",
-        "server/internal/service/task.go"
+        "server/internal/service/task.go",
+        "server/internal/taskidentitytest/pat_self_test.go"
       ],
       "required_tests": [
         "TestPrivateChatLifecycle",
@@ -1148,12 +1168,15 @@
         {
           "file": "packages/views/creative/creative-page.test.tsx",
           "name": "keeps the desktop login out of the studio frame"
-        }
+        },
+        "TestPATSelfAuth",
+        "TestPATSelfCLI",
+        "TestCredentialRoutesRejectTaskToken"
       ],
       "issue": "Host-bound private chat",
       "kind": "feature",
       "reason": "A scheduler needs to wake one private conversation without choosing its recipient or supplying a prompt.",
-      "merge_notes": "Keep access disabled by default. Preserve caller, input and runtime checks, idempotent enqueue, quiet completion and verified message readback. Keep signed Desktop logins distinct from CLI credentials and count raw direct inputs independently of receipt eligibility."
+      "merge_notes": "Keep access disabled by default. Preserve caller, input and runtime checks, idempotent enqueue, quiet completion and verified message readback. Keep signed Desktop logins distinct from CLI credentials and count raw direct inputs independently of receipt eligibility. Preserve pre-binding REST PAT self-inspection without issuing credentials or listing tokens."
     }
   ]
 }

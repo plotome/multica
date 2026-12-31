@@ -52,6 +52,8 @@ You can also create a PAT on the web first and let the CLI prompt for it safely:
 multica login --token
 ```
 
+On self-hosted servers with PAT self-inspection, run `multica auth pat-self` outside agent tasks. The server verifies the current REST PAT and workspace membership. JSON contains only `token_id`, `user_id` and the selected `workspace_id`. Never pass a token as an argument.
+
 ## Using a PAT in API requests
 
 Put the PAT in the `Authorization` header:

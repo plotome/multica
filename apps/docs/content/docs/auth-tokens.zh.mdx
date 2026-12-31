@@ -52,6 +52,8 @@ import { Callout } from "fumadocs-ui/components/callout";
 multica login --token
 ```
 
+在支持 PAT 自查的自托管服务上，可在 Agent 任务外运行 `multica auth pat-self`。服务端核验当前 REST PAT 和工作区成员资格，JSON 仅含 `token_id`、`user_id` 和选中的 `workspace_id`。不要将令牌作为参数传入。
+
 ## 在 API 请求中使用 PAT
 
 把 PAT 放进 `Authorization` header：

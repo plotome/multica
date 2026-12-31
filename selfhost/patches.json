@@ -1100,6 +1100,38 @@
       "kind": "bugfix",
       "reason": "Sending another author's missed comment as a new run republished its text under the clicking member's name.",
       "merge_notes": "Deliver the original comment to the agent that missed it; never post a copy of another author's text. Retire when upstream does the same."
+    },
+    {
+      "id": "private-chat-receipts",
+      "introduced_by": "67fde377be37df06ca9d087716f538e4c8dfa0e3",
+      "required_files": [
+        "docker-compose.selfhost.yml",
+        "selfhost/private-chat.md",
+        "server/cmd/multica/cmd_chat_private.go",
+        "server/cmd/multica/cmd_chat_private_test.go",
+        "server/cmd/server/router.go",
+        "server/internal/handler/chat.go",
+        "server/internal/handler/chat_private.go",
+        "server/internal/handler/chat_private_test.go",
+        "server/internal/handler/chat_question.go",
+        "server/internal/handler/chat_task_privacy.go",
+        "server/internal/handler/chat_wakeup.go",
+        "server/internal/handler/daemon.go",
+        "server/internal/privatechat/binding.go",
+        "server/internal/privatechat/binding_test.go",
+        "server/internal/service/chat_wakeup.go",
+        "server/internal/service/task.go"
+      ],
+      "required_tests": [
+        "TestPrivateChatLifecycle",
+        "TestPrivateChatBinding",
+        "TestPrivateChatSilentAndBoundaries",
+        "TestPrivateChatCLI"
+      ],
+      "issue": "Host-bound private chat",
+      "kind": "feature",
+      "reason": "A scheduler needs to wake one private conversation without choosing its recipient or supplying a prompt.",
+      "merge_notes": "Keep access disabled by default. Preserve caller, input and runtime checks, idempotent enqueue, quiet completion and verified message readback."
     }
   ]
 }

@@ -70,8 +70,21 @@ done
 // contractStreamScript fakes a CLI that streams JSON lines: opening is what it
 // prints once the turn is in flight.
 func contractStreamScript(opening string) string {
+	return contractScript("", opening)
+}
+
+// contractCommandScript is contractStreamScript for a runtime that does nothing
+// until it has read its execute command. Execute writes that command before it
+// returns, so a fake that exits without reading it races the write: Execute
+// then fails with a broken pipe and there is no run to check.
+func contractCommandScript(opening string) string {
+	return contractScript("IFS= read -r command || exit 1\n", opening)
+}
+
+func contractScript(receive, opening string) string {
 	return "#!/bin/sh\n" +
 		`if [ "$1" = "--version" ]; then echo "9999.9.9"; exit 0; fi` + "\n" +
+		receive +
 		`if [ "$FAKE_MODE" = setup-failure ]; then echo "startup failed" >&2; exit 1; fi` + "\n" +
 		opening + "\n" +
 		`if [ "$FAKE_MODE" = crash ]; then exit 1; fi` + "\nexec sleep 60\n"
@@ -148,7 +161,7 @@ func sessionReportContracts() map[string]sessionReportContract {
 		},
 		"antigravity": {script: contractStreamLine(`{"event":"init","conversation_id":"%s","init":{}}`)},
 		"dsh": {
-			script: contractStreamScript(`printf '{"v":1,"type":"ready","runtime":"dsh","plugin_version":"test","capabilities":{}}\n'
+			script: contractCommandScript(`printf '{"v":1,"type":"ready","runtime":"dsh","plugin_version":"test","capabilities":{}}\n'
 printf '{"v":1,"type":"session","request_id":"task-1","session_id":"%s"}\n' "$FAKE_SESSION"`),
 			cfg: Config{TaskID: "task-1"},
 		},

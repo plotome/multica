@@ -1075,11 +1075,12 @@ func writeWorkflowIssue(b *strings.Builder, ctx TaskContextForEnv) {
 
 	b.WriteString("**Issue status — write the state the issue is in, whenever it changes** (skip any status call your Agent Identity forbids)\n\n")
 	b.WriteString("Status reflects the state the ISSUE is in, not your run's lifecycle — keep it true at every point in the turn, not only at checkpoints: write the new value the moment your work changes it, mid-turn included. Write only when the new value differs from the current one, whoever the assignee is:\n\n")
-	b.WriteString("- You delivered what the issue itself asks for and it awaits acceptance → `in_review`. Delivering an issue assigned to you — including a sub-issue in a stage — always lands here. `done` stays human: `in_review` does not start a later stage, which waits until someone moves the sub-issue to done or closed. The parent's automatic sub-issue wakeup waits for that too, unless the parent wakes once its sub-issues are delivered.\n")
+	b.WriteString("- Delivered work awaiting acceptance → `in_review`. A staged sub-issue awaiting acceptance always lands here. `in_review` does not start a later stage, which waits until someone moves the sub-issue to done or closed. The parent's automatic sub-issue wakeup waits for that too, unless the parent wakes once its sub-issues are delivered.\n")
+	b.WriteString("- `done` stays human by default. If an authorized person or workspace policy explicitly delegated acceptance of this issue to you, verify the result against the acceptance criteria. If it passes, record the evidence and mark it `done` this turn. Self-review requires explicit permission. Never bypass a required independent review or human decision.\n")
 	b.WriteString("- The issue's work continues beyond this turn — you dispatched sub-issues, or delivered one part with more underway → `in_progress`.\n")
 	b.WriteString("- You cannot proceed without something you are missing → `blocked`, and post a comment explaining the blocker unless your Agent Identity forbids issue comments.\n")
 	if ctx.IsSquadLeader {
-		b.WriteString("- Squad leader: dispatching members is not delivery — a dispatch turn leaves the parent `in_progress`, and it moves to `in_review` only on the later turn (a member update or stage-barrier re-trigger) where you confirm the overall goal is met.\n")
+		b.WriteString("- Squad leader: dispatching members is not delivery — a dispatch turn leaves the parent `in_progress`. Apply the acceptance rules above only on a later turn where you confirm the overall goal is met.\n")
 	}
 	// A custom catalog needs one reminder that the key rules above use exact
 	// keys. It names them and precedes the closed rule, which does pick by

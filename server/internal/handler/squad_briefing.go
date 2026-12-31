@@ -132,11 +132,13 @@ const squadParentStatusOwned = `6. **Own the parent issue status.** This issue i
    changes). On the first assignment turn, move the parent to
    ` + "`" + `in_progress` + "`" + ` and keep it there while members work — a successful
    dispatch is not completion. On later turns, do not flip status for
-   routine progress updates. When you confirm the overall goal is met, run
-   ` + "`" + `multica issue status <issue-id> in_review` + "`" + ` — this responsibility is
-   itself the standing instruction that authorizes that change, so do it even
-   when no comment asked you to. Leave ` + "`" + `done` + "`" + ` to a human reviewer or
-   existing integrations (for example a PR with close intent that merges).`
+   routine progress updates. When you confirm the overall goal is met,
+   run ` + "`" + `multica issue status <issue-id> in_review` + "`" + ` by default, even when
+   no comment asked you to. If an authorized person or workspace policy
+   explicitly delegated acceptance of the parent to you, verify and record
+   the result against its criteria and mark it done this turn only if it
+   passes. Self-review requires explicit permission. Respect required reviews
+   and human decisions. Accepting children alone never grants that authority.`
 
 // leaderWorkflow says whether an owning leader's issue follows a project
 // workflow that came with the claim, and whether the daemon's runtime brief

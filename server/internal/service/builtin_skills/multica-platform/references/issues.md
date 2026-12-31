@@ -289,28 +289,20 @@ archived statuses remain readable via an explicit status filter.
   auto-start; existing ones keep it parked unless toggled). Moving out of a parked
   status into an active status enqueues the assignee once blockers/earlier stages end.
   Terminal statuses (`done`, `cancelled`, custom `done`/`closed`) never start runs.
-- **`in_progress` / `in_review`** are agent-managed CLI mutations, not automatic
-  side effects of a task starting or finishing. The runtime brief asks agents to
-  write the state the issue is in whenever their work changes it — not from
-  the trigger type or the run's lifecycle, and not gated on being the
-  assignee. Writes happen whenever the state changes, mid-turn included: a
-  turn that advances the issue's own ask sets `in_progress` as soon as that
-  is known, so the board shows the work while it runs; a blocker is recorded
-  when it is hit; and the turn must not exit with a stale value — delivered
-  the issue's own ask → `in_review`; work continues beyond the turn
-  (dispatched sub-issues, partial delivery) → `in_progress`; stuck →
-  `blocked`. A turn that produces none of the issue's own deliverable —
-  answering a question, consulting on work owned elsewhere — writes nothing
-  at any point. The kind of activity never decides this: research, design,
-  planning, and review all count as the work exactly when they are what the
-  issue asks for (a review-the-PR issue is being worked the moment reviewing
-  starts). Questions, discussion, or acknowledgements never move the status.
-  Squad leaders: dispatching members is not delivery — a dispatch turn
-  leaves the parent `in_progress`, and it moves to `in_review` only when a
-  later re-trigger confirms the overall goal is met.
-  An issue whose run carries a `[Project workflow]` block is the exception:
-  that block is the whole status contract, and none of the moves above
-  apply to it.
+- **Agent status writes** reflect issue state. Starting or ending a run
+  does not set it. With a `[Project workflow]` block, use that block as the
+  entire status contract. Otherwise, whoever is working on the issue sets
+  `in_progress` when work on its deliverable starts, keeps it there while
+  work continues, and sets `blocked` when stuck. Questions, discussion and
+  acknowledgements alone never change status.
+- **Delivery awaiting approval** goes to `in_review`. A review requested as
+  the issue's deliverable is work. It does not by itself authorize closing
+  the issue being reviewed. Acceptance must be explicitly delegated by an
+  authorized person or workspace policy for that issue. Verify the criteria,
+  record evidence and mark accepted work `done` in the same turn. Self-review
+  needs explicit permission. Preserve required reviews and human decisions.
+- **Squad leaders** keep the parent `in_progress` on dispatch and apply its
+  own acceptance rules only after confirming the whole goal on a later turn.
 - **`in_review`** is an accepted issue status. Some workflows use it while a PR
   is open and awaiting review; moving to it is an explicit mutation.
 - **`done`** on a child issue, or `in_review` where the parent wakes on delivery, can wake its parent's assignee (see Stages in `references/sub-issues.md`).

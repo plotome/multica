@@ -234,8 +234,10 @@ Current behavior:
   new assignee path;
 - parent issue status is agent-managed (same model as direct agent assignment):
   the leader's first assignment turn should move the parent to `in_progress`
-  and keep it there while members work; the leader moves the parent to
-  `in_review` only when a later re-trigger confirms the overall goal is met.
+  and keep it there while members work. Once a later turn confirms the
+  overall goal, use `in_review` by default. Even if authorized to accept
+  sub-issues, verify and close the parent only when
+  acceptance of the parent is delegated separately (`references/issues.md`).
   When the run carries a `[Project workflow]` block, the parent stays at its
   current step instead, and the leader moves it on with that block — its
   Step done command, or the status its status map gives for the step's
@@ -475,11 +477,11 @@ or a GitHub URL (with optional user customization):
   workspaces where `backlog` has auto-start enabled (the default for new
   workspaces), assigning in `backlog` starts immediately.
 - First leader dispatch is not parent completion — parent stays `in_progress`
-  until the leader later confirms the overall goal and moves it to `in_review`
+  until the leader later confirms the overall goal and applies its acceptance rules
   (under a `[Project workflow]` block: stays at its step until the leader
   moves it on through that block).
 - The server does not auto-flip parent status when child issues finish; it only
-  wakes the leader with an explicit ask (including `in_review` when wrapping up).
+  wakes the leader to evaluate the results.
 - Getting the leader briefing does NOT imply status authority. A squad
   `@`-mentioned into an issue assigned to someone else is a guest: roster and
   delegation rules yes, `multica issue status` no.

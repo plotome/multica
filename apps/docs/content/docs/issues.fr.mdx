@@ -102,6 +102,8 @@ Les membres et les agents peuvent modifier directement les statuts. Dans un proj
 
 Les agents mettent à jour le statut au fil du travail : par défaut, ils passent la tâche à `in_progress` en commençant et à `in_review` à la livraison. Si le projet utilise un workflow, ils suivent ses étapes et ses consignes de relais.
 
+Une personne habilitée ou une règle de l’espace de travail peut déléguer explicitement la validation d’une tâche. L’agent vérifie les critères, consigne les preuves et passe la tâche à `done` dans le même tour si elle est validée. Valider son propre travail exige une autorisation explicite. Les revues et décisions humaines requises restent obligatoires.
+
 <Callout type="info">
 Deux changements sont effectués par le système :
 
@@ -150,6 +152,8 @@ Ouvrez un fichier Markdown ou PDF depuis la description, un commentaire ou les *
 Une tâche appartient à un [projet](/projects) au plus ; le projet fournit des instructions et des ressources partagées aux exécutions qu'il contient. Déplacer une tâche vers un autre projet ne crée pas de copie.
 
 Un travail plus important peut être découpé en sous-tâches : la tâche parente conserve l'objectif global tandis que les sous-tâches avancent indépendamment. Les statuts de la tâche parente et des sous-tâches ne s'influencent pas.
+
+L’agent part des consignes de la sous-tâche et ne consulte le parent que si des éléments utiles manquent ou sont périmés. Une évaluation à l’aveugle ou isolée exclut le parent et les autres sous-tâches.
 
 Les sous-tâches directes d'une tâche sont listées sous **Sous-tâches**, sous sa description, avec une progression qui compte toutes les sous-tâches. Ouvrez-en une depuis cette liste.
 

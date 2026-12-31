@@ -2477,16 +2477,8 @@ func TestPromptCarriesJoinedWakeups(t *testing.T) {
 	}
 }
 
-// The resumed parent block's read condition: reuse only a parent this session
-// has itself read, and re-read when that is not so or the context looks stale.
-const (
-	resumedParentReuse  = "Reuse context only if you've read this parent in this session and still have that context."
-	resumedParentReread = "Otherwise, or if it appears stale, run both with the opening reads."
-)
-
-// A sub-issue's run is pointed at its parent whatever started it (MUL-8441).
-// The claim JSON decodes into the block, a resumed session gets the short form
-// that still names the commands, and a run without a parent is unchanged.
+// The parent is a lookup pointer, even on a fresh assignment. Its title can
+// disclose information an isolated reviewer must not see.
 func TestPromptPointsSubIssueRunsAtTheirParent(t *testing.T) {
 	t.Parallel()
 
@@ -2499,79 +2491,40 @@ func TestPromptPointsSubIssueRunsAtTheirParent(t *testing.T) {
 	}
 	parent := decoded.ParentIssue
 
-	header := "[Parent issue]\nThis issue is a sub-issue of MUL-9 \"Merge PRs from Multica\" (status: in_progress)."
-	readCmds := []string{
-		"`multica issue get parent-uuid --compact --output json`",
-		"`multica issue comment list parent-uuid --roots-only --summary --compact --output json`",
-	}
-	full := []string{
-		"this issue's description is only the part handed to you",
-		"Read the parent in the same turn as the reads above: `multica issue get parent-uuid --compact --output json`, `multica issue comment list parent-uuid --roots-only --summary --compact --output json`, and `multica issue children parent-uuid --output json`",
-		"Then expand the parent threads that shaped this sub-issue.",
-		"If they conflict, ask on this issue instead of picking one.",
-	}
-
 	for name, task := range map[string]Task{
 		"assignment": decoded,
 		"comment":    {IssueID: "issue-1", TriggerCommentID: "c1", TriggerCommentContent: "please look", ParentIssue: parent},
 		"wakeup":     {IssueID: "issue-1", WakeupID: "w1", HandoffNote: "check CI", ParentIssue: parent},
+		"resume":     {IssueID: "issue-1", PriorSessionID: "s1", ParentIssue: parent},
+		"fallback":   {IssueID: "issue-1", PriorSessionID: "s0", PriorSessionResumeUnavailable: true, ParentIssue: parent},
 	} {
 		out := BuildPrompt(task, "claude")
-		for _, want := range append(append([]string{header}, readCmds...), full...) {
-			if !strings.Contains(out, want) {
-				t.Errorf("%s prompt lacks %q:\n%s", name, want, out)
+		for _, want := range []string{
+			"[Parent issue]\nMUL-9",
+			"Use the supplied handoff first",
+			"blind or isolated work",
+			"only if required context is missing or stale",
+			"multica issue get parent-uuid --compact --output json",
+			"ask on this issue",
+		} {
+			if strings.Count(out, want) != 1 {
+				t.Errorf("%s prompt should contain %q once:\n%s", name, want, out)
+			}
+		}
+		for _, leak := range []string{parent.Title, "multica issue children parent-uuid", "multica issue comment list parent-uuid", "run both with the opening reads"} {
+			if strings.Contains(out, leak) {
+				t.Errorf("%s prompt includes unnecessary parent context or reads %q", name, leak)
 			}
 		}
 	}
 
-	resumed := BuildPrompt(Task{IssueID: "issue-1", PriorSessionID: "s1", ParentIssue: parent}, "claude")
-	for _, want := range append([]string{
-		"[Parent issue]\nMUL-9 \"Merge PRs from Multica\" (in_progress)",
-		resumedParentReuse,
-		resumedParentReread,
-	}, readCmds...) {
-		if strings.Count(resumed, want) != 1 {
-			t.Errorf("resumed prompt should contain %q once:\n%s", want, resumed)
-		}
-	}
-	// MUL-10028: neither form may order the parent reads one after another.
-	for name, out := range map[string]string{"full": BuildPrompt(decoded, "claude"), "resumed": resumed} {
-		if strings.Contains(out, "then scan its threads") || strings.Contains(out, "--output json`, then `multica issue comment list parent-uuid") {
-			t.Errorf("%s parent block orders the parent reads:\n%s", name, out)
-		}
-	}
-	if strings.Contains(resumed, "Read the parent in the same turn") || strings.Contains(resumed, "multica issue children") {
-		t.Errorf("resumed prompt repeats the full parent instruction:\n%s", resumed)
-	}
-
-	// A resume the server could only serve from an older session reconstructs,
-	// so it gets the full instruction.
-	fallback := BuildPrompt(Task{IssueID: "issue-1", PriorSessionID: "s0", PriorSessionResumeUnavailable: true, ParentIssue: parent}, "claude")
-	if block := buildParentIssueBlock(decoded); block == "" || !strings.Contains(fallback, block) {
-		t.Errorf("fallback-session prompt lacks the full parent instruction:\n%s", fallback)
-	}
-
-	noIdentifier := BuildPrompt(Task{IssueID: "issue-1", ParentIssue: &ParentIssueData{ID: "parent-uuid", Title: "T", Status: "todo"}}, "claude")
-	if !strings.Contains(noIdentifier, "sub-issue of parent-uuid \"T\" (status: todo).") {
-		t.Errorf("parent without identifier must be named by ID:\n%s", noIdentifier)
-	}
-
-	// The resumed form must not let context alone stand in for a read: a
-	// session that only heard the parent summarized has not read it.
-	if strings.Contains(resumed, "Reuse current parent context.") {
-		t.Errorf("resumed prompt lets any parent context replace reading this parent:\n%s", resumed)
-	}
-
-	// A resumed session can belong to a child that has since moved; it has
-	// not read the new parent, so the same read condition must apply to it.
-	moved := decoded
-	moved.PriorSessionID = "s1"
-	moved.ParentIssue = &ParentIssueData{ID: "new-parent", Title: "New scope", Status: "todo"}
-	out := BuildPrompt(moved, "claude")
-	for _, want := range []string{`new-parent "New scope" (todo)`, resumedParentReuse, resumedParentReread, "issue get new-parent", "issue comment list new-parent"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("resumed prompt lacks current parent fact %q:\n%s", want, out)
-		}
+	// A resumed child may have moved. Without a display key, identify its
+	// current parent by ID.
+	decoded.PriorSessionID = "s1"
+	decoded.ParentIssue = &ParentIssueData{ID: "new-parent", Title: "New scope", Status: "todo"}
+	out := BuildPrompt(decoded, "claude")
+	if !strings.Contains(out, "[Parent issue]\nnew-parent") || !strings.Contains(out, "issue get new-parent") || strings.Contains(out, "parent-uuid") {
+		t.Errorf("resumed prompt must point only to the current parent:\n%s", out)
 	}
 
 	for name, task := range map[string]Task{

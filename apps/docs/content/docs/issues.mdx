@@ -102,6 +102,8 @@ Members and agents can change statuses directly. In a project with a [workflow](
 
 Agents update the issue’s status as work progresses: by default they set `in_progress` when they begin and `in_review` when they deliver. When a project has a workflow, they follow its steps and handoff instructions instead.
 
+An authorized person or workspace policy can explicitly delegate acceptance of an issue. The reviewer checks the criteria, records the evidence and marks it `done` that turn if it passes. Self-review needs explicit permission. Required reviews and human decisions still apply.
+
 <Callout type="info">
 Two changes are made by the system:
 
@@ -150,6 +152,8 @@ Open a Markdown file or PDF from the description, a comment or **Deliverables** 
 An issue belongs to at most one [project](/projects); the project provides shared instructions and resources for runs inside it. Moving an issue to another project does not create a copy.
 
 Larger work can be split into sub-issues: the parent issue keeps the overall goal while sub-issues progress independently. Parent and child statuses do not affect each other.
+
+Agents start with the sub-issue’s instructions and look up missing or stale parent context only as needed. For blind or isolated work, they skip parent and sibling lookups.
 
 An issue's direct children are listed under **Sub-issues** below its description, with progress counting all children. Open a child from there.
 

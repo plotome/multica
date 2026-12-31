@@ -42,8 +42,8 @@ func TestBuildPromptFirstTurnIssueAnswersOpeningReads(t *testing.T) {
 }
 
 // TestBuildPromptFirstTurnIssueOnlyReplacesAssignmentOpening: every other run
-// has its own opening and ignores the record, and a sub-issue still reads its
-// parent — the record answers this issue's reads, not the parent's.
+// has its own opening and ignores the record, and a sub-issue keeps its
+// optional parent pointer alongside the record.
 func TestBuildPromptFirstTurnIssueOnlyReplacesAssignmentOpening(t *testing.T) {
 	t.Parallel()
 	record := json.RawMessage(`{"id":"issue-1","title":"T"}`)
@@ -61,10 +61,10 @@ func TestBuildPromptFirstTurnIssueOnlyReplacesAssignmentOpening(t *testing.T) {
 		FirstTurnIssue: record,
 		ParentIssue:    &ParentIssueData{ID: "parent-uuid", Identifier: "MUL-9", Title: "Parent", Status: "in_progress"},
 	}, "claude")
-	if !strings.Contains(out, "Read the parent in your first turn: `multica issue get parent-uuid --compact --output json`") {
-		t.Errorf("sub-issue prompt with a first-turn record lost the parent reads:\n%s", out)
+	if !strings.Contains(out, "only if required context is missing or stale") {
+		t.Errorf("sub-issue prompt with a first-turn record lost its conditional parent lookup:\n%s", out)
 	}
-	if strings.Contains(out, "the reads above") {
+	if strings.Contains(out, "the reads above") || strings.Contains(out, "Read the parent in your first turn") {
 		t.Errorf("sub-issue prompt points at opening reads the record replaced:\n%s", out)
 	}
 }

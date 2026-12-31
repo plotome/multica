@@ -174,11 +174,9 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	return b.String()
 }
 
-// Keep the read policy here so the cached brief cannot override a resumed
-// session's shorter instruction. Only a parent this session has itself read
-// may be reused: a summary of it, or a parent the child has since moved away
-// from, is not a read. A session may predate the parent block or have lost
-// context, so both forms include the commands (MUL-8441, MUL-10028).
+// Keep the parent out of the child's task description. Its title and
+// discussion can bias blind reviews. On resume, point to the current parent
+// even if the child moved since the last turn.
 func buildParentIssueBlock(task Task) string {
 	p := task.ParentIssue
 	if p == nil || p.ID == "" || task.IssueID == "" || task.ChatSessionID != "" {
@@ -188,27 +186,10 @@ func buildParentIssueBlock(task Task) string {
 	if p.Identifier != "" {
 		name = p.Identifier
 	}
-	getCmd := "`multica issue get " + p.ID + " --compact --output json`"
-	scanCmd := "`multica issue comment list " + p.ID + " --roots-only --summary --compact --output json`"
-	if task.PriorSessionID != "" && !task.PriorSessionResumeUnavailable {
-		return "[Parent issue]\n" + name + " \"" + p.Title + "\" (" + p.Status + ")\n" +
-			"Reuse context only if you've read this parent in this session and still have that context. Otherwise, or if it appears stale, run both with the opening reads.\n" +
-			getCmd + "\n" + scanCmd + "\n\n"
-	}
-
-	var b strings.Builder
-	b.WriteString("[Parent issue]\n")
-	fmt.Fprintf(&b, "This issue is a sub-issue of %s \"%s\" (status: %s).", name, p.Title, p.Status)
-	b.WriteString(" The discussion that produced this sub-issue — decisions, trade-offs, mockups — lives on the parent; this issue's description is only the part handed to you.\n")
-	// A first-turn issue record replaces this issue's own reads, not the
-	// parent's (MUL-11514).
-	when := "in the same turn as the reads above"
-	if len(task.FirstTurnIssue) > 0 {
-		when = "in your first turn"
-	}
-	fmt.Fprintf(&b, "Read the parent %s: %s, %s, and `multica issue children %s --output json` (what your sibling sub-issues cover). Then expand the parent threads that shaped this sub-issue.\n", when, getCmd, scanCmd, p.ID)
-	b.WriteString("This issue's description defines your scope; the parent is context. If they conflict, ask on this issue instead of picking one.\n\n")
-	return b.String()
+	return fmt.Sprintf("[Parent issue]\n%s\n"+
+		"This issue defines your scope. Use the supplied handoff first. For blind or isolated work, do not consult the parent or siblings. "+
+		"Otherwise, look up the parent only if required context is missing or stale (`multica issue get %s --compact --output json`). "+
+		"Read only relevant threads or dependencies. If instructions conflict, ask on this issue.\n\n", name, p.ID)
 }
 
 // taskHasProjectWorkflow reports whether this run's prompt carries a

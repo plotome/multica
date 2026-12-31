@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/inbox"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
+	"github.com/multica-ai/multica/server/internal/privatechat"
 	"github.com/multica-ai/multica/server/internal/realtime"
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -2999,6 +3001,20 @@ func (s *TaskService) sendDirectChatMessage(
 			return ErrChatTaskAgentNoRuntime
 		}
 
+		if privatechat.Dedicated(currentSession.ID, currentSession.WorkspaceID, currentSession.CreatorID, currentSession.AgentID) {
+			b, on := privatechat.Load()
+			if !on || b.Session() != currentSession.ID {
+				return ErrChatSessionNotFound
+			}
+			rt, err := qtx.GetAgentRuntime(ctx, carrier.RuntimeID)
+			if err != nil {
+				return err
+			}
+			if currentSession.CreatorID != b.Owner || currentSession.WorkspaceID != b.Workspace || currentSession.ProjectID.Valid ||
+				initiatorUserID != b.Owner || carrier.ID != b.Agent || carrier.WorkspaceID != b.Workspace || carrier.OwnerID != b.Owner || rt.OwnerID != b.Owner || rt.WorkspaceID != b.Workspace {
+				return ErrChatSessionNotFound
+			}
+		}
 		if question != nil {
 			if currentSession.CreatorID != initiatorUserID || currentSession.WorkspaceID != session.WorkspaceID {
 				return ErrChatSessionNotFound
@@ -3142,6 +3158,19 @@ func (s *TaskService) sendDirectChatMessage(
 			return fmt.Errorf("create user chat message: %w", err)
 		}
 		out.Message = msg
+
+		// The ordinary direct_human attribution also covers machine credentials.
+		// Record verified login sends independently of the optional client key.
+		if privatechat.Native(ctx) && !msg.QuotedMessageID.Valid && !session.IsAgentIntro && !session.IsProjectMain {
+			sum := sha256.Sum256([]byte(msg.Content))
+			proof, _ := json.Marshal(map[string]string{"agent_id": session.AgentID.String()})
+			if err := qtx.CreateChatSubmissionReceipt(ctx, db.CreateChatSubmissionReceiptParams{
+				ChatSessionID: session.ID, WorkspaceID: session.WorkspaceID, InitiatorUserID: initiatorUserID,
+				ActorType: "native_login", ActorID: initiatorUserID, SubmissionID: msg.ID, RequestFingerprint: sum[:], Response: proof,
+			}); err != nil {
+				return fmt.Errorf("record native chat receipt: %w", err)
+			}
+		}
 
 		if out.Steered {
 			if err := qtx.CreateChatTaskSupplement(ctx, db.CreateChatTaskSupplementParams{
@@ -6000,7 +6029,7 @@ func (s *TaskService) writeChatCompletionOutcome(ctx context.Context, qtx *db.Qu
 	// A wakeup turn that checked in, or found nothing to say, ends without a
 	// trace on every surface: no row, no no_response bubble, nothing sent.
 	if pendingAttachments == 0 {
-		silent, err := chatWakeupTurnIsSilent(ctx, qtx, task, isEmpty)
+		silent, err := chatWakeupTurnIsSilent(ctx, qtx, task, isEmpty || privatechat.Silent(task.Context, body))
 		if err != nil {
 			return nil, err
 		}

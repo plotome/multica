@@ -195,6 +195,8 @@ services:
       RATE_LIMIT_API_TASK_PER_HOUR: ${RATE_LIMIT_API_TASK_PER_HOUR:-}
       RATE_LIMIT_API_UNAUTHENTICATED_PER_HOUR: ${RATE_LIMIT_API_UNAUTHENTICATED_PER_HOUR:-}
       RATE_LIMIT_API_ACTION: ${RATE_LIMIT_API_ACTION:-}
+      # Optional server-only binding. See selfhost/private-chat.md.
+      MULTICA_PRIVATE_CHAT: ${MULTICA_PRIVATE_CHAT:-}
       # Server-side LLM layer, backing internal helpers such as chat title
       # generation. Both the API key and the base URL empty = layer disabled,
       # and callers fall back silently rather than failing. MULTICA_LLM_MAX_RETRIES

@@ -115,7 +115,7 @@ func (h *Handler) ListChatQuestions(w http.ResponseWriter, r *http.Request) {
 	}
 	visible := make([]db.ListPendingChatQuestionsRow, 0, len(rows))
 	for _, row := range rows {
-		if _, ok := allowed[uuidToString(row.AgentID)]; ok {
+		if _, ok := allowed[uuidToString(row.AgentID)]; ok && !hiddenPrivateChat(r.Context(), row.ChatSessionID, row.AgentID) {
 			visible = append(visible, row)
 		}
 	}

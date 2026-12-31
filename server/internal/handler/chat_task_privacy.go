@@ -39,7 +39,7 @@ func (h *Handler) redactForeignChatTaskContent(ctx context.Context, viewerID str
 		if !t.ChatSessionID.Valid {
 			continue
 		}
-		if owner, ok := owners[t.ChatSessionID]; ok && owner != "" && owner == viewerID {
+		if owner, ok := owners[t.ChatSessionID]; ok && owner != "" && owner == viewerID && !hiddenPrivateChat(ctx, t.ChatSessionID, t.AgentID) {
 			continue
 		}
 		resp[i].Result = nil

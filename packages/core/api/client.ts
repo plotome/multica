@@ -1741,9 +1741,15 @@ export class ApiClient {
     });
   }
 
+  // Select a separate signed session at sign-in. Browser CLI callbacks
+  // and generic token exchanges must always use their ordinary channel.
+  private loginPath(path: string, desktop = this.options.identity?.platform === "desktop") {
+    return desktop ? path + "?desktop=1" : path;
+  }
+
   async verifyCode(email: string, code: string): Promise<LoginResponse> {
     const signupSource = getSignupSourcePayload();
-    return this.fetch("/auth/verify-code", {
+    return this.fetch(this.loginPath("/auth/verify-code"), {
       method: "POST",
       body: JSON.stringify(
         signupSource ? { email, code, signup_source: signupSource } : { email, code },
@@ -1751,9 +1757,9 @@ export class ApiClient {
     });
   }
 
-  async googleLogin(code: string, redirectUri: string): Promise<LoginResponse> {
+  async googleLogin(code: string, redirectUri: string, desktop?: boolean): Promise<LoginResponse> {
     const signupSource = getSignupSourcePayload();
-    return this.fetch("/auth/google", {
+    return this.fetch(this.loginPath("/auth/google", desktop), {
       method: "POST",
       body: JSON.stringify(
         signupSource
@@ -1773,8 +1779,8 @@ export class ApiClient {
    * `two_factor_locked`. An answer that is not a session is an error too:
    * nobody is signed in as an empty user.
    */
-  async verifyTwoFactorLogin(data: { challenge: string } & TwoFactorVerification): Promise<LoginResponse> {
-    const raw = await this.fetch<unknown>("/auth/two-factor", {
+  async verifyTwoFactorLogin(data: { challenge: string } & TwoFactorVerification, desktop?: boolean): Promise<LoginResponse> {
+    const raw = await this.fetch<unknown>(this.loginPath("/auth/two-factor", desktop), {
       method: "POST",
       body: JSON.stringify(data),
     });
@@ -1807,7 +1813,7 @@ export class ApiClient {
    * answer, including a passkey the server no longer knows.
    */
   async completePasskeyLogin(answer: PasskeySignInAnswer): Promise<LoginResponse> {
-    const raw = await this.fetch<unknown>("/auth/passkey/finish", {
+    const raw = await this.fetch<unknown>(this.loginPath("/auth/passkey/finish"), {
       method: "POST",
       body: JSON.stringify(answer),
     });
@@ -1832,8 +1838,8 @@ export class ApiClient {
     await this.fetch("/auth/logout", { method: "POST" });
   }
 
-  async issueCliToken(): Promise<{ token: string }> {
-    return this.fetch("/api/cli-token", { method: "POST" });
+  async issueCliToken(desktop = false): Promise<{ token: string }> {
+    return this.fetch(this.loginPath("/api/cli-token", desktop), { method: "POST" });
   }
 
   /**

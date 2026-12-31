@@ -124,12 +124,12 @@ describe("CreativePage", () => {
     );
   });
 
-  it("uses the desktop bearer token without asking for a new one", async () => {
+  it("keeps the desktop login out of the studio frame", async () => {
     state.token = "mul_desktop";
     const { posted, send } = renderPage();
     send({ protocol: CREATIVE_BRIDGE_PROTOCOL, type: "ready" });
-    await waitFor(() => expect(posted).toHaveBeenCalledWith(expect.objectContaining({ token: "mul_desktop" }), expect.any(String)));
-    expect(state.issueCliToken).not.toHaveBeenCalled();
+    await waitFor(() => expect(posted).toHaveBeenCalledWith(expect.objectContaining({ token: "web.session.jwt" }), expect.any(String)));
+    expect(state.issueCliToken).toHaveBeenCalledWith();
   });
 
   it("sends init again when the studio reloads and says ready again", async () => {

@@ -249,16 +249,17 @@ func (h *Handler) issueJWT(user db.User, client string) (string, error) {
 	return token.SignedString(auth.JWTSecret())
 }
 
-// issueLoginSessions signs the two sessions a sign-in hands out: the browser
-// cookie (client "login") and the response-body token (client
-// "login_token"). They are separate sessions so that only the cookie a
-// browser received from the sign-in counts as a browser session: the body
-// token goes to Desktop or, through the login page, to a CLI.
-func (h *Handler) issueLoginSessions(user db.User) (cookie, body string, err error) {
+// Only called after all factors have been verified. Keep the browser
+// cookie distinct from the session returned to the requesting client.
+func (h *Handler) issueLoginSessions(r *http.Request, user db.User) (cookie, body string, err error) {
 	if cookie, err = h.issueJWT(user, auth.SessionClientLogin); err != nil {
 		return "", "", err
 	}
-	if body, err = h.issueJWT(user, auth.SessionClientLoginToken); err != nil {
+	client := auth.SessionClientLoginToken
+	if privateDesktopRequested(r, user.ID) {
+		client = auth.SessionClientDesktop
+	}
+	if body, err = h.issueJWT(user, client); err != nil {
 		return "", "", err
 	}
 	return cookie, body, nil
@@ -542,7 +543,7 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cookieToken, tokenString, err := h.issueLoginSessions(user)
+	cookieToken, tokenString, err := h.issueLoginSessions(r, user)
 	if err != nil {
 		if errors.Is(err, auth.ErrAccountSuspended) {
 			writeError(w, http.StatusForbidden, auth.AccountSuspendedError)
@@ -859,7 +860,7 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cookieToken, tokenString, err := h.issueLoginSessions(user)
+	cookieToken, tokenString, err := h.issueLoginSessions(r, user)
 	if err != nil {
 		if writeGoogleLoginActionableError(w, err) {
 			return
@@ -905,7 +906,11 @@ func (h *Handler) IssueCliToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tokenString, err := h.issueJWT(user, auth.SessionClientHandoff)
+	client := auth.SessionClientHandoff
+	if privateDesktopRequested(r, user.ID) && privateBrowserLogin(r.Context(), userID) {
+		client = auth.SessionClientDesktop
+	}
+	tokenString, err := h.issueJWT(user, client)
 	if err != nil {
 		if errors.Is(err, auth.ErrAccountSuspended) {
 			writeError(w, http.StatusForbidden, auth.AccountSuspendedError)

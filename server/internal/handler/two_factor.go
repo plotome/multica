@@ -1467,7 +1467,7 @@ func (h *Handler) CompleteTwoFactorLogin(w http.ResponseWriter, r *http.Request)
 // When the session cannot be issued it answers with the error instead and
 // returns false.
 func (h *Handler) writeSession(w http.ResponseWriter, r *http.Request, user db.User) bool {
-	cookieToken, tokenString, err := h.issueLoginSessions(user)
+	cookieToken, tokenString, err := h.issueLoginSessions(r, user)
 	if err != nil {
 		if errors.Is(err, auth.ErrAccountSuspended) {
 			writeError(w, http.StatusForbidden, auth.AccountSuspendedError)

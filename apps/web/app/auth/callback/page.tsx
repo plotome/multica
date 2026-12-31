@@ -267,7 +267,7 @@ function CallbackContent() {
       }
       // Desktop flow: exchange code for token, then redirect via deep link
       api
-        .googleLogin(code, redirectUri)
+        .googleLogin(code, redirectUri, Boolean(desktopNonce))
         .then(({ token }) => {
           setDesktopHandoff({ token, nonce: desktopNonce });
           window.location.href = buildDesktopCallbackUrl(token, desktopNonce);
@@ -316,10 +316,10 @@ function CallbackContent() {
       return;
     }
     // CLI and desktop hand the token on instead of starting a web session.
-    const { token, user } = await api.verifyTwoFactorLogin({
-      challenge: challenge.challenge,
-      ...proof,
-    });
+    const { token, user } = await api.verifyTwoFactorLogin(
+      { challenge: challenge.challenge, ...proof },
+      flow.kind === "desktop" && Boolean(flow.nonce),
+    );
     if (flow.kind === "cli") {
       setPendingCliAuth({
         token,

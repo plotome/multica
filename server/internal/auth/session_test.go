@@ -444,6 +444,8 @@ func TestRenewBearerSessionToken_DropsTheBrowserLoginMarker(t *testing.T) {
 		SessionClientLogin:      SessionClientLoginToken,
 		SessionClientLoginToken: SessionClientLoginToken,
 		SessionClientHandoff:    SessionClientHandoff,
+		SessionClientDesktop:    SessionClientDesktop,
+		SessionClientCLICode:    SessionClientCLICode,
 	} {
 		old := sessionClaims(t, time.Now().Add(24*time.Hour), "session-abc")
 		old[SessionClientClaim] = from

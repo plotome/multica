@@ -65,12 +65,20 @@ func WakeKey(key string) (pgtype.UUID, []byte) {
 	return digestID(sum), sum[:]
 }
 
-type nativeKey struct{}
+type originKey struct{}
 
-func WithNative(ctx context.Context) context.Context {
-	return context.WithValue(ctx, nativeKey{}, true)
+const (
+	NativeLogin  = "native_login"
+	MachineInput = "machine_input"
+)
+
+func WithOrigin(ctx context.Context, origin string) context.Context {
+	return context.WithValue(ctx, originKey{}, origin)
 }
-func Native(ctx context.Context) bool { return ctx.Value(nativeKey{}) == true }
+func Origin(ctx context.Context) string {
+	origin, _ := ctx.Value(originKey{}).(string)
+	return origin
+}
 
 func Silent(ctxJSON []byte, body string) bool {
 	return strings.TrimSpace(body) == "MULTICA_PRIVATE_SILENT" && IsWake(ctxJSON)

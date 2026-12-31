@@ -907,7 +907,7 @@ describe("CallbackPage", () => {
           method: "passkey",
           ceremony: "ceremony-1",
           credential,
-        });
+        }, true);
         expect(mockCompleteTwoFactor).not.toHaveBeenCalled();
       });
     });
@@ -936,7 +936,7 @@ describe("CallbackPage", () => {
           challenge: "challenge-1",
           method: "totp",
           code: "654321",
-        });
+        }, false);
         expect(screen.getByText(/cli-user@multica\.ai/)).toBeInTheDocument();
         expect(screen.getByTestId("cli-callback-host")).toHaveTextContent("127.0.0.1:46233");
         expect(hrefSetter).not.toHaveBeenCalled();

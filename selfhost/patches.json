@@ -1105,18 +1105,31 @@
       "id": "private-chat-receipts",
       "introduced_by": "67fde377be37df06ca9d087716f538e4c8dfa0e3",
       "required_files": [
+        "apps/web/app/(auth)/login/page.test.tsx",
+        "apps/web/app/(auth)/login/page.tsx",
+        "apps/web/app/auth/callback/page.test.tsx",
+        "apps/web/app/auth/callback/page.tsx",
         "docker-compose.selfhost.yml",
+        "packages/core/api/client.ts",
+        "packages/core/api/two-factor.test.ts",
+        "packages/views/creative/creative-page.test.tsx",
+        "packages/views/creative/creative-page.tsx",
         "selfhost/private-chat.md",
         "server/cmd/multica/cmd_chat_private.go",
         "server/cmd/multica/cmd_chat_private_test.go",
         "server/cmd/server/router.go",
+        "server/internal/auth/session.go",
+        "server/internal/auth/session_test.go",
+        "server/internal/handler/auth.go",
         "server/internal/handler/chat.go",
         "server/internal/handler/chat_private.go",
         "server/internal/handler/chat_private_test.go",
         "server/internal/handler/chat_question.go",
         "server/internal/handler/chat_task_privacy.go",
         "server/internal/handler/chat_wakeup.go",
+        "server/internal/handler/connected_apps.go",
         "server/internal/handler/daemon.go",
+        "server/internal/handler/two_factor.go",
         "server/internal/privatechat/binding.go",
         "server/internal/privatechat/binding_test.go",
         "server/internal/service/chat_wakeup.go",
@@ -1126,12 +1139,21 @@
         "TestPrivateChatLifecycle",
         "TestPrivateChatBinding",
         "TestPrivateChatSilentAndBoundaries",
-        "TestPrivateChatCLI"
+        "TestPrivateChatCLI",
+        "TestRenewBearerSessionToken_DropsTheBrowserLoginMarker",
+        {
+          "file": "packages/core/api/two-factor.test.ts",
+          "name": "selects Desktop only for native sign-in or an explicit browser handoff"
+        },
+        {
+          "file": "packages/views/creative/creative-page.test.tsx",
+          "name": "keeps the desktop login out of the studio frame"
+        }
       ],
       "issue": "Host-bound private chat",
       "kind": "feature",
       "reason": "A scheduler needs to wake one private conversation without choosing its recipient or supplying a prompt.",
-      "merge_notes": "Keep access disabled by default. Preserve caller, input and runtime checks, idempotent enqueue, quiet completion and verified message readback."
+      "merge_notes": "Keep access disabled by default. Preserve caller, input and runtime checks, idempotent enqueue, quiet completion and verified message readback. Keep signed Desktop logins distinct from CLI credentials and count raw direct inputs independently of receipt eligibility."
     }
   ]
 }

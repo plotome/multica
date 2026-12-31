@@ -18,6 +18,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	"github.com/multica-ai/multica/server/internal/integrations/composio"
 	"github.com/multica-ai/multica/server/internal/logger"
+	"github.com/multica-ai/multica/server/internal/privatechat"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -1623,6 +1624,7 @@ func (h *Handler) ResumeAfterDecision(ctx context.Context, req db.AppActionReque
 		return err
 	}
 	content := "[Multica] " + strings.TrimSpace(note)
+	ctx = privatechat.WithOrigin(ctx, privatechat.MachineInput)
 	sent, err := h.TaskService.SendDirectChatMessage(ctx, session, agent, actorID, content, nil, "member", actorID)
 	if err != nil {
 		return err

@@ -35,10 +35,24 @@ All three commands print JSON.
   and `ts`, ordered by timestamp then ID. Use a stored assistant message
   ID as a reply receipt. It does not prove that a person read it.
 
-Only eligible browser sign-in cookie submissions made while enabled
-receive an origin receipt. Bearer tokens also issued for CLI use, including
-Desktop handoffs, lack unambiguous evidence. Use the signed-in web client
-for the dedicated chat. There is no historical backfill. A direct chat
+The first successful wake creates the dedicated chat for the configured
+workspace, member and agent. No pre-existing conversation is adopted.
+The original response has `replayed: false`. A retry with the same key
+has `replayed: true` and the same two IDs, including after silent completion.
+
+The source response also includes `coverage`. Each agent with direct user
+inputs in the window has one entry with `agent_id`, `observed` (raw native
+user rows excluding known machine and forwarded inputs) and `eligible`
+(the subset with verified origin). Missing proofs count as gaps without
+returning any unverified text. An empty window gives two empty arrays.
+
+Only signed browser login cookies and separate Desktop login sessions
+receive native receipts while enabled. After enabling, sign in again on
+an updated Desktop client. The server signs that channel at fresh sign-in
+or during a browser login cookie handoff. This identifies the login flow,
+not the physical device. Generic bearer tokens, including old Desktop and
+CLI grants, cannot upgrade by renewal or by requesting a handoff.
+There is no historical backfill. A direct chat
 may have project context. Shared project chats, IM routes, quoted messages,
 machine input, question cards and unverified content are excluded.
 Replies require a trusted input batch, including for retries. Source reads

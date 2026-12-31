@@ -1060,8 +1060,10 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// creator-only), so they are the task initiator and the run's originator —
 	// surfaced to the agent under `## On Behalf Of`. actorType/actorID were
 	// resolved above for the invoke gate.
-	if binding, enabled := privatechat.Load(); enabled && binding.Owner == session.CreatorID && binding.Workspace == session.WorkspaceID && nativeChatSender(r, userID, actorType, actorID) {
-		r = r.WithContext(privatechat.WithNative(r.Context()))
+	if nativeChatSender(r, userID, actorType, actorID) {
+		r = r.WithContext(privatechat.WithOrigin(r.Context(), privatechat.NativeLogin))
+	} else if machineChatSender(r, actorType) {
+		r = r.WithContext(privatechat.WithOrigin(r.Context(), privatechat.MachineInput))
 	}
 	var sent *service.DirectChatSendResult
 	if submissionID.Valid {

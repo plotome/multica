@@ -54,7 +54,71 @@ func TestPrivateChatLifecycle(t *testing.T) {
 	t.Setenv(privatechat.Env, "")
 	call(wake, serviceReq("one"), 403, nil)
 	t.Setenv(privatechat.Env, string(config))
+	user, err := testHandler.Queries.GetUser(ctx, b.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertClient := func(token, want string) {
+		t.Helper()
+		claims, err := auth.ParseSessionToken(token)
+		if err != nil || claims[auth.SessionClientClaim] != want || claims["sub"] != testUserID {
+			t.Fatalf("unexpected signed session channel, want %s", want)
+		}
+	}
+	desktopReq := newRequest("POST", "/auth/verify-code?desktop=1", nil)
+	cookie, body, err := testHandler.issueLoginSessions(desktopReq, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertClient(cookie, auth.SessionClientLogin)
+	assertClient(body, auth.SessionClientDesktop)
+	desktopToken := body
+	t.Setenv(privatechat.Env, "")
+	_, body, err = testHandler.issueLoginSessions(desktopReq, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertClient(body, auth.SessionClientLoginToken)
+	t.Setenv(privatechat.Env, string(config))
+	for _, tc := range []struct {
+		token string
+		want  bool
+	}{{desktopToken, true}, {body, false}, {cookie, false}} {
+		req := newRequest("POST", "/messages?desktop=1", nil)
+		req.Header.Set("Authorization", "Bearer "+tc.token)
+		req.Header.Set("X-Client-Platform", "desktop")
+		handler := middleware.Auth(testHandler.Queries, nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if privateLogin(r.Context(), testUserID) != tc.want {
+				t.Fatal("incorrect login classification")
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		call(handler.ServeHTTP, req, http.StatusNoContent, nil)
+	}
+	for _, tc := range []struct {
+		cred         middleware.CredentialType
+		client, want string
+	}{
+		{middleware.CredentialSessionCookie, auth.SessionClientLogin, auth.SessionClientDesktop},
+		{middleware.CredentialSessionCookie, auth.SessionClientHandoff, auth.SessionClientHandoff},
+		{middleware.CredentialSessionBearer, auth.SessionClientLogin, auth.SessionClientHandoff},
+		{middleware.CredentialSessionBearer, auth.SessionClientDesktop, auth.SessionClientHandoff},
+		{middleware.CredentialSessionBearer, auth.SessionClientLoginToken, auth.SessionClientHandoff},
+		{middleware.CredentialSessionBearer, auth.SessionClientCLICode, auth.SessionClientHandoff},
+	} {
+		req := newRequest("POST", "/api/cli-token?desktop=1", nil)
+		req.Header.Set("X-Client-Platform", "desktop")
+		req = req.WithContext(middleware.WithPrincipal(req.Context(), middleware.Principal{CredentialType: tc.cred, Client: tc.client, UserID: testUserID}))
+		var grant struct {
+			Token string `json:"token"`
+		}
+		call(testHandler.IssueCliToken, req, 200, &grant)
+		assertClient(grant.Token, tc.want)
+	}
 	for _, client := range []string{"", auth.SessionClientLoginToken, auth.SessionClientHandoff, auth.SessionClientCLICode} {
+		if privateLogin(middleware.WithPrincipal(ctx, middleware.Principal{CredentialType: middleware.CredentialSessionBearer, Client: client, UserID: testUserID}), testUserID) {
+			t.Fatal("accepted ambiguous bearer")
+		}
 		if privateLogin(middleware.WithPrincipal(ctx, middleware.Principal{CredentialType: middleware.CredentialSessionCookie, Client: client, UserID: testUserID}), testUserID) {
 			t.Fatal("accepted ambiguous login")
 		}
@@ -138,30 +202,45 @@ func TestPrivateChatLifecycle(t *testing.T) {
 
 	otherAgent := createHandlerTestAgent(t, "Other direct agent", []byte("[]"))
 	other := createHandlerTestChatSession(t, otherAgent)
-	send := func(sid, body string, cred middleware.CredentialType) string {
+	send := func(sid, body string, cred middleware.CredentialType, client string) string {
 		req := withChatTestWorkspaceCtx(t, withURLParam(newRequest("POST", "/messages", map[string]string{"content": body}), "sessionId", sid))
-		req = req.WithContext(middleware.WithPrincipal(req.Context(), middleware.Principal{CredentialType: cred, Client: auth.SessionClientLogin, UserID: testUserID}))
+		req = req.WithContext(middleware.WithPrincipal(req.Context(), middleware.Principal{CredentialType: cred, Client: client, UserID: testUserID}))
 		var out SendChatMessageResponse
 		call(testHandler.SendChatMessage, req, 201, &out)
 		return out.TaskID
 	}
-	human := send(other, "Native", middleware.CredentialSessionCookie)
+	human := send(other, "Native", middleware.CredentialSessionBearer, auth.SessionClientDesktop)
 	markTaskRunning(t, ctx, human)
 	call(identity, taskReq(human), 403, nil)
 	complete(human, "Answer")
-	bot := send(other, "Machine", middleware.CredentialPAT)
+	bot := send(other, "Machine", middleware.CredentialPAT, "")
 	markTaskRunning(t, ctx, bot)
 	complete(bot, "Automated")
-	follow := send(first.Session, "Follow-up", middleware.CredentialSessionCookie)
+	follow := send(first.Session, "Follow-up", middleware.CredentialSessionCookie, auth.SessionClientLogin)
 	markTaskRunning(t, ctx, follow)
 	call(identity, taskReq(follow), 200, &ids)
+	// A legacy direct send missing both a task and a proof is still
+	// observable. Channel rows have no bearing on native coverage.
+	dbfx.Exec(t, `INSERT INTO chat_message(chat_session_id,role,content,channel_ingested) VALUES($1,'user','unverified',false),($1,'user','forwarded',true)`, other)
+	var counts map[string]privateCoverage
 	read := func(req *http.Request, since, until time.Time) []privateMessage {
 		q := url.Values{"since": {since.Format(time.RFC3339Nano)}, "until": {until.Format(time.RFC3339Nano)}}
 		req.URL.RawQuery = q.Encode()
 		var out struct {
-			Messages []privateMessage `json:"messages"`
+			Messages []privateMessage  `json:"messages"`
+			Coverage []privateCoverage `json:"coverage"`
 		}
 		call(source, req, 200, &out)
+		if out.Coverage == nil {
+			t.Fatal("missing coverage")
+		}
+		counts = make(map[string]privateCoverage)
+		for _, c := range out.Coverage {
+			if _, exists := counts[c.Agent.String()]; exists || c.Eligible > c.Observed {
+				t.Fatal("invalid counts")
+			}
+			counts[c.Agent.String()] = c
+		}
 		if out.Messages == nil {
 			t.Fatal("missing messages")
 		}
@@ -169,17 +248,22 @@ func TestPrivateChatLifecycle(t *testing.T) {
 	}
 	start, end := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
 	rows := read(taskReq(follow), start, end)
+	for _, id := range []string{agent, otherAgent} {
+		if c := counts[id]; c.Observed != 2 || c.Eligible != 1 {
+			t.Fatalf("expected 2 observed and 1 eligible: %+v", c)
+		}
+	}
 	if len(rows) != 4 || rows[0].Text != "A new item" || rows[1].Text != "Native" || rows[2].Text != "Answer" || rows[3].Text != "Follow-up" {
 		t.Fatalf("source: %+v", rows)
 	}
 	if got := read(serviceReq("read"), rows[1].TS, rows[2].TS); len(got) != 1 || got[0].ID != rows[1].ID || got[0].Role != "user" || got[0].Agent.String() != otherAgent {
 		t.Fatal(got)
 	}
-	if got := read(serviceReq("read"), end, end); len(got) != 0 {
+	if got := read(serviceReq("read"), end, end); len(got) != 0 || len(counts) != 0 {
 		t.Fatal(got)
 	}
 	dbfx.Exec(t, "UPDATE chat_message SET content='changed' WHERE id=$1", rows[1].ID)
-	if got := read(serviceReq("read"), start, end); len(got) != 2 {
+	if got := read(serviceReq("read"), start, end); len(got) != 2 || counts[otherAgent].Observed != 2 || counts[otherAgent].Eligible != 0 {
 		t.Fatal("unverified edit", got)
 	}
 }

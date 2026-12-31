@@ -54,7 +54,7 @@ var childDoneCondition = json.RawMessage(`{"type":"children_done","each_stage":t
 const ChildDoneDefaultInstruction = "Sub-issues of this issue have closed; the trigger facts list each stage and which one is next. " +
 	"If a later stage is waiting, check that its dependencies are met, then promote its sub-issues (move them out of any parked status or assign them) so they start. " +
 	"If a sub-issue in the closed stages was cancelled rather than finished, decide whether its work is still needed before advancing. " +
-	"When every sub-issue is closed, bring their results together on this issue and move it forward, or mark it ready for review when nothing remains."
+	"When every sub-issue is closed, verify the results, combine them and follow the parent's own workflow and acceptance rules."
 
 // SystemWakeupDefault is the rule's workspace default: whether it is on and
 // the instruction set for the workspace ("" when none).

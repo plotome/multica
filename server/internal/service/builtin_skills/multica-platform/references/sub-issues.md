@@ -32,9 +32,10 @@ A PR that is large to review is not a reason to split. Organize it into
 reviewable commits and put a review guide in its description.
 
 When you do split, say in the parent comment why each piece is independent.
-Each child's run gets a `[Parent issue]` block that points it at the parent,
-so the child's description carries its scope and acceptance criteria; it does
-not need to restate every decision made on the parent.
+Give each child its scope, relevant decisions, input references and acceptance
+criteria. The `[Parent issue]` block points to the current parent for missing
+or stale information. Use the handoff first and fetch only what you need.
+Skip parent and sibling lookups for blind or isolated work.
 
 ## Sub-issues: auto-start statuses start once unblocked, parked or unassigned waits
 
@@ -129,6 +130,9 @@ list the sub-issues with their outcome and mark the changed ones, which come
 first. A long list is cut: `sub_issues_omitted` counts the rest, and
 `multica issue children <parent-id>` shows them. To send one back, comment on
 that sub-issue and mention its agent; the parent wakes again when it stops.
+A wakeup alone grants no approval authority. When authorized to accept a
+sub-issue, check the criteria and record the evidence before closing it in
+the same turn, following its own workflow and `references/issues.md`.
 Accepting a sub-issue by closing it does not wake the parent again, but
 closing a stage still does when the next one needs promoting: delivery never
 starts a stage by itself.

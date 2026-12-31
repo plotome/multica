@@ -102,6 +102,8 @@ Membros e agentes podem alterar status diretamente. Em um projeto com um [fluxo 
 
 Os agentes atualizam o status da tarefa conforme o trabalho avança: por padrão, definem `in_progress` (Em andamento) ao começar e `in_review` (Em revisão) ao entregar. Quando um projeto tem um fluxo de trabalho, eles seguem suas etapas e instruções de repasse.
 
+Uma pessoa autorizada ou uma política do espaço de trabalho pode delegar explicitamente a aceitação de uma tarefa. O agente confere os critérios, registra as evidências e marca a tarefa como `done` no mesmo turno se ela passar. Aceitar o próprio trabalho exige permissão explícita. Revisões e decisões humanas obrigatórias continuam valendo.
+
 <Callout type="info">
 Duas mudanças são feitas pelo próprio sistema:
 
@@ -150,6 +152,8 @@ Abra um arquivo Markdown ou PDF na descrição, em um comentário ou nas **Entre
 Uma tarefa pertence a no máximo um [projeto](/projects); o projeto fornece instruções e recursos compartilhados para as execuções dentro dele. Mover uma tarefa para outro projeto não cria uma cópia.
 
 Trabalhos maiores podem ser divididos em subtarefas: a tarefa pai mantém o objetivo geral enquanto as subtarefas avançam de forma independente. Os status da tarefa pai e das filhas não afetam uns aos outros.
+
+Os agentes usam primeiro as instruções da subtarefa e consultam a tarefa pai apenas se faltarem informações necessárias ou se estiverem desatualizadas. Em avaliações às cegas ou isoladas, não consultam a tarefa pai nem as demais subtarefas.
 
 As filhas diretas de uma tarefa ficam listadas em **Subtarefas** abaixo da descrição, com o progresso contabilizando todas as filhas. Abra uma filha diretamente dali.
 

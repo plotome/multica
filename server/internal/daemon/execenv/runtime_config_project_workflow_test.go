@@ -11,6 +11,7 @@ import (
 var builtInStatusRules = []string{
 	"set `in_progress` FIRST",
 	"always lands here",
+	"explicitly delegated acceptance of this issue",
 	"→ `in_review`",
 	"a dispatch turn leaves the parent `in_progress`",
 	"5. Before exiting, confirm the status still matches where things actually stand.",
@@ -171,5 +172,30 @@ func TestStatusMapFlagNeedsAWorkflowAndKeepsTheClosedRule(t *testing.T) {
 	}
 	if !strings.Contains(plain, issueStatusClosedRule) {
 		t.Errorf("brief without a workflow must carry the closed-status rule\n---\n%s", plain)
+	}
+}
+
+func TestRuntimeBriefDelegatedAcceptance(t *testing.T) {
+	t.Parallel()
+	for _, leader := range []bool{false, true} {
+		ctx := TaskContextForEnv{IssueID: "issue-1", IsSquadLeader: leader, ReplyActionsEnabled: true}
+		out := buildMetaSkillContent("codex", ctx)
+		for _, want := range []string{
+			"`done` stays human by default",
+			"explicitly delegated acceptance of this issue",
+			"an authorized person or workspace policy",
+			"verify the result against the acceptance criteria",
+			"record the evidence and mark it `done` this turn",
+			"Self-review requires explicit permission",
+			"Never bypass a required independent review or human decision",
+			"only when a person must approve",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("leader=%v: missing %q", leader, want)
+			}
+		}
+		if strings.Contains(out, "remember `done` stays human") {
+			t.Error("reply action contradicts delegated acceptance")
+		}
 	}
 }

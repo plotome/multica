@@ -991,3 +991,29 @@ func TestDeliveryFactsAreBounded(t *testing.T) {
 		t.Fatalf("delivery = %+v", got)
 	}
 }
+
+func TestChildDoneDelegatedAcceptance(t *testing.T) {
+	t.Parallel()
+	for _, timing := range []string{ChildDoneTimingClosed, ChildDoneTimingDelivered} {
+		out := ChildDoneInstruction("", nil, timing)
+		if !strings.Contains(out, "the parent's own workflow and acceptance rules") || strings.Contains(out, "move it to in_review") {
+			t.Errorf("%s wakeup overrides parent acceptance: %s", timing, out)
+		}
+	}
+	out := ChildDoneInstruction("", nil, ChildDoneTimingDelivered)
+	for _, want := range []string{
+		"This wakeup grants no authority",
+		"explicitly delegated acceptance",
+		"verify the result against that sub-issue's criteria",
+		"record the evidence and mark that sub-issue done this turn",
+		"Self-review requires explicit permission",
+		"Never bypass a required independent review or human decision",
+		"only after the preceding stage closes",
+		"mentions its agent",
+		"unblock",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("delivery instruction lacks %q", want)
+		}
+	}
+}

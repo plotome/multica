@@ -476,6 +476,7 @@ func TestPlatformSkillCoversPlatformContracts(t *testing.T) {
 		{
 			file: "references/issues.md",
 			want: []string{
+				"Acceptance must be explicitly delegated",
 				"multica issue pull-requests <issue-id> --output json",
 				"Default for code-changing issue work",
 				"open or update a PR before posting the final Multica issue comment",
@@ -564,6 +565,7 @@ func TestPlatformSkillCoversPlatformContracts(t *testing.T) {
 		{
 			file: "references/sub-issues.md",
 			want: []string{
+				"Skip parent and sibling lookups for blind or isolated work",
 				// MUL-5442: the brief's Sub-issue Creation section is a
 				// one-line map pointing here. These anchors are the demoted
 				// playbook — if they leave, the brief pointer dangles.
@@ -712,6 +714,7 @@ func TestPlatformSkillCoversPlatformContracts(t *testing.T) {
 		{
 			file: "references/squads.md",
 			want: []string{
+				"acceptance of the parent is delegated separately",
 				"A squad is not an agent",
 				"squad's `leader_id` agent",
 				"squad members are not automatically fanned out",

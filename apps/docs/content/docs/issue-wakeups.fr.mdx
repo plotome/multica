@@ -139,6 +139,7 @@ Avec **Une fois toutes livrées** :
 - Les sous-tâches que personne n'a commencées ne sont pas attendues : en attente, non assignées ou derrière une étape précédente.
 - Renvoyer une sous-tâche pour reprise réveille à nouveau le parent quand elle s'arrête. Fermer des sous-tâches déjà signalées ne le réveille pas.
 - Elle ne ferme rien et ne lance aucune étape. Une étape suivante ne commence toujours qu'à la fermeture de la précédente, et cette fermeture réveille le parent si l'étape suivante est à lancer.
+- Le réveil ne confère aucun droit de validation. Par défaut, l’agent mandaté vérifie les sous-tâches et ferme celles qu’il valide dans le même tour. La tâche parente est évaluée séparément.
 
 Pour les deux options :
 

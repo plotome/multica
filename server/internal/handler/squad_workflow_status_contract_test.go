@@ -54,6 +54,7 @@ var builtInParentMoves = []string{
 	"set `in_progress` FIRST",
 	"moves to `in_review`",
 	"always lands here",
+	"explicitly delegated acceptance",
 }
 
 func TestOwningLeaderInWorkflowMovesOnlyByWorkflowCommands(t *testing.T) {
@@ -122,7 +123,13 @@ func TestOwningLeaderWithoutWorkflowKeepsBuiltInMoves(t *testing.T) {
 		t.Fatalf("owner protocol without a workflow must be the built-in form:\n%s", protocol)
 	}
 	compact := strings.Join(strings.Fields(protocol), " ")
-	for _, want := range []string{"move the parent to `in_progress`", "multica issue status <issue-id> in_review"} {
+	for _, want := range []string{
+		"move the parent to `in_progress`",
+		"multica issue status <issue-id> in_review",
+		"explicitly delegated acceptance of the parent",
+		"verify and record the result",
+		"Accepting children alone never grants that authority",
+	} {
 		if !strings.Contains(compact, want) {
 			t.Errorf("owner protocol without a workflow lost %q", want)
 		}

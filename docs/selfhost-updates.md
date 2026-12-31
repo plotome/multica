@@ -210,6 +210,18 @@ additional repositories. A project resource on its own does not prove the
 worktree exists. Keep the CLI identity, authorization boundaries, wakeups,
 delivery rules, and provider lifecycle guidance.
 
+The default issue brief distinguishes delivery from acceptance. The parent
+wakeup and squad leader follow the same rule. A wakeup, assignment or child
+approval alone grants no authority to close the parent. A reviewer with
+explicit authority checks the criteria, records evidence and closes accepted
+work in the same turn. Preserve human decisions, independent reviews,
+project workflows and the separate permission needed for self-review.
+
+Keep parent context on demand across first turns and resumes. Name the
+current parent without quoting its title. An isolated review uses its
+assigned inputs. Other runs can look up missing or stale context without
+scanning unrelated discussions or siblings.
+
 Before retiring this patch for an upstream equivalent, run the task-kind,
 provider, and worktree regression cases against the replacement. Check the
 rendered guidance and size using the same inputs.

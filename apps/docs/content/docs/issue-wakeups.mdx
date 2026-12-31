@@ -139,6 +139,7 @@ With **After all are delivered**:
 - Sub-issues nobody started are not waited for: parked, unassigned, or behind an earlier stage.
 - Sending a sub-issue back for rework wakes the parent again once it stops. Closing sub-issues that were already reported does not.
 - It closes nothing and starts no stage. A later stage still starts only when the earlier one is closed, and closing it wakes the parent if the next stage needs promoting.
+- A wakeup grants no approval authority. The default instruction asks a delegated reviewer to verify and close each accepted sub-issue in the same turn. The parent has its own acceptance criteria.
 
 For both options:
 

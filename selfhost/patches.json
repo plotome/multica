@@ -640,20 +640,35 @@
       "id": "task-kind-runtime-brief",
       "introduced_by": "137cbfa6f5063fe1a566aab027dafd6a7c572728",
       "required_files": [
+        "docs/selfhost-updates.md",
+        "server/internal/daemon/execenv/runtime_config_reply_actions.go",
+        "server/internal/daemon/execenv/runtime_config_sections.go",
         "server/internal/daemon/execenv/runtime_config_slim.go",
         "server/internal/daemon/execenv/runtime_config_slim_test.go",
-        "docs/selfhost-updates.md"
+        "server/internal/daemon/prompt.go",
+        "server/internal/handler/squad_briefing.go",
+        "server/internal/service/builtin_skills/multica-platform/references/issues.md",
+        "server/internal/service/builtin_skills/multica-platform/references/squads.md",
+        "server/internal/service/builtin_skills/multica-platform/references/sub-issues.md",
+        "server/internal/service/issue_wakeup_delivery.go",
+        "server/internal/service/issue_wakeup_system.go"
       ],
       "required_tests": [
         "TestRuntimeBriefSlimLengthAndKeyRulesByKind",
         "TestRuntimeBriefSkipsDuplicateCheckoutWhenWorktreeExists",
         "TestRuntimeBriefPreservesProviderDifferencesAcrossKinds",
-        "TestAvailableCommandsKeepsCompressedContracts"
+        "TestAvailableCommandsKeepsCompressedContracts",
+        "TestRuntimeBriefDelegatedAcceptance",
+        "TestPromptPointsSubIssueRunsAtTheirParent",
+        "TestBuildPromptFirstTurnIssueOnlyReplacesAssignmentOpening",
+        "TestChildDoneDelegatedAcceptance",
+        "TestOwningLeaderWithoutWorkflowKeepsBuiltInMoves",
+        "TestPlatformSkillCoversPlatformContracts"
       ],
       "issue": "MYA-3077 / MYA-3215",
       "kind": "feature",
-      "reason": "Agents receive command guidance for their task kind and avoid fetching repositories they already have as a prepared local worktree.",
-      "merge_notes": "Retire after an upstream equivalent passes the task-kind, provider, worktree, and brief-size regressions with the same inputs."
+      "reason": "Agents get commands appropriate to the task, look up parent context only when needed and can complete explicitly delegated acceptance after verification.",
+      "merge_notes": "Keep prepared worktree handling, isolated reviews and evidence-based acceptance on delivery, including squad leaders and parent wakeups. Retire after an upstream equivalent passes the task-kind, provider, worktree, brief-size, delegation and project workflow regressions."
     },
     {
       "id": "codex-subagent-usage",

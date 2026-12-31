@@ -60,11 +60,10 @@ const (
 
 // ChildDoneDeliveredInstruction is ChildDoneDefaultInstruction for a rule that
 // waits for delivery.
-const ChildDoneDeliveredInstruction = "The sub-issues of this issue have stopped and wait for you; the trigger facts list them with their outcome and mark those that changed since you were last woken, which come first. If `sub_issues_omitted` is set, the list was cut: see the rest with `multica issue children <issue-id>`. " +
-	"Review the changed ones. If one needs rework, say what to change in a comment on that same sub-issue that mentions its agent; you are woken again when it stops. " +
-	"If one did not deliver (blocked, or its run failed or ended without a result), decide whether to unblock it, run it again or reassign it. " +
-	"A later stage starts only once the stage before it is closed: when a later stage is waiting, close the sub-issues you may accept or ask the person who can, and promote the next stage's sub-issues that are parked or unassigned. " +
-	"When every sub-issue holds up, bring their results together on this issue and move it to in_review."
+const ChildDoneDeliveredInstruction = "Review the changed sub-issues listed first in the trigger facts. If `sub_issues_omitted` is set, see the rest with `multica issue children <issue-id>`. " +
+	"This wakeup grants no authority to approve work. For each delivered sub-issue still open, if an authorized person or workspace policy explicitly delegated acceptance to you, verify the result against that sub-issue's criteria. If it passes and its workflow allows, record the evidence and mark that sub-issue done this turn. Self-review requires explicit permission. Never bypass a required independent review or human decision. " +
+	"Leave other approvals to the designated reviewer. For rework, explain what to change in a comment on the same sub-issue that mentions its agent. You wake again when it stops. If a run failed, ended without delivery or is blocked, decide whether to unblock, retry or reassign it. " +
+	"Promote parked or unassigned work only after the preceding stage closes and dependencies clear. When all work checks out, combine the results and follow the parent's own workflow and acceptance rules."
 
 func validChildDoneTiming(timing string) bool {
 	return timing == ChildDoneTimingClosed || timing == ChildDoneTimingDelivered

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1272,10 +1273,12 @@ func TestRouter_HeldRunTellsTheSenderWhereToVerify(t *testing.T) {
 		t.Fatalf("Handle: %v", err)
 	}
 	timers.fireArmed()
-	if !waitFor(time.Second, func() bool { return len(h.replier.calls()) > 0 }) {
-		t.Fatal("the sender was not told")
+	// The ingest result reaches the replier on its own goroutine, before or after
+	// the flush, and adapters say nothing for it. Join both, then look at the rest.
+	if !h.router.Drain(context.Background()) {
+		t.Fatal("Drain did not join the replies")
 	}
-	replies := h.replier.calls()
+	replies := slices.DeleteFunc(h.replier.calls(), func(r Result) bool { return r.Outcome == OutcomeIngested })
 	if len(replies) != 1 || replies[0].Outcome != OutcomeNeedsVerification {
 		t.Fatalf("replies = %+v, want one needs_verification", replies)
 	}

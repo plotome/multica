@@ -1,0 +1,279 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/privatechat"
+	"github.com/multica-ai/multica/server/internal/service"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+// Only the signed browser login channel is unambiguous. Desktop bearer
+// tokens and handoffs are also issued to CLI clients.
+func privateLogin(ctx context.Context, user string) bool {
+	p, ok := middleware.PrincipalFromContext(ctx)
+	return ok && p.UserID == user && p.CredentialType == middleware.CredentialSessionCookie &&
+		p.Client == auth.SessionClientLogin && !middleware.IsPersonalAccessToken(ctx)
+}
+
+func hiddenPrivateChat(ctx context.Context, session, agent pgtype.UUID) bool {
+	if !session.Valid || session.Bytes[6]>>4 != 8 {
+		return false
+	}
+	p, _ := middleware.PrincipalFromContext(ctx)
+	if b, ok := privatechat.Load(); ok && b.Session() == session {
+		return !privateLogin(ctx, b.Owner.String())
+	}
+	return privatechat.Dedicated(session, parseUUIDOrInvalid(ctxWorkspaceID(ctx)), parseUUIDOrInvalid(p.UserID), agent) && !privateLogin(ctx, p.UserID)
+}
+
+func nativeChatSender(r *http.Request, user, kind, id string) bool {
+	return privateLogin(r.Context(), user) && kind == "member" && id == user && r.Header.Get("X-Actor-Source") == ""
+}
+
+func privateService(r *http.Request, b privatechat.Binding) bool {
+	p, ok := middleware.PersonalAccessTokenFromContext(r.Context())
+	return ok && (p.AuthType == "" || p.AuthType == "pat") && p.UserID == b.Service.String() && p.TokenID == b.Token.String() &&
+		(p.WorkspaceID == "" || p.WorkspaceID == b.Workspace.String())
+}
+
+func privateDenied(w http.ResponseWriter) {
+	writeError(w, http.StatusForbidden, "private chat unavailable")
+}
+
+// Scope comes exclusively from the server binding and verified credentials.
+// Check both ends of the runtime binding to avoid dispatch after a transfer.
+func (h *Handler) privateBinding(w http.ResponseWriter, r *http.Request, allowService, allowTask bool) (privatechat.Binding, string, bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	b, enabled := privatechat.Load()
+	ctx := r.Context()
+	p, verified := middleware.PrincipalFromContext(ctx)
+	serviceOK := allowService && p.CredentialType == middleware.CredentialPAT && p.UserID == b.Service.String() && privateService(r, b)
+	taskOK := allowTask && p.CredentialType == middleware.CredentialTaskToken && p.AgentID == b.Agent.String() && p.TaskID != "" && p.UserID == b.Owner.String()
+	deny := func() (privatechat.Binding, string, bool) { privateDenied(w); return privatechat.Binding{}, "", false }
+	if !enabled || !verified || ctxWorkspaceID(ctx) != b.Workspace.String() || (!serviceOK && !taskOK) {
+		return deny()
+	}
+	if _, err := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{UserID: b.Owner, WorkspaceID: b.Workspace}); err != nil {
+		return deny()
+	}
+	a, err := h.Queries.GetAgent(ctx, b.Agent)
+	if err != nil || a.WorkspaceID != b.Workspace || a.OwnerID != b.Owner || a.ArchivedAt.Valid || !a.RuntimeID.Valid {
+		return deny()
+	}
+	rt, err := h.Queries.GetAgentRuntime(ctx, a.RuntimeID)
+	if err != nil || rt.OwnerID != b.Owner || rt.WorkspaceID != b.Workspace {
+		return deny()
+	}
+	if allowed, err := h.TaskService.MemberMayInvokeAgent(ctx, b.Agent, b.Owner); err != nil || !allowed {
+		return deny()
+	}
+	if serviceOK {
+		return b, "", true
+	}
+	var allowed bool
+	err = h.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM chat_session s JOIN agent_task_queue t ON t.chat_session_id=s.id
+ WHERE `+privateSessionSQL+` AND s.id=$3 AND s.agent_id=$4 AND s.status='active' AND s.project_id IS NULL
+ AND t.id=$5::uuid AND t.status='running' AND t.runtime_id=$6 AND `+privateTaskSQL+`
+ AND `+trustedBatchSQL+`)`,
+		b.Workspace, b.Owner, b.Session(), b.Agent, p.TaskID, a.RuntimeID).Scan(&allowed)
+	if err != nil || !allowed {
+		return deny()
+	}
+	return b, p.TaskID, true
+}
+
+func (h *Handler) PrivateChatIdentity(w http.ResponseWriter, r *http.Request) {
+	b, task, ok := h.privateBinding(w, r, false, true)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"owner_id": b.Owner.String(), "agent_id": b.Agent.String(), "workspace_id": b.Workspace.String(), "session_id": b.Session().String(), "task_id": task})
+}
+
+type privateWakeResult struct {
+	Session string `json:"session_id"`
+	Task    string `json:"task_id"`
+	Replay  bool   `json:"replayed"`
+}
+
+func (h *Handler) PrivateChatWake(w http.ResponseWriter, r *http.Request) {
+	b, _, ok := h.privateBinding(w, r, true, false)
+	if !ok {
+		return
+	}
+	var input struct {
+		Key string `json:"key"`
+	}
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF {
+		writeError(w, 400, "expected only key")
+		return
+	}
+	key, sum := privatechat.WakeKey(input.Key)
+	if !key.Valid {
+		writeError(w, 400, "invalid key")
+		return
+	}
+	out, err := h.enqueuePrivate(r, b, key, sum)
+	if err != nil {
+		writeError(w, 409, "private turn unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) enqueuePrivate(r *http.Request, b privatechat.Binding, key pgtype.UUID, sum []byte) (privateWakeResult, error) {
+	var out privateWakeResult
+	ctx := r.Context()
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback(ctx)
+	q := h.Queries.WithTx(tx)
+	sid := b.Session()
+	// Serialize even the first send, before there is a session row to lock.
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", sid.String()); err != nil {
+		return out, err
+	}
+	if _, err = q.LockWorkspaceForChatSessionCreate(ctx, b.Workspace); err != nil {
+		return out, err
+	}
+	session, err := q.LockChatSessionForEnqueue(ctx, sid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		session, err = q.CreateChatSession(ctx, db.CreateChatSessionParams{ID: sid, WorkspaceID: b.Workspace, AgentID: b.Agent, CreatorID: b.Owner, Title: "Private chat"})
+	}
+	if err != nil {
+		return out, err
+	}
+	if session.AgentID != b.Agent || session.CreatorID != b.Owner || session.WorkspaceID != b.Workspace || session.Status != "active" || session.ProjectID.Valid || session.IsProjectMain || session.IsProjectChannel || session.IsAgentIntro {
+		return out, pgx.ErrNoRows
+	}
+	var clean bool
+	err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM chat_session s WHERE "+privateSessionSQL+" AND s.id=$3)", b.Workspace, b.Owner, sid).Scan(&clean)
+	if err != nil {
+		return out, err
+	}
+	if !clean {
+		return out, pgx.ErrNoRows
+	}
+	receipt := db.GetChatSubmissionReceiptParams{ChatSessionID: sid, WorkspaceID: b.Workspace, InitiatorUserID: b.Owner, ActorType: "private_wake", ActorID: b.Agent, SubmissionID: key}
+	prev, err := q.GetChatSubmissionReceipt(ctx, receipt)
+	if err == nil {
+		if !bytes.Equal(sum, prev.RequestFingerprint) || json.Unmarshal(prev.Response, &out) != nil || out.Session != sid.String() || out.Task == "" {
+			return out, pgx.ErrNoRows
+		}
+		out.Replay = true
+		return out, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return out, err
+	}
+	task, err := h.TaskService.EnqueueAutomatedChatTurnTx(ctx, q, service.AutomatedChatTurnParams{
+		ChatSessionID: sid, RequesterID: b.Owner, Content: b.Instruction, TaskContext: []byte(`{"private_wake":true}`),
+	})
+	if err != nil {
+		return out, err
+	}
+	var valid bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent a JOIN agent_runtime rt ON rt.id=a.runtime_id WHERE a.id=$1 AND a.workspace_id=$2 AND a.owner_id=$3 AND rt.owner_id=$3 AND rt.workspace_id=$2 AND rt.id=$4)`, b.Agent, b.Workspace, b.Owner, task.RuntimeID).Scan(&valid)
+	if err != nil {
+		return out, err
+	}
+	if !valid {
+		return out, pgx.ErrNoRows
+	}
+	out = privateWakeResult{Session: sid.String(), Task: task.ID.String()}
+	raw, _ := json.Marshal(out)
+	err = q.CreateChatSubmissionReceipt(ctx, db.CreateChatSubmissionReceiptParams{ChatSessionID: sid, WorkspaceID: b.Workspace, InitiatorUserID: b.Owner, ActorType: receipt.ActorType, ActorID: b.Agent, SubmissionID: key, Response: raw, RequestFingerprint: sum})
+	if err != nil {
+		return out, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return out, err
+	}
+	h.TaskService.FinalizeAutomatedChatTurnEnqueue(ctx, task)
+	return out, nil
+}
+
+const privateSessionSQL = `s.workspace_id=$1 AND s.creator_id=$2 AND NOT s.is_project_main
+ AND NOT s.is_project_channel AND NOT s.is_agent_intro
+ AND NOT EXISTS(SELECT 1 FROM channel_chat_session_binding c WHERE c.chat_session_id=s.id)
+ AND NOT EXISTS(SELECT 1 FROM lark_chat_session_binding c WHERE c.chat_session_id=s.id)`
+
+const privateTaskSQL = `t.agent_id=s.agent_id AND t.initiator_user_id=$2 AND t.originator_user_id=$2
+ AND t.issue_id IS NULL AND t.autopilot_run_id IS NULL AND t.channel_context_revision IS NULL`
+
+const nativeInputSQL = `(i.message_kind='message' AND NOT i.channel_ingested AND i.quoted_message_id IS NULL AND i.wakeup_id IS NULL
+ AND EXISTS(SELECT 1 FROM chat_submission_receipt r WHERE r.chat_session_id=s.id AND r.workspace_id=$1 AND r.initiator_user_id=$2
+ AND r.actor_type='native_login' AND r.actor_id=$2 AND r.submission_id=i.id
+ AND r.response->>'agent_id'=s.agent_id::text AND r.request_fingerprint=sha256(convert_to(i.content,'UTF8'))))`
+
+const privateWakeSQL = `(i.message_kind='wakeup' AND NOT i.channel_ingested AND s.id=$3 AND EXISTS(
+ SELECT 1 FROM chat_submission_receipt r WHERE r.chat_session_id=s.id AND r.workspace_id=$1 AND r.initiator_user_id=$2
+ AND r.actor_type='private_wake' AND r.actor_id=s.agent_id AND r.response->>'task_id'=i.task_id::text))`
+
+// A human steer cannot vouch for the original task or a machine sibling.
+// A requeued steer becomes a root and retains its immutable message ID.
+const trustedBatchSQL = `(SELECT bool_and(` + nativeInputSQL + ` OR ` + privateWakeSQL + `)
+ AND bool_or(NOT EXISTS(SELECT 1 FROM chat_task_supplement x
+ WHERE x.message_id=i.id AND x.status<>'requeued'))
+ FROM chat_message i WHERE i.chat_session_id=s.id AND i.role='user'
+ AND i.task_id=t.chat_input_task_id)`
+
+// Keep the input proof outside the time filter: a reply can land in a later window.
+const privateSourceSQL = `SELECT m.id,s.id,s.agent_id,m.role,m.content,m.created_at
+ FROM chat_session s JOIN chat_message m ON m.chat_session_id=s.id
+ JOIN agent_task_queue t ON t.id=m.task_id AND t.chat_session_id=s.id
+ WHERE ` + privateSessionSQL + ` AND ` + privateTaskSQL + `
+ AND m.created_at >= $4 AND m.created_at < $5 AND m.message_kind='message'
+ AND NOT m.channel_ingested AND m.quoted_message_id IS NULL AND m.wakeup_id IS NULL
+ AND m.failure_reason IS NULL AND m.question_card IS NULL AND m.channel_outbound_type IS NULL
+ AND ((m.role='user' AND EXISTS(SELECT 1 FROM chat_message i WHERE i.id=m.id AND ` + nativeInputSQL + `))
+ OR (m.role='assistant' AND t.status='completed' AND ` + trustedBatchSQL + `))
+ ORDER BY m.created_at,m.id`
+
+type privateMessage struct {
+	ID      pgtype.UUID `json:"id"`
+	Session pgtype.UUID `json:"session_id"`
+	Agent   pgtype.UUID `json:"agent_id"`
+	Role    string      `json:"role"`
+	Text    string      `json:"text"`
+	TS      time.Time   `json:"ts"`
+}
+
+func (h *Handler) PrivateChatSource(w http.ResponseWriter, r *http.Request) {
+	b, _, ok := h.privateBinding(w, r, true, true)
+	if !ok {
+		return
+	}
+	since, e1 := privatechat.Boundary(r.URL.Query().Get("since"))
+	until, e2 := privatechat.Boundary(r.URL.Query().Get("until"))
+	if e1 != nil || e2 != nil || until.Before(since) {
+		writeError(w, 400, "invalid source interval")
+		return
+	}
+	rows, err := h.DB.Query(r.Context(), privateSourceSQL, b.Workspace, b.Owner, b.Session(), since, until)
+	if err != nil {
+		writeError(w, 500, "private source unavailable")
+		return
+	}
+	messages, err := pgx.CollectRows(rows, pgx.RowToStructByPos[privateMessage])
+	if err != nil {
+		writeError(w, 500, "private source unavailable")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"messages": messages})
+}

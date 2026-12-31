@@ -21,6 +21,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/privatechat"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -226,7 +227,7 @@ func (h *Handler) ListChatSessions(w http.ResponseWriter, r *http.Request) {
 		}
 		resp = make([]ChatSessionResponse, 0, len(rows))
 		for _, s := range rows {
-			if _, ok := allowed[uuidToString(s.AgentID)]; !ok {
+			if _, ok := allowed[uuidToString(s.AgentID)]; !ok || hiddenPrivateChat(r.Context(), s.ID, s.AgentID) {
 				continue
 			}
 			resp = append(resp, ChatSessionResponse{
@@ -256,7 +257,7 @@ func (h *Handler) ListChatSessions(w http.ResponseWriter, r *http.Request) {
 		}
 		resp = make([]ChatSessionResponse, 0, len(rows))
 		for _, s := range rows {
-			if _, ok := allowed[uuidToString(s.AgentID)]; !ok {
+			if _, ok := allowed[uuidToString(s.AgentID)]; !ok || hiddenPrivateChat(r.Context(), s.ID, s.AgentID) {
 				continue
 			}
 			resp = append(resp, ChatSessionResponse{
@@ -387,6 +388,10 @@ func (h *Handler) loadChatSessionForUser(w http.ResponseWriter, r *http.Request,
 	}
 	if uuidToString(session.CreatorID) != userID {
 		writeError(w, http.StatusForbidden, "not your chat session")
+		return db.ChatSession{}, false
+	}
+	if hiddenPrivateChat(r.Context(), session.ID, session.AgentID) {
+		writeError(w, http.StatusForbidden, "private chat requires a login session")
 		return db.ChatSession{}, false
 	}
 	// A project chat is part of the project: whoever loses the project loses
@@ -532,6 +537,10 @@ func (h *Handler) UpdateChatSession(w http.ResponseWriter, r *http.Request) {
 		}
 		projectID := pgtype.UUID{Valid: false}
 		if string(req.ProjectID) != "null" {
+			if privatechat.Dedicated(session.ID, session.WorkspaceID, session.CreatorID, session.AgentID) {
+				writeError(w, http.StatusConflict, "private chat cannot be attached to a project")
+				return
+			}
 			var rawProjectID string
 			if err := json.Unmarshal(req.ProjectID, &rawProjectID); err != nil {
 				writeError(w, http.StatusBadRequest, "project_id must be a UUID or null")
@@ -1051,6 +1060,9 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// creator-only), so they are the task initiator and the run's originator —
 	// surfaced to the agent under `## On Behalf Of`. actorType/actorID were
 	// resolved above for the invoke gate.
+	if binding, enabled := privatechat.Load(); enabled && binding.Owner == session.CreatorID && binding.Workspace == session.WorkspaceID && nativeChatSender(r, userID, actorType, actorID) {
+		r = r.WithContext(privatechat.WithNative(r.Context()))
+	}
 	var sent *service.DirectChatSendResult
 	if submissionID.Valid {
 		sent, err = h.TaskService.SendDirectChatMessageWithSubmission(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID), submissionID, req.ChatSendMode)
@@ -1746,7 +1758,7 @@ func (h *Handler) ListPendingChatTasks(w http.ResponseWriter, r *http.Request) {
 	items := make([]PendingChatTaskItem, 0, len(rows))
 	for _, row := range rows {
 		agentID := uuidToString(row.AgentID)
-		if _, ok := allowed[agentID]; !ok {
+		if _, ok := allowed[agentID]; !ok || hiddenPrivateChat(r.Context(), row.ChatSessionID, row.AgentID) {
 			continue
 		}
 		items = append(items, PendingChatTaskItem{
@@ -1800,6 +1812,22 @@ func (h *Handler) HasPendingChatTasks(w http.ResponseWriter, r *http.Request) {
 	// Skip the round-trip and return false.
 	if len(allowed) == 0 {
 		writeJSON(w, http.StatusOK, HasPendingChatTasksResponse{HasPending: false})
+		return
+	}
+
+	if b, on := privatechat.Load(); on && b.Owner.String() == userID && !privateLogin(r.Context(), userID) {
+		rows, err := h.Queries.ListPendingChatTasksByCreator(r.Context(), db.ListPendingChatTasksByCreatorParams{WorkspaceID: parseUUID(workspaceID), CreatorID: b.Owner})
+		if err != nil {
+			writeError(w, 500, "failed to check pending chat tasks")
+			return
+		}
+		for _, row := range rows {
+			if _, ok := allowed[row.AgentID.String()]; ok && !hiddenPrivateChat(r.Context(), row.ChatSessionID, row.AgentID) {
+				writeJSON(w, 200, HasPendingChatTasksResponse{HasPending: true})
+				return
+			}
+		}
+		writeJSON(w, 200, HasPendingChatTasksResponse{})
 		return
 	}
 
@@ -2306,6 +2334,17 @@ func (h *Handler) UpdateQueuedChatTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Renew only an existing native receipt. Editing a machine message
+	// cannot turn it into a verified owner submission.
+	if b, on := privatechat.Load(); on && b.Workspace == session.WorkspaceID && b.Owner == session.CreatorID && nativeChatSender(r, userID, actorType, actorID) {
+		if _, err := tx.Exec(r.Context(), `UPDATE chat_submission_receipt
+            SET request_fingerprint=sha256(convert_to($1,'UTF8'))
+            WHERE chat_session_id=$2 AND workspace_id=$3 AND initiator_user_id=$4
+            AND actor_type='native_login' AND actor_id=$4 AND submission_id=$5`, updatedMsg.Content, session.ID, b.Workspace, b.Owner, updatedMsg.ID); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to update native receipt")
+			return
+		}
+	}
 	queuedTask, err := qtx.GetAgentTask(r.Context(), target.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load updated queued task")
@@ -2441,7 +2480,7 @@ func (h *Handler) CancelTaskByUser(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "task not found")
 			return
 		}
-		if uuidToString(cs.CreatorID) != userID {
+		if uuidToString(cs.CreatorID) != userID || hiddenPrivateChat(r.Context(), cs.ID, cs.AgentID) {
 			writeError(w, http.StatusForbidden, "not your task")
 			return
 		}

@@ -7917,7 +7917,7 @@ func (h *Handler) loadTaskForUser(w http.ResponseWriter, r *http.Request) (db.Ag
 		return db.AgentTaskQueue{}, false
 	}
 	// Only a private chat has a transcript owner. A project channel has none.
-	if task.ChatSessionID.Valid && !h.requestIsUser(r, parseUUIDOrInvalid(scope.ChatSessionOwnerID)) {
+	if task.ChatSessionID.Valid && (hiddenPrivateChat(r.Context(), task.ChatSessionID, task.AgentID) || !h.requestIsUser(r, parseUUIDOrInvalid(scope.ChatSessionOwnerID))) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return db.AgentTaskQueue{}, false
 	}

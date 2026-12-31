@@ -518,6 +518,9 @@ func (h *Handler) ListMyChatWakeups(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := make([]ChatWakeupResponse, 0, len(rows))
 	for _, row := range rows {
+		if hiddenPrivateChat(r.Context(), row.ChatSessionID, row.AgentID) {
+			continue
+		}
 		if row.SessionProjectID.Valid && !viewerHidden.CanSeeProject(row.SessionProjectID) {
 			continue
 		}

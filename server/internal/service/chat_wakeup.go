@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/featureflags"
+	"github.com/multica-ai/multica/server/internal/privatechat"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -1216,6 +1217,31 @@ func (s *ChatWakeupService) CheckClaim(ctx context.Context, task db.AgentTaskQue
 	if session.Status != "active" || session.AgentID != task.AgentID {
 		return ErrChatWakeupClaimForbidden
 	}
+	// Recheck the host binding before a queued private instruction can run.
+	b, on := privatechat.Load()
+	privateWake := privatechat.IsWake(task.Context)
+	if privateWake || privatechat.Dedicated(session.ID, session.WorkspaceID, session.CreatorID, session.AgentID) {
+		if !on || session.ID != b.Session() || session.WorkspaceID != b.Workspace || session.CreatorID != b.Owner || task.AgentID != b.Agent || task.InitiatorUserID != b.Owner || session.ProjectID.Valid {
+			return ErrChatWakeupClaimForbidden
+		}
+		a, err := q.GetAgent(ctx, b.Agent)
+		if err != nil {
+			return err
+		}
+		rt, err := q.GetAgentRuntime(ctx, task.RuntimeID)
+		if err != nil {
+			return err
+		}
+		if a.OwnerID != b.Owner || a.WorkspaceID != b.Workspace || a.ArchivedAt.Valid || a.RuntimeID != rt.ID || rt.OwnerID != b.Owner || rt.WorkspaceID != b.Workspace {
+			return ErrChatWakeupClaimForbidden
+		}
+		if _, err := q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{UserID: b.Owner, WorkspaceID: b.Workspace}); err != nil {
+			return ErrChatWakeupClaimForbidden
+		}
+		if ok, err := s.Tasks.MemberMayInvokeAgent(ctx, b.Agent, b.Owner); err != nil || !ok {
+			return ErrChatWakeupClaimForbidden
+		}
+	}
 	if err := s.checkProjectMainBinding(ctx, q, session, task.AgentID); err != nil {
 		if errors.Is(err, ErrChatSessionArchived) || errors.Is(err, errChatWakeupForbidden) {
 			return ErrChatWakeupClaimForbidden
@@ -1226,6 +1252,9 @@ func (s *ChatWakeupService) CheckClaim(ctx context.Context, task db.AgentTaskQue
 	row, hasWakeupRow, err := chatWakeupTurnInput(ctx, q, task)
 	if err != nil {
 		return err
+	}
+	if privateWake && (!hasWakeupRow || row.Content != b.Instruction || row.ChannelIngested || row.WakeupID.Valid) {
+		return ErrChatWakeupClaimForbidden
 	}
 	if hasWakeupRow && row.WakeupID.Valid {
 		w, err := q.GetChatWakeup(ctx, row.WakeupID)

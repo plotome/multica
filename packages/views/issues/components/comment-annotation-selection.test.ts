@@ -101,7 +101,11 @@ it("preserves emoji boundaries and exact offsets for identical highlights", () =
   const selection = captureCommentSelection(card, select(node, start, node, start + 2))!;
   expect(selection.prefix).toBe(side);
   expect(selection.suffix).toBe(side);
-  const range = annotationRange(root, { ...selection, id: "a", sourceActorName: "Agent", note: "" }, false, true);
+  // Personal highlights store anchors separately from reply composer drafts.
+  const { quote, prefix, suffix, sourceCommentId } = selection;
+  const saved = JSON.stringify({ quote, prefix, suffix, sourceCommentId, start: selection.start,
+    id: "a", sourceActorName: "Agent", note: "" });
+  const range = annotationRange(root, JSON.parse(saved), false, true);
   expect(range?.startOffset).toBe(start);
   expect(range?.toString()).toBe("重点");
 });

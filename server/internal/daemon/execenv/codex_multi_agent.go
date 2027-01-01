@@ -344,7 +344,11 @@ func hasRootMultiAgentV2Table(content string) bool {
 // not supported: the per-task config is short-lived (recreated per task),
 // so users should set the var once at daemon start.
 func ensureCodexMultiAgentConfig(configPath, detectedVersion string, logger *slog.Logger) error {
-	if codexMultiAgentEnabled() {
+	return applyCodexMultiAgentPolicy(configPath, detectedVersion, false, logger)
+}
+
+func applyCodexMultiAgentPolicy(configPath, detectedVersion string, privateReview bool, logger *slog.Logger) error {
+	if !privateReview && codexMultiAgentEnabled() {
 		if logger != nil {
 			logger.Info("codex multi-agent: leaving Codex native multi-agent untouched per MULTICA_CODEX_MULTI_AGENT",
 				"config_path", configPath,
@@ -375,6 +379,21 @@ func ensureCodexMultiAgentConfig(configPath, detectedVersion string, logger *slo
 	supportsAgentsEnabled := codexAgentsEnabledSupported(detectedVersion)
 	hasFeatures := hasRootFeaturesTable(existing)
 	hasAgents := hasRootAgentsTable(existing)
+	if privateReview {
+		// Restore the catalog's version choice on modern Codex. In
+		// particular, forcing the legacy feature would override V2 models.
+		// Old binaries only understand the legacy feature flag.
+		if supportsAgentsEnabled {
+			existing = enableReviewFlag(existing, rootAgentsTableHeaderRe, hasAgents, "agents", "enabled", multicaAgentsBeginMarker, multicaAgentsEndMarker)
+		} else {
+			existing = enableReviewFlag(existing, rootFeaturesTableHeaderRe, hasFeatures, "features", "multi_agent", multicaMultiAgentBeginMarker, multicaMultiAgentEndMarker)
+		}
+		var config map[string]any
+		if err := toml.Unmarshal([]byte(existing), &config); err != nil {
+			return fmt.Errorf("invalid managed review config: %w", err)
+		}
+		return os.WriteFile(configPath, []byte(existing), 0o644)
+	}
 	hasV2Table := hasRootMultiAgentV2Table(existing)
 	disableDottedV2 := supportsAgentsEnabled && !hasV2Table
 
@@ -417,4 +436,15 @@ func ensureCodexMultiAgentConfig(configPath, detectedVersion string, logger *slo
 		return fmt.Errorf("write config.toml: %w", err)
 	}
 	return nil
+}
+
+func enableReviewFlag(content string, header *regexp.Regexp, inTable bool, table, key, begin, end string) string {
+	if !inTable {
+		key = table + "." + key
+	}
+	block := begin + "\n" + key + " = true\n" + end + "\n"
+	if inTable {
+		return injectAfterHeader(content, header, block)
+	}
+	return block + content
 }

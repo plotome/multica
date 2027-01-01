@@ -40,7 +40,8 @@ SELECT
             UNION
             SELECT a.owner_id WHERE a.owner_id IS NOT NULL
         )
-    ELSE '{}'::uuid[] END::uuid[] AS tool_detail_readers
+    ELSE '{}'::uuid[] END::uuid[] AS tool_detail_readers,
+    (t.chat_session_id IS NOT NULL AND t.context->'private_review_of' IS NOT NULL)::boolean AS private_review
 FROM agent_task_queue AS t
 LEFT JOIN issue AS i ON i.id = t.issue_id
 LEFT JOIN chat_session AS cs ON cs.id = t.chat_session_id

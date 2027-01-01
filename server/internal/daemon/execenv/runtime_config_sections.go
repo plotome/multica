@@ -1436,6 +1436,10 @@ func writeOutput(b *strings.Builder, kind taskKind, ctx TaskContextForEnv) {
 		b.WriteString("**Delivering files here:** a doc reply carries no attachments. Describe what you produced in words; do not link its path.\n")
 		writeDocsBoundary(b, kind, ctx)
 	case kindChat:
+		if ctx.PrivateReviewOnly {
+			b.WriteString("Return only MULTICA_PRIVATE_SILENT. No user-visible output or attachments.\n")
+			return
+		}
 		b.WriteString("This is a chat session. Your reply is delivered directly to the chat window the user is reading.\n\n")
 		// Two-layer channel policy (MUL-4899). This is the DELIVERY layer, and
 		// the brief answers only the half that is stable for the whole session.

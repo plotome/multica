@@ -297,6 +297,8 @@ Dans les exécutions Codex gérées par le daemon, la mémoire native de Codex e
 
 Les sous-agents natifs de Codex sont eux aussi désactivés par défaut : Multica considère l'exécution terminée quand le fil parent se termine, et les résultats des sous-agents encore actifs sont perdus. Si vous acceptez ce risque, définissez `MULTICA_CODEX_MULTI_AGENT=1`.
 
+Sur un serveur auto-hébergé, un échange vérifié dans la discussion privée dédiée peut activer des sous-agents Codex isolés pour cet échange uniquement. Attendez tous les avis avant de terminer. Aucun réglage global du daemon n’est nécessaire.
+
 ### Hooks utilisateur de Codex [#codex-hooks]
 
 Dans Desktop, ouvrez **Paramètres → Daemon → Avancé → Hériter des hooks utilisateur de Codex** et redémarrez le daemon au repos. Seul le profil Desktop actuel change. Dans un terminal, ajoutez `--profile <nom>` à la commande ci-dessous pour un profil nommé.

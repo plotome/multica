@@ -1530,6 +1530,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 	}
 
 	c = &codexClient{
+		waitForReviewers:         opts.WaitForReviewers,
 		runContext:               runCtx,
 		onElicitation:            opts.Elicitation,
 		sleep:                    sleep,
@@ -3136,6 +3137,12 @@ type codexClient struct {
 	// subagent use keeps the process out of the warm pool.
 	openCommands      map[string]bool
 	turnUsedSubagents bool
+	// Like turnCompleted, these fields are owned by the stdout reader.
+	waitForReviewers bool
+	pendingReviews   map[string]bool
+	reviewCalls      map[string]bool
+	reviewReceipts   map[string]bool
+	reviewParentDone bool
 
 	turnErrorMu sync.Mutex
 	turnError   string // captured from turn/completed status=failed or terminal error notifications
@@ -4275,11 +4282,19 @@ func (c *codexClient) hasUnfinishedBackgroundWork() bool {
 
 func (c *codexClient) handleEvent(msg map[string]any) {
 	msgType, _ := msg["type"].(string)
+	if c.waitForReviewers && c.legacyTurnID != "" {
+		if turn, _ := msg["turn_id"].(string); turn != "" && turn != c.legacyTurnID {
+			return
+		}
+	}
 	if msgType == "task_started" {
 		c.legacyTurnID, _ = msg["turn_id"].(string)
 	}
 	if strings.HasPrefix(msgType, "collab_") || msgType == "sub_agent_activity" {
 		c.turnUsedSubagents = true
+	}
+	if c.waitForReviewers {
+		c.observeLegacyReview(msgType, msg)
 	}
 	c.reportLegacyToolActivity(msgType, msg)
 
@@ -4394,9 +4409,7 @@ func (c *codexClient) handleEvent(msg map[string]any) {
 		c.cancelElicitations(true)
 		// Extract usage from legacy task_complete if present.
 		c.extractUsageFromMap(msg)
-		if c.onTurnDone != nil {
-			c.onTurnDone(false)
-		}
+		c.finishAfterReviews(false)
 	case "turn_aborted":
 		c.cancelElicitations(true)
 		if c.onTurnDone != nil {
@@ -4495,9 +4508,7 @@ func (c *codexClient) handleRawNotification(method string, params map[string]any
 		// notification before publishing the terminal boundary.
 		c.flushAgentMessageDeltas()
 
-		if c.onTurnDone != nil {
-			c.onTurnDone(aborted)
-		}
+		c.finishAfterReviews(aborted)
 
 	case "error":
 		// Top-level protocol error. Retrying notifications (willRetry=true) are
@@ -4739,7 +4750,14 @@ func (c *codexClient) handleItemNotification(method string, params map[string]an
 		// v1 collab tools report collabAgentToolCall; multi-agent v2 reports
 		// spawn/message/interrupt/completion as subAgentActivity.
 		c.turnUsedSubagents = true
-
+		if c.waitForReviewers && !c.reviewReceipts[itemID] {
+			if method == "item/started" {
+				c.reviewCallStarted(itemID)
+			} else if method == "item/completed" {
+				c.reviewCallFinished(itemID)
+				c.observeReview(item)
+			}
+		}
 	case itemType == "contextCompaction":
 		c.contextCompacted.Store(true)
 

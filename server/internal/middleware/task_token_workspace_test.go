@@ -38,6 +38,7 @@ const (
 type fakeTaskTokenDB struct {
 	t         *testing.T
 	lookupErr error
+	review    bool
 }
 
 func (f *fakeTaskTokenDB) Exec(context.Context, string, ...interface{}) (pgconn.CommandTag, error) {
@@ -65,6 +66,7 @@ func (f *fakeTaskTokenDB) QueryRow(_ context.Context, sql string, args ...interf
 			*dest[3].(*pgtype.UUID) = util.MustParseUUID(ttAgentID)
 			*dest[4].(*pgtype.UUID) = util.MustParseUUID(ttWorkspaceA)
 			*dest[5].(*pgtype.UUID) = util.MustParseUUID(ttUserID)
+			*dest[11].(*bool) = f.review
 		}}
 	case strings.Contains(sql, "name: GetWorkspaceBySlug"):
 		var id string
@@ -97,6 +99,33 @@ func (r fakeRow) Scan(dest ...any) error {
 	}
 	r.scan(dest...)
 	return nil
+}
+
+func TestAuth_PrivateReviewReadOnly(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/api/chat/private/identity", 200},
+		{"GET", "/api/chat/private/source", 200},
+		{"POST", "/api/upload-file", 403},
+		{"POST", "/api/chat/question", 403},
+		{"POST", "/api/chat/private/wake", 403},
+		{"PUT", "/api/issues", 403},
+		{"PATCH", "/api/issues", 403},
+		{"DELETE", "/api/issues", 403},
+	} {
+		handler := Auth(db.New(&fakeTaskTokenDB{t: t, review: true}), nil, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+ttTestToken)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != tc.want {
+			t.Errorf("%s %s: got %d want %d", tc.method, tc.path, rr.Code, tc.want)
+		}
+	}
 }
 
 func TestAuth_TaskTokenLookupFailure(t *testing.T) {

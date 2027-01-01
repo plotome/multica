@@ -219,6 +219,7 @@ func daemonHTTPClientCapabilities() string {
 
 func daemonCommonCapabilities() []string {
 	return []string{
+		protocol.DaemonCapabilityPrivateReviewV1,
 		protocol.DaemonCapabilityForkReleaseUpdateV1,
 		protocol.DaemonCapabilityForceRecheckV1,
 		protocol.DaemonCapabilitySkillBundlesV1,
@@ -562,6 +563,8 @@ func (c *Client) StartTask(ctx context.Context, task Task, capabilities ...strin
 			return fmt.Errorf("%w: task start exceeds %d bytes", errInvalidResponseBody, maxStartTaskResponseBytes)
 		}
 		var response struct {
+			PrivateReview            bool   `json:"private_review"`
+			PrivateReviewOnly        bool   `json:"private_review_only"`
 			SupplementCapability     string `json:"supplement_capability"`
 			ProcessCleanupCapability string `json:"process_cleanup_capability"`
 			StartProgressPublished   bool   `json:"start_progress_published"`
@@ -572,6 +575,9 @@ func (c *Client) StartTask(ctx context.Context, task Task, capabilities ...strin
 			if err := json.Unmarshal(data, &response); err != nil {
 				return fmt.Errorf("%w: task start: %w", errInvalidResponseBody, err)
 			}
+		}
+		if task.PrivateReview != response.PrivateReview || task.PrivateReviewOnly != response.PrivateReviewOnly {
+			return fmt.Errorf("%w: private review was not confirmed", errInvalidResponseBody)
 		}
 		started = startTaskResult{
 			SupplementNegotiated: response.SupplementCapability == protocol.DaemonCapabilityTaskSupplementV1,

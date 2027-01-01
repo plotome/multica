@@ -34,6 +34,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/privatechat"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/internal/service"
@@ -3064,6 +3065,12 @@ func (h *Handler) finalizeClaimDelivery(
 				Detail: "agent runtime changed before delivery",
 			}
 		}
+		if response != nil && response.PrivateReview {
+			b, enabled := privatechat.Load()
+			if !enabled || b.Session() != task.ChatSessionID || locked.DaemonID != runtime.DaemonID || !reviewRuntime(b, agent, locked) {
+				return &service.ClaimDeliveryAuthzError{Reason: "error_private_review_unavailable", Detail: "private review unavailable"}
+			}
+		}
 		if locked.Visibility == "private" && locked.OwnerID.Valid && !service.RuntimeAllowsUser(locked, agent.OwnerID) {
 			agentOwnerID = agent.OwnerID
 			return &service.ClaimDeliveryAuthzError{
@@ -3136,6 +3143,8 @@ func (h *Handler) finalizeClaimDelivery(
 			taskfailure.ReasonVerificationUnattributed,
 			authzErr.Reason, http.StatusForbidden, authzErr.Detail,
 		), nil
+	case "error_private_review_unavailable":
+		return nil, h.cancelClaimedTaskBeforeLaunch(ctx, task, "", authzErr.Reason, authzErr.Detail), nil
 	case "error_agent_runtime_changed":
 		failure := h.failClaimedTaskBeforeLaunch(
 			ctx, task,
@@ -3633,6 +3642,11 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "chat wakeup", "")
 		}
 		return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(r.Context(), task, "The person who asked for this wakeup can no longer run this agent or see what it watched.", taskfailure.ReasonInvalidTaskIdentity, "wakeup_unavailable", http.StatusConflict, "wakeup unavailable")
+	}
+	resp.PrivateReview = h.privateReviewClaim(r, *task, runtime)
+	resp.PrivateReviewOnly = task.ChatSessionID.Valid && privatechat.IsReview(task.Context)
+	if resp.PrivateReviewOnly && !resp.PrivateReview {
+		return resp, nil, nil, 0, 0, h.cancelClaimedTaskBeforeLaunch(r.Context(), task, "", "private_review_unavailable", "private review unavailable")
 	}
 	if resolved, err := h.TaskService.SettleResolvedRecoveryClaim(r.Context(), *task); err != nil {
 		return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "delegated failure", uuidToString(task.TriggerEvidenceRefID))
@@ -5847,8 +5861,17 @@ func (h *Handler) StartTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "previous run's process cleanup is still being checked; task was requeued")
 		return
 	}
+	reviewOnly := startTask.ChatSessionID.Valid && privatechat.IsReview(startTask.Context)
+	reviewRequested := slices.Contains(req.Capabilities, protocol.DaemonCapabilityPrivateReviewV1)
+	if reviewOnly || reviewRequested {
+		rt, err := h.Queries.GetAgentRuntime(r.Context(), startTask.RuntimeID)
+		if !reviewRequested || legacy || err != nil || !h.privateReviewClaim(r, startTask, rt) || h.chatWakeups().CheckClaim(r.Context(), startTask) != nil {
+			writeError(w, http.StatusConflict, "private review unavailable")
+			return
+		}
+	}
 	offered := service.TaskStartCapabilities{
-		Supplement:     slices.Contains(req.Capabilities, protocol.DaemonCapabilityTaskSupplementV1),
+		Supplement:     !reviewOnly && slices.Contains(req.Capabilities, protocol.DaemonCapabilityTaskSupplementV1),
 		ProcessCleanup: slices.Contains(req.Capabilities, protocol.DaemonCapabilityPiProcessCleanupV1) || slices.Contains(req.Capabilities, protocol.DaemonCapabilityMuseAppProcessCleanupV1),
 	}
 	var task *db.AgentTaskQueue
@@ -5875,6 +5898,8 @@ func (h *Handler) StartTask(w http.ResponseWriter, r *http.Request) {
 
 	slog.Info("task started", "task_id", taskID, "agent_id", uuidToString(task.AgentID))
 	resp := taskToResponse(*task, workspaceID)
+	resp.PrivateReview = reviewRequested
+	resp.PrivateReviewOnly = reviewOnly
 	// Also true for a replayed start: the first one published it.
 	resp.StartProgressPublished = true
 	var result struct {
@@ -6970,7 +6995,9 @@ func (h *Handler) ReportTaskMessages(w http.ResponseWriter, r *http.Request) {
 	// An admin cleared this run's log. A late flush (a cancelled run's tail, a
 	// retried batch) must not put it back. Acknowledge, so the daemon does not
 	// retry, and drop.
-	if task.TranscriptPurgedAt.Valid {
+	// A review has no public transcript. Acknowledge and discard before
+	// persisting or broadcasting any assistant, tool or progress frame.
+	if task.TranscriptPurgedAt.Valid || task.PrivateReview {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	}

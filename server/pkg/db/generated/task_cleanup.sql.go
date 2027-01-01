@@ -49,7 +49,8 @@ func (q *Queries) ConfirmTaskProcessCleanup(ctx context.Context, id pgtype.UUID)
 const failCancelledTaskProcessCleanup = `-- name: FailCancelledTaskProcessCleanup :one
 UPDATE agent_task_queue
 SET status = 'failed',
-    error = concat_ws('; ', NULLIF(error, ''), $1::text),
+    error = CASE WHEN chat_session_id IS NOT NULL AND context->'private_review_of' IS NOT NULL
+                 THEN NULL ELSE concat_ws('; ', NULLIF(error, ''), $1::text) END,
     failure_reason = 'cleanup_unconfirmed',
     completed_at = now(),
     chat_finalize_deferred_at = NULL

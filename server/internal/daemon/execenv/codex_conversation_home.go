@@ -279,6 +279,7 @@ func (l *CodexConversationHomeLease) StartFreshGeneration() error {
 // points installed, keyed by skill ID, at the new home's skill directories.
 func PrepareFreshCodexConversationHome(home string, opts CodexHomeOptions, task TaskContextForEnv, logger *slog.Logger, installed map[string]string) ([]string, error) {
 	opts.ConversationHome = true
+	opts.PrivateReview = task.PrivateReview
 	opts.ResumeSessionID = ""
 	if err := prepareCodexHomeWithOpts(home, opts, logger); err != nil {
 		return nil, err

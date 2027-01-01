@@ -376,6 +376,7 @@ func TestStorageCleanupPreviewSaysItCouldNotCheck(t *testing.T) {
 var storageCleanupIgnoredColumns = map[string]string{
 	"autopilot_rule_version.config_summary":          "generated summary, not content",
 	"channel_typing_reaction.installation_snapshot":  "connection settings",
+	"chat_highlight.note":                            "plain text in the personal note editor, without attachments or link rendering",
 	"chat_session.rolling_summary":                   "summary of chat_message, which is read",
 	"client_usage_daily.provider_summary":            "usage figures",
 	"comment_delivery_obligation.comment_content":    "copy of comment.content, which is read",

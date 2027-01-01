@@ -126,6 +126,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"members/{userId}":               {why: "a user", value: func(f *privateRouteFixture) string { return f.fx.UserID }},
 	"collaborators/{userId}":         {why: "a user", value: func(f *privateRouteFixture) string { return f.fx.UserID }},
 	"sessions/{sessionId}":           {why: "a chat or agent-builder session, which only its creator reaches; a hidden project drops out of its runs' context instead"},
+	"highlights/{highlightId}":       {why: "a personal highlight scoped to the caller and their chat session"},
 	"questions/{messageId}":          {why: "a question in the caller’s own direct chat, scoped to the session creator and agent"},
 	"queued-tasks/{taskId}":          {why: "a run of the caller's own chat session"},
 	"draft-restores/{restoreId}":     {why: "a draft of the caller's own chat session"},

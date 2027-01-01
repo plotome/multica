@@ -54,6 +54,17 @@ func (c *codexClient) reviewCallStarted(id string) {
 	c.reviewCalls[id] = true
 }
 
+// An old wait can be replayed after a follow-up restarts the same thread.
+func (c *codexClient) reviewCallFinished(id string) {
+	delete(c.reviewCalls, id)
+	if id != "" {
+		if c.reviewReceipts == nil {
+			c.reviewReceipts = make(map[string]bool)
+		}
+		c.reviewReceipts[id] = true
+	}
+}
+
 func (c *codexClient) observeReview(item map[string]any) {
 	defer c.releaseReviews()
 	if item["type"] == "subAgentActivity" {
@@ -72,6 +83,9 @@ func (c *codexClient) observeReview(item map[string]any) {
 			id, _ := value.(string)
 			c.reviewStatus(id, "started")
 		}
+		// A launch snapshot may describe the previous turn on a reused
+		// thread. Only a subsequent result can settle the new request.
+		return
 	}
 	states, _ := item["agentsStates"].(map[string]any)
 	for id, state := range states {
@@ -87,6 +101,9 @@ func (c *codexClient) observeLegacyReview(kind string, msg map[string]any) {
 		return
 	}
 	call, _ := msg["call_id"].(string)
+	if c.reviewReceipts[call] {
+		return
+	}
 	switch kind {
 	case "collab_agent_spawn_begin", "collab_agent_interaction_begin", "collab_agent_resume_begin":
 		c.reviewCallStarted(call)
@@ -95,13 +112,14 @@ func (c *codexClient) observeLegacyReview(kind string, msg map[string]any) {
 		activity, _ := msg["kind"].(string)
 		c.reviewStatus(id, activity)
 	case "collab_agent_spawn_end", "collab_agent_interaction_end", "collab_agent_resume_end":
-		delete(c.reviewCalls, call)
+		c.reviewCallFinished(call)
 		id, _ := msg["new_thread_id"].(string)
 		if id == "" {
 			id, _ = msg["receiver_thread_id"].(string)
 		}
 		c.reviewStatus(id, "started")
 	case "collab_waiting_end":
+		c.reviewCallFinished(call)
 		states, _ := msg["statuses"].(map[string]any)
 		for id, state := range states {
 			if status, ok := state.(string); ok {

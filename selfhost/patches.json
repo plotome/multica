@@ -1245,7 +1245,8 @@
         "TestPrivateReviewNoDeliveryOrRetry",
         "TestCodexPrivateReviewBarrier",
         "TestCodexPrivateReviewIncomplete",
-        "TestCodexPrivateReviewDrainsAfterFailure"
+        "TestCodexPrivateReviewDrainsAfterFailure",
+        "TestCodexPrivateReviewReplay"
       ],
       "issue": "Host-bound private chat",
       "kind": "feature",

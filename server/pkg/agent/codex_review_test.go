@@ -84,3 +84,31 @@ func TestCodexPrivateReviewDrainsAfterFailure(t *testing.T) {
 		t.Fatal("missing failure after draining")
 	}
 }
+
+func TestCodexPrivateReviewReplay(t *testing.T) {
+	calls := 0
+	c := &codexClient{waitForReviewers: true, onTurnDone: func(bool) { calls++ }}
+	c.handleEvent(map[string]any{"type": "task_started", "turn_id": "current"})
+	c.handleEvent(map[string]any{"type": "task_complete", "turn_id": "old"})
+	if calls != 0 {
+		t.Fatal("stale parent completion")
+	}
+	event := func(id, tool string) {
+		c.handleItemNotification("item/completed", map[string]any{"item": map[string]any{
+			"id": id, "type": "collabAgentToolCall", "tool": tool, "status": "completed", "receiverThreadIds": []any{"a"},
+			"agentsStates": map[string]any{"a": map[string]any{"status": "completed"}},
+		}})
+	}
+	event("launch", "spawnAgent")
+	event("first", "wait")
+	event("again", "followupTask")
+	event("first", "wait")
+	if !c.pendingReviews["a"] {
+		t.Fatal("old receipt settled follow-up")
+	}
+	event("second", "wait")
+	c.finishAfterReviews(false)
+	if calls != 1 || c.getTurnError() != "" {
+		t.Fatal("fresh result rejected")
+	}
+}

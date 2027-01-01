@@ -3141,6 +3141,7 @@ type codexClient struct {
 	waitForReviewers bool
 	pendingReviews   map[string]bool
 	reviewCalls      map[string]bool
+	reviewReceipts   map[string]bool
 	reviewParentDone bool
 
 	turnErrorMu sync.Mutex
@@ -4281,6 +4282,11 @@ func (c *codexClient) hasUnfinishedBackgroundWork() bool {
 
 func (c *codexClient) handleEvent(msg map[string]any) {
 	msgType, _ := msg["type"].(string)
+	if c.waitForReviewers && c.legacyTurnID != "" {
+		if turn, _ := msg["turn_id"].(string); turn != "" && turn != c.legacyTurnID {
+			return
+		}
+	}
 	if msgType == "task_started" {
 		c.legacyTurnID, _ = msg["turn_id"].(string)
 	}
@@ -4744,11 +4750,11 @@ func (c *codexClient) handleItemNotification(method string, params map[string]an
 		// v1 collab tools report collabAgentToolCall; multi-agent v2 reports
 		// spawn/message/interrupt/completion as subAgentActivity.
 		c.turnUsedSubagents = true
-		if c.waitForReviewers {
+		if c.waitForReviewers && !c.reviewReceipts[itemID] {
 			if method == "item/started" {
 				c.reviewCallStarted(itemID)
 			} else if method == "item/completed" {
-				delete(c.reviewCalls, itemID)
+				c.reviewCallFinished(itemID)
 				c.observeReview(item)
 			}
 		}

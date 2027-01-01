@@ -112,3 +112,21 @@ func TestCodexPrivateReviewReplay(t *testing.T) {
 		t.Fatal("fresh result rejected")
 	}
 }
+
+func TestCodexPrivateReviewLegacyResume(t *testing.T) {
+	calls := 0
+	c := &codexClient{waitForReviewers: true, onTurnDone: func(bool) { calls++ }}
+	c.handleEvent(map[string]any{"type": "task_started", "turn_id": "current"})
+	c.handleEvent(map[string]any{"type": "collab_resume_begin", "call_id": "resume"})
+	c.handleEvent(map[string]any{"type": "collab_resume_end", "call_id": "resume", "receiver_thread_id": "a"})
+	c.handleEvent(map[string]any{"type": "collab_agent_spawn_end", "call_id": "spawn", "new_thread_id": "b"})
+	c.handleEvent(map[string]any{"type": "collab_waiting_end", "call_id": "wait1", "statuses": map[string]any{"b": "completed"}})
+	c.handleEvent(map[string]any{"type": "task_complete", "turn_id": "current"})
+	if calls != 0 {
+		t.Fatal("resumed reviewer was dropped")
+	}
+	c.handleEvent(map[string]any{"type": "collab_waiting_end", "call_id": "wait2", "statuses": map[string]any{"a": "completed"}})
+	if calls != 1 || c.getTurnError() == "" {
+		t.Fatal("did not drain after premature completion")
+	}
+}

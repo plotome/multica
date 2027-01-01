@@ -101,17 +101,21 @@ func (c *codexClient) observeLegacyReview(kind string, msg map[string]any) {
 		return
 	}
 	call, _ := msg["call_id"].(string)
+	if kind == "sub_agent_activity" {
+		call, _ = msg["event_id"].(string)
+	}
 	if c.reviewReceipts[call] {
 		return
 	}
 	switch kind {
-	case "collab_agent_spawn_begin", "collab_agent_interaction_begin", "collab_agent_resume_begin":
+	case "collab_agent_spawn_begin", "collab_agent_interaction_begin", "collab_resume_begin":
 		c.reviewCallStarted(call)
 	case "sub_agent_activity":
+		c.reviewCallFinished(call)
 		id, _ := msg["agent_thread_id"].(string)
 		activity, _ := msg["kind"].(string)
 		c.reviewStatus(id, activity)
-	case "collab_agent_spawn_end", "collab_agent_interaction_end", "collab_agent_resume_end":
+	case "collab_agent_spawn_end", "collab_agent_interaction_end", "collab_resume_end":
 		c.reviewCallFinished(call)
 		id, _ := msg["new_thread_id"].(string)
 		if id == "" {

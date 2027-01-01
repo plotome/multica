@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/multica-ai/multica/server/internal/privatechat"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -57,6 +58,11 @@ func (h *Handler) listHighlightsForMember(w http.ResponseWriter, r *http.Request
 	}
 	visible := rows[:0]
 	for _, row := range rows {
+		// The scheduler principal differs from the source owner. Check the
+		// latter even if its former dedicated agent has been replaced.
+		if bound && privatechat.Dedicated(row.SessionID, params.WorkspaceID, params.UserID, row.AgentID) {
+			continue
+		}
 		if _, ok := allowed[uuidToString(row.AgentID)]; ok && !hiddenPrivateChat(r.Context(), row.SessionID, row.AgentID) {
 			if bound || r.URL.Query().Get("export") == "1" {
 				row.Prefix = ""

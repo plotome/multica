@@ -3176,6 +3176,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			r.Get("/api/chat/history", h.GetChatChannelHistory)
 			r.Get("/api/chat/private/identity", h.PrivateChatIdentity)
 			r.Get("/api/chat/private/source", h.PrivateChatSource)
+			r.Get("/api/chat/private/highlights", h.ExportBoundChatHighlights)
 			r.Post("/api/chat/private/wake", h.PrivateChatWake)
 			r.Get("/api/chat/history/search", h.SearchChatHistory)
 			r.Get("/api/chat/thread", h.GetChatThread)

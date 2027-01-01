@@ -13,6 +13,7 @@ func init() { chatCmd.AddCommand(newChatHighlightsCommand()) }
 
 func newChatHighlightsCommand() *cobra.Command {
 	var from string
+	var bound bool
 	cmd := &cobra.Command{Use: "highlights", Short: "Export your personal highlights across direct chats as JSON", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		var since time.Time
 		if from != "" {
@@ -35,7 +36,11 @@ func newChatHighlightsCommand() *cobra.Command {
 			Count       int              `json:"count"`
 			Filtered    bool             `json:"filtered"`
 		}
-		if err := client.GetJSON(ctx, "/api/chat/highlights?export=1", &result); err != nil {
+		path := "/api/chat/highlights?export=1"
+		if bound {
+			path = "/api/chat/private/highlights"
+		}
+		if err := client.GetJSON(ctx, path, &result); err != nil {
 			return err
 		}
 		rows := result.Highlights
@@ -57,6 +62,7 @@ func newChatHighlightsCommand() *cobra.Command {
 		result.Filtered = from != ""
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 	}}
+	cmd.Flags().BoolVar(&bound, "bound-service", false, "Use the fixed private scheduler binding (service only)")
 	cmd.Flags().StringVar(&from, "from", "", "Earliest highlight date (YYYY-MM-DD, local time)")
 	cmd.Flags().String("output", "json", "JSON only")
 	return cmd

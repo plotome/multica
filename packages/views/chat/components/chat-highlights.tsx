@@ -100,7 +100,7 @@ export function HighlightLayer({ card, draft, clear, targetHighlight, ...scope }
       for (const row of data) {
         const root = findAnnotationSource(card, row.message_id);
         if (!root) continue;
-        const range = annotationRange(root, { ...row, sourceCommentId: row.message_id, sourceActorName: row.agent_name, start: row.start_offset });
+        const range = annotationRange(root, { ...row, sourceCommentId: row.message_id, sourceActorName: row.agent_name, start: row.start_offset }, false, true);
         if (!range) continue;
         anchors.set(range, row);
         if (targetHighlight?.split(".")[0] === row.id && targetHighlight !== lastJump.current) {

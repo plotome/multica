@@ -19,18 +19,32 @@ func (h *Handler) ListChatHighlights(w http.ResponseWriter, r *http.Request) {
 	if !h.requireChatOwnerAccess(w, r, uid, ws) {
 		return
 	}
-	member, ok := h.workspaceMember(w, r, ws)
+	h.listHighlightsForMember(w, r, uid, ws, false)
+}
+
+// ExportBoundChatHighlights uses only the fixed service binding. No request
+// parameter chooses an owner. Never send surrounding unselected text.
+func (h *Handler) ExportBoundChatHighlights(w http.ResponseWriter, r *http.Request) {
+	b, _, _, ok := h.privateBinding(w, r, true, false)
 	if !ok {
 		return
 	}
-	actor, id := h.resolveActor(r, uid, ws)
-	allowed, ok := h.accessibleAgentIDs(r.Context(), ws, actor, id, member.Role)
+	h.listHighlightsForMember(w, r, b.Owner.String(), b.Workspace.String(), true)
+}
+
+func (h *Handler) listHighlightsForMember(w http.ResponseWriter, r *http.Request, uid, ws string, bound bool) {
+	member, err := h.Queries.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{UserID: parseUUID(uid), WorkspaceID: parseUUID(ws)})
+	if err != nil {
+		writeError(w, 403, "workspace unavailable")
+		return
+	}
+	allowed, ok := h.accessibleAgentIDs(r.Context(), ws, "member", uid, member.Role)
 	if !ok {
 		writeError(w, 500, "failed to resolve agent access")
 		return
 	}
 	params := db.ListChatHighlightsParams{WorkspaceID: parseUUID(ws), UserID: parseUUID(uid)}
-	if sid := r.URL.Query().Get("session_id"); sid != "" {
+	if sid := r.URL.Query().Get("session_id"); sid != "" && !bound {
 		params.SessionID, ok = parseUUIDOrBadRequest(w, sid, "session id")
 		if !ok {
 			return
@@ -44,11 +58,15 @@ func (h *Handler) ListChatHighlights(w http.ResponseWriter, r *http.Request) {
 	visible := rows[:0]
 	for _, row := range rows {
 		if _, ok := allowed[uuidToString(row.AgentID)]; ok && !hiddenPrivateChat(r.Context(), row.SessionID, row.AgentID) {
+			if bound || r.URL.Query().Get("export") == "1" {
+				row.Prefix = ""
+				row.Suffix = ""
+			}
 			visible = append(visible, row)
 		}
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	if r.URL.Query().Get("export") == "1" && !params.SessionID.Valid {
+	if bound || r.URL.Query().Get("export") == "1" && !params.SessionID.Valid {
 		writeJSON(w, 200, map[string]any{"user_id": uid, "workspace_id": ws, "highlights": visible, "count": len(visible)})
 		return
 	}

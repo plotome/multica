@@ -215,7 +215,7 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
         const target = editable ? selection.root.querySelector<HTMLElement>("[contenteditable=true]") ?? selection.root : selection.root;
         target.focus({ preventScroll: true });
       }
-      dismiss();
+      dismiss(!selectionActions || !!editingRef.current);
     };
     const onFocusIn = (event: FocusEvent) => {
       if (submittingRef.current || (editingRef.current && inQuestionCard(event.target))) return;

@@ -42,6 +42,7 @@ const REVEAL_RETRY_FRAMES = 30;
 /** Quoting for one conversation: fill the composer, and jump back to an original. */
 export function useChatQuote({
   targetHighlight,
+  onHighlightRevealed,
   targetMessageId,
   enabled,
   canQuote,
@@ -51,6 +52,7 @@ export function useChatQuote({
   revealRef,
   inputRef,
 }: {
+  onHighlightRevealed?: (key: string) => void;
   targetHighlight?: string | null;
   targetMessageId?: string | null;
   enabled: boolean;
@@ -119,13 +121,14 @@ export function useChatQuote({
         if (attempt !== attemptRef.current) return;
         if (revealRef.current?.(messageId)) {
           setHighlightedId(messageId);
+          if (fromLink && targetHighlight) onHighlightRevealed?.(targetHighlight);
           return;
         }
         await new Promise(requestAnimationFrame);
       }
       if (attempt === attemptRef.current) toast.error(t(($) => $.quote.unavailable));
     },
-    [qc, revealRef, sessionId, t],
+    [qc, revealRef, sessionId, t, targetHighlight, onHighlightRevealed],
   );
 
   const ready = !!messagePages?.pages?.length;

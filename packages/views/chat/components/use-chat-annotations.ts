@@ -99,9 +99,11 @@ export function useChatAnnotationsFromPages({
   // The floating chat window is z-50; markers default below it.
   const [draft, setDraft] = useState<{ session: string; selection: HighlightSelection } | null>(null);
   const scope = highlightWorkspace && sessionId ? { workspaceId: highlightWorkspace, sessionId } : null;
+  const highlightable = useMemo(() => new Set((pages ?? []).flatMap((page) => page.messages)
+    .filter((message) => !message.message_kind || message.message_kind === "message").map((message) => message.id)), [pages]);
   const annotations = useCommentAnnotations({
     draftKey, sources, enabled: (enabled || !!scope) && !!sessionId, canReply: enabled, markerZIndex: 50,
-    selectionActions: scope ? (selection, dismiss) => createElement(HighlightActions, { ...scope, selection, dismiss, onNote: () => setDraft({ session: scope.sessionId, selection }) }) : undefined,
+    selectionActions: scope ? (selection, dismiss) => highlightable.has(selection.sourceCommentId) && createElement(HighlightActions, { ...scope, selection, dismiss, onNote: () => setDraft({ session: scope.sessionId, selection }) }) : undefined,
   });
   const revealSourceRef = useRef<RevealChatMessage | null>(null);
   const editRef = useRef(annotations.editAnnotation);

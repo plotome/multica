@@ -241,9 +241,10 @@ export function ChatConversationBody({
   );
 
   const messagePages = unmountMessagesWhenInactive ? windowMessagesSource : messagePagesSource;
+  const [revealedHighlight, setRevealedHighlight] = useState<string | null>(null);
   const annotations = useChatAnnotationsFromPages({
     sessionId,
-    targetHighlight,
+    targetHighlight: revealedHighlight === targetHighlight ? revealedHighlight : null,
     highlightWorkspace: isMessagesVisible && (!freshContextMode || freshContextMode === "new_chat") ? agent?.workspace_id : undefined,
     agentName: agent?.name,
     enabled: canSend && isMessagesVisible,
@@ -251,6 +252,7 @@ export function ChatConversationBody({
   });
   const quote = useChatQuote({
     targetHighlight,
+    onHighlightRevealed: setRevealedHighlight,
     targetMessageId: showSkeleton || !isMessagesVisible ? null : targetMessageId,
     enabled: useAppShell()?.workspaceV1 ?? false,
     canQuote: canSend,

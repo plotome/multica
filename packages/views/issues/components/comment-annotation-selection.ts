@@ -69,9 +69,9 @@ export function captureCommentSelection(card: HTMLElement, selection: Selection 
   };
 }
 
-export function annotationRange(root: HTMLElement, annotation: ReplyAnnotation, editable = false): Range | null {
+export function annotationRange(root: HTMLElement, annotation: ReplyAnnotation, editable = false, preferOffset = false): Range | null {
   const { text, nodes } = indexCommentText(root, editable);
-  const start = locateReplyAnnotation(text, annotation);
+  const start = locateReplyAnnotation(text, annotation, preferOffset);
   if (start === null) return null;
   const end = start + annotation.quote.length;
   const first = nodes.find((n) => n.start <= start && n.end > start);

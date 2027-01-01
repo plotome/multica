@@ -1236,6 +1236,7 @@
     "packages/views/chat/components/chat-quote.tsx",
     "packages/views/chat/components/chat-session-header.tsx",
     "packages/views/chat/components/use-chat-annotations.ts",
+    "packages/views/issues/components/comment-annotation-selection.test.ts",
     "packages/views/issues/components/comment-annotation-selection.ts",
     "packages/views/issues/components/use-comment-annotations.tsx",
     "packages/views/locales/en/chat.json",

@@ -63,8 +63,9 @@ export function captureCommentSelection(card: HTMLElement, selection: Selection 
   return {
     sourceCommentId: root.dataset.commentContent!,
     quote: text.slice(start, end), start,
-    prefix: text.slice(Math.max(0, start - 32), start),
-    suffix: text.slice(end, end + 32),
+    // Trim split surrogate pairs before these context strings cross JSON.
+    prefix: text.slice(Math.max(0, start - 32), start).replace(/^[\uDC00-\uDFFF]/u, ""),
+    suffix: text.slice(end, end + 32).replace(/[\uD800-\uDBFF]$/u, ""),
     range: anchor, root,
   };
 }

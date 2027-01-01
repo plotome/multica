@@ -7,6 +7,7 @@
     "server/internal/daemon/config.go",
     "server/internal/daemon/daemon.go",
     "server/internal/daemon/types.go",
+    "server/pkg/agent/antigravity_catalog_unix_test.go",
     "server/pkg/agent/model_discovery_cache_key_test.go",
     "server/pkg/agent/models.go"
   ],

@@ -13,10 +13,16 @@ import (
 // Use a synthetic task without an enabled binding: silence must survive a
 // host configuration change between dispatch and terminal delivery.
 func TestPrivateReviewSilentOutcomes(t *testing.T) {
-	for _, outcome := range []string{"complete", "fail", "cancel", "queued_cancel"} {
+	for _, outcome := range []string{"complete", "fail", "cancel", "queued_cancel", "queued_clear"} {
 		t.Run(outcome, func(t *testing.T) {
 			ctx := context.Background()
-			_, sid, _, daemonID := setupDirectChatSession(t, ctx, "silent test")
+			agentID, sid, _, daemonID := setupDirectChatSession(t, ctx, "silent test")
+			var head string
+			if outcome == "queued_clear" {
+				// Bulk clear preserves the current turn, even in an all-queued session.
+				head = sendDirectChat(t, ctx, agentID, sid, "current")
+				markTaskRunning(t, ctx, head)
+			}
 			tx, err := testPool.Begin(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -33,7 +39,7 @@ func TestPrivateReviewSilentOutcomes(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := task.ID.String()
-			if outcome != "queued_cancel" {
+			if outcome != "queued_cancel" && outcome != "queued_clear" {
 				markTaskRunning(t, ctx, id)
 				post := func(fn http.HandlerFunc, body any, status int) {
 					t.Helper()
@@ -65,8 +71,23 @@ func TestPrivateReviewSilentOutcomes(t *testing.T) {
 					t.Fatalf("late cleanup failure exposed error: %v", err)
 				}
 			case "queued_cancel":
+				result, err := testHandler.TaskService.CancelTaskWithResult(ctx, task.ID, service.CancelTaskOptions{
+					QueuedOnly: true, ExpectedChatSession: task.ChatSessionID, QueueAction: "remove",
+				})
+				if err != nil || result.Task.Status != "cancelled" || result.CancelledChatMessage != nil {
+					t.Fatalf("queued review not silently removed: %v", err)
+				}
+			case "queued_clear":
 				if _, err := testHandler.TaskService.CancelQueuedChatTasks(ctx, task.ChatSessionID, task.AgentID); err != nil {
 					t.Fatal(err)
+				}
+				current, err := testHandler.Queries.GetAgentTask(ctx, parseUUID(head))
+				if err != nil || current.Status != "running" {
+					t.Fatalf("clear did not preserve current turn: %v", err)
+				}
+				review, err := testHandler.Queries.GetAgentTask(ctx, task.ID)
+				if err != nil || review.Status != "cancelled" {
+					t.Fatalf("clear did not cancel queued review: %v", err)
 				}
 			}
 			var exposed bool

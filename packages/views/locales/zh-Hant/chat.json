@@ -1,4 +1,13 @@
 {
+  "highlights": {
+    "title": "我的畫線",
+    "add": "畫線",
+    "note": "寫想法",
+    "save": "儲存",
+    "remove": "取消畫線",
+    "empty": "選取對話中的文字，點「畫線」就能收藏到這裡。",
+    "error": "讀取或儲存畫線失敗。"
+  },
   "page": {
     "title": "聊天",
     "pending_questions_error": "無法載入待回答的聊天問題。",

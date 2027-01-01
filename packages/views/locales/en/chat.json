@@ -1,4 +1,13 @@
 {
+  "highlights": {
+    "title": "My highlights",
+    "add": "Highlight",
+    "note": "Personal note",
+    "save": "Save",
+    "remove": "Remove highlight",
+    "empty": "Select text in a chat to save your first highlight.",
+    "error": "Could not load or save highlights."
+  },
   "page": {
     "title": "Chat",
     "pending_questions_error": "Couldn't load pending chat questions.",

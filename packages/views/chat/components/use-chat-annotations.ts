@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { createElement, Fragment, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { chatMessagesPageOptions } from "@multica/core/chat/queries";
 import { useCommentDraftStore, type CommentDraftKey } from "@multica/core/issues/stores";
 import type { ChatMessage, ChatMessagesPage } from "@multica/core/types";
 import { useCommentAnnotations } from "../../issues/components/use-comment-annotations";
+import { HighlightActions, HighlightLayer, type HighlightSelection } from "./chat-highlights";
 import { useT } from "../../i18n";
 
 /** Persisted assistant answers are the only annotatable chat text. */
@@ -71,11 +72,15 @@ export type ChatAnnotations = ReturnType<typeof useChatAnnotationsFromPages>;
  */
 export function useChatAnnotationsFromPages({
   sessionId,
+  highlightWorkspace,
+  targetHighlight,
   agentName,
   enabled,
   messagePages,
 }: {
   sessionId: string | null;
+  targetHighlight?: string | null;
+  highlightWorkspace?: string;
   agentName: string | undefined;
   enabled: boolean;
   messagePages: ChatAnnotationPagesSource | null | undefined;
@@ -86,13 +91,18 @@ export function useChatAnnotationsFromPages({
   const pages = sessionId ? messagePages?.pages : undefined;
   const sources = useMemo(
     () => (pages ?? []).flatMap((page) => page.messages)
-      .filter(isAnnotatableChatMessage)
-      .map((message) => ({ id: message.id, name: agentName ?? "" })),
-    [pages, agentName],
+      .filter((message) => isAnnotatableChatMessage(message) || (highlightWorkspace && message.role === "user"))
+      .map((message) => ({ id: message.id, name: message.role === "user" ? "" : agentName ?? "" })),
+    [pages, agentName, highlightWorkspace],
   );
   const draftKey: CommentDraftKey = `chat:${sessionId ?? ""}`;
   // The floating chat window is z-50; markers default below it.
-  const annotations = useCommentAnnotations({ draftKey, sources, enabled: enabled && !!sessionId, markerZIndex: 50 });
+  const [draft, setDraft] = useState<{ session: string; selection: HighlightSelection } | null>(null);
+  const scope = highlightWorkspace && sessionId ? { workspaceId: highlightWorkspace, sessionId } : null;
+  const annotations = useCommentAnnotations({
+    draftKey, sources, enabled: (enabled || !!scope) && !!sessionId, canReply: enabled, markerZIndex: 50,
+    selectionActions: scope ? (selection, dismiss) => createElement(HighlightActions, { ...scope, selection, dismiss, onNote: () => setDraft({ session: scope.sessionId, selection }) }) : undefined,
+  });
   const revealSourceRef = useRef<RevealChatMessage | null>(null);
   const editRef = useRef(annotations.editAnnotation);
   editRef.current = annotations.editAnnotation;
@@ -149,7 +159,10 @@ export function useChatAnnotationsFromPages({
     return true;
   }, [draftKey, t, cancelRetry, openWhenMounted]);
 
-  return { ...annotations, draftKey, editAnnotation, revealSourceRef };
+  const popup = scope && annotations.card
+    ? createElement(Fragment, null, annotations.popup, createElement(HighlightLayer, { ...scope, key: sessionId, targetHighlight, card: annotations.card, draft: draft?.session === sessionId ? draft.selection : null, clear: () => setDraft(null) }))
+    : annotations.popup;
+  return { ...annotations, popup, draftKey, editAnnotation, revealSourceRef };
 }
 
 /** Standalone convenience wrapper for callers without a shared pages source. */

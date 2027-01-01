@@ -41,6 +41,7 @@ const REVEAL_RETRY_FRAMES = 30;
 
 /** Quoting for one conversation: fill the composer, and jump back to an original. */
 export function useChatQuote({
+  targetHighlight,
   targetMessageId,
   enabled,
   canQuote,
@@ -50,6 +51,7 @@ export function useChatQuote({
   revealRef,
   inputRef,
 }: {
+  targetHighlight?: string | null;
   targetMessageId?: string | null;
   enabled: boolean;
   canQuote: boolean;
@@ -129,10 +131,11 @@ export function useChatQuote({
   const ready = !!messagePages?.pages?.length;
   useEffect(() => {
     if (!targetMessageId) jumped.current = null;
-    if (!targetMessageId || !ready || jumped.current === targetMessageId) return;
-    jumped.current = targetMessageId;
+    const target = targetHighlight ?? targetMessageId ?? null;
+    if (!targetMessageId || !ready || jumped.current === target) return;
+    jumped.current = target;
     void onJump(targetMessageId, true);
-  }, [targetMessageId, ready, onJump, sessionId]);
+  }, [targetHighlight, targetMessageId, ready, onJump, sessionId]);
 
   return useMemo(
     () =>

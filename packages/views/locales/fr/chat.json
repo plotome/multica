@@ -1,4 +1,13 @@
 {
+  "highlights": {
+    "title": "Mes surlignages",
+    "add": "Surligner",
+    "note": "Note personnelle",
+    "save": "Enregistrer",
+    "remove": "Retirer le surlignage",
+    "empty": "Sélectionnez du texte dans une discussion pour le surligner.",
+    "error": "Impossible de lire ou enregistrer les surlignages."
+  },
   "page": {
     "title": "Discussion",
     "pending_questions_error": "Impossible de charger les questions en attente dans les discussions.",

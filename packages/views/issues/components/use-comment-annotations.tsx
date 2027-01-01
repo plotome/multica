@@ -36,7 +36,7 @@ function nodeTouchesTrackedSource(node: Node, trackedIds: ReadonlySet<string>): 
   return false;
 }
 
-export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onAdded, onOpen, onRevealCollapsed, editable = false, markerZIndex, questionId }: {
+export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onAdded, onOpen, onRevealCollapsed, editable = false, markerZIndex, questionId, selectionActions, canReply = true }: {
   issueId?: string;
   draftKey: CommentDraftKey;
   sources: { id: string; name: string; revision?: number }[];
@@ -51,6 +51,8 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
   markerZIndex?: number;
   /** The open question whose card holds these annotations and sends them with the answer. */
   questionId?: string;
+  canReply?: boolean;
+  selectionActions?: (selection: CapturedSelection, dismiss: () => void) => React.ReactNode;
 }) {
   const { t } = useT("issues");
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -149,7 +151,7 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
     if (target && !captured.root.contains(target) && !target.contains(captured.root)) return;
     if (editing && target && inQuestionCard(target)) saveTypedNote();
     dismissedRef.current = true;
-    useCommentDraftStore.getState().clearPendingAnnotation(draftKey);
+    if (!selectionActions) useCommentDraftStore.getState().clearPendingAnnotation(draftKey);
     setSelection(captured); setEditor(null); setError(false);
   };
 
@@ -196,7 +198,7 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
       if (event.target instanceof Element &&
         event.target.closest("[data-editor-overlay-owner]")?.getAttribute("data-editor-overlay-owner") === draftKey) return;
       if (editingRef.current && inQuestionCard(event.target)) return;
-      dismiss();
+      dismiss(!selectionActions);
     };
     // Save on click, not on press: the saved quote adds a row to the card, and
     // that must not move the button out from under the pointer.
@@ -226,7 +228,7 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
         const target = document.activeElement;
         if (submittingRef.current || selection.root.contains(target) ||
           target?.closest("[data-editor-overlay-owner]")?.getAttribute("data-editor-overlay-owner") === draftKey) return;
-        dismiss();
+        dismiss(!selectionActions);
       });
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -240,7 +242,7 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
     };
-  }, [selection, draftKey, editable, dismiss, inQuestionCard]);
+  }, [selection, draftKey, editable, dismiss, inQuestionCard, selectionActions]);
 
   const focusNote = useCallback(() => {
     if (!editingId || pendingFocusId.current !== editingId) return;
@@ -456,11 +458,15 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
               onRemove={editingExisting ? () => {
                 useCommentDraftStore.getState().removeAnnotation(draftKey, editing.id);
                 close(true);
-              } : undefined} /> : <Button ref={actionRef} variant="ghost" size="sm"
+              } : undefined} /> : <>{selectionActions?.(selection, () => {
+                if (selectionRef.current !== selection || editingRef.current) return;
+                window.getSelection()?.removeAllRanges();
+                dismiss(false);
+              })}{canReply && <Button ref={actionRef} variant="ghost" size="sm"
                 onMouseDown={(event) => event.preventDefault()} onClick={() => add(selection)}>
                 <MessageSquarePlus />{t(($) => draftKey.startsWith("new:") ? $.reply.annotations.add_comment
                   : questionId ? $.reply.annotations.add_answer : $.reply.annotations.add)}
-              </Button>}
+              </Button>}</>}
           </div>
           {error && <p role="alert" className="mt-1 max-w-72 rounded-lg bg-popover p-2 text-caption text-destructive shadow-menu">
             {selection.quote.length > MAX_ANNOTATION_QUOTE_LENGTH
@@ -475,6 +481,7 @@ export function useCommentAnnotations({ issueId, draftKey, sources, enabled, onA
   return {
     cardRef: setCardRef,
     editAnnotation,
+    card,
     addSelection,
     /** Whether the popup is sending the annotations as a comment right now. */
     isSending: () => submittingRef.current !== null,

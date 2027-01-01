@@ -43,6 +43,7 @@ import { useSaveOnLeave } from "../../common/use-save-on-leave";
 import { ChatPreviewDockContext } from "../../editor/preview-dock";
 import { useRightSidebarShortcut } from "../../layout/animated-right-sidebar";
 import { ChatAutomationButton } from "./chat-automation-button";
+import { HighlightLibrary } from "./chat-highlights";
 import { ChatWakeupHeaderButton, useChatWakeups } from "./chat-wakeups";
 
 /**
@@ -322,6 +323,7 @@ export function ChatSessionHeader({
         leaf={agentLoading && !agent ? <Skeleton className="h-5 w-40" /> : leaf}
         actions={
           <div className="flex items-center gap-0.5">
+          <HighlightLibrary workspaceId={session.workspace_id} />
           {v1Enabled ? (
             <ChatAutomationButton sessionId={session.id} wakeups={wakeups} agentId={session.agent_id} />
           ) : (

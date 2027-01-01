@@ -1,4 +1,13 @@
 {
+  "highlights": {
+    "title": "Mis destacados",
+    "add": "Destacar",
+    "note": "Nota privada",
+    "save": "Guardar",
+    "remove": "Quitar destacado",
+    "empty": "Selecciona texto en un chat para destacarlo.",
+    "error": "Error al leer o guardar los destacados."
+  },
   "page": {
     "title": "Chat",
     "select_prompt": "Elige una conversación, o empieza una nueva con +",

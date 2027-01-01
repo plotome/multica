@@ -475,6 +475,7 @@ export function ChatPage() {
       ) : null}
 
       <ChatConversationBody
+        targetHighlight={urlSession === c.activeSessionId ? searchParams.get("highlight") : null}
         targetMessageId={urlSession === c.activeSessionId ? searchParams.get("message") : null}
         conversation={c.conversation}
         enterTransition={activeTransition}

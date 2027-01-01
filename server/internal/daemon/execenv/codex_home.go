@@ -47,6 +47,7 @@ var codexModelsCacheConfigFiles = []string{
 // CodexHomeOptions carries optional inputs for prepareCodexHomeWithOpts that
 // affect the generated per-task config.toml.
 type CodexHomeOptions struct {
+	PrivateReview bool
 	// ConversationHome keeps all provider-owned state in place, without the
 	// legacy sessions link/reset path. Requires the daemon's execution lease.
 	ConversationHome bool
@@ -274,7 +275,7 @@ func prepareCodexHomeWithOpts(codexHome string, opts CodexHomeOptions, logger *s
 			continue
 		}
 		if err := syncCopiedFile(src, dst); err != nil {
-			if opts.ConversationHome {
+			if opts.ConversationHome || opts.PrivateReview {
 				return err
 			}
 			logger.Warn("execenv: codex-home sync failed", "file", name, "error", err)
@@ -298,7 +299,7 @@ func prepareCodexHomeWithOpts(codexHome string, opts CodexHomeOptions, logger *s
 		trustSource = ""
 	}
 	if err := sanitizeCopiedCodexConfig(filepath.Join(codexHome, "config.toml"), trustSource, codexHome); err != nil {
-		if opts.ConversationHome {
+		if opts.ConversationHome || opts.PrivateReview {
 			return err
 		}
 		logger.Warn("execenv: codex-home sanitize config failed", "error", err)
@@ -368,12 +369,10 @@ func prepareCodexHomeWithOpts(codexHome string, opts CodexHomeOptions, logger *s
 		return fmt.Errorf("ensure codex sandbox config: %w", err)
 	}
 
-	// Disable Codex native multi-agent inside daemon-managed task sessions
-	// so the parent thread's `turn/completed` is not interpreted as task
-	// completion while spawned subagents are still running. See
-	// codex_multi_agent.go for the full rationale and escape hatch.
-	if err := ensureCodexMultiAgentConfig(filepath.Join(codexHome, "config.toml"), opts.CodexVersion, logger); err != nil {
-		if opts.ConversationHome {
+	// Recompute from this claim even on a resumed thread. A review must not
+	// silently run without its reviewers if preparation fails.
+	if err := applyCodexMultiAgentPolicy(configFile, opts.CodexVersion, opts.PrivateReview, logger); err != nil {
+		if opts.ConversationHome || opts.PrivateReview {
 			return err
 		}
 		logger.Warn("execenv: codex-home ensure multi-agent config failed", "error", err)

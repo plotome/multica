@@ -3065,7 +3065,9 @@ func (s *TaskService) sendDirectChatMessage(
 			}
 			// Never steer a message into an outgoing Lead Agent's in-flight run
 			// after a Lead hot-swap.
-			out.Steered = err == nil && task.AgentID == currentSession.AgentID
+			// A silent review may not consume a person's next message. Give
+			// that message its own ordinary turn instead.
+			out.Steered = err == nil && task.AgentID == currentSession.AgentID && !privatechat.IsReview(task.Context)
 			// Without a valid verification the message waits as its own run.
 			out.Steered = out.Steered && s.mayReachMachine(ctx, qtx, attr.UserID, task.RuntimeID)
 			if err == nil && !out.Steered {
@@ -3967,6 +3969,9 @@ func (s *TaskService) settleQueuedChatInput(
 	if !task.ChatSessionID.Valid {
 		return nil, nil
 	}
+	if privatechat.IsReview(task.Context) {
+		return nil, qtx.DeleteHiddenSystemChatInputsForTask(ctx, task.ID)
+	}
 	inputOwnerID := chatInputOwnerID(task)
 	channelIngested, err := qtx.TaskHasChannelIngestedMessages(ctx, inputOwnerID)
 	if err != nil {
@@ -4072,7 +4077,7 @@ func deleteUserChatInput(ctx context.Context, qtx *db.Queries, inputOwnerID pgty
 }
 
 func (s *TaskService) finalizeCancelledChatMessage(ctx context.Context, task db.AgentTaskQueue, opts CancelTaskOptions) *CancelledChatMessageResult {
-	if !task.ChatSessionID.Valid {
+	if !task.ChatSessionID.Valid || privatechat.IsReview(task.Context) {
 		return nil
 	}
 	var cancelled *CancelledChatMessageResult
@@ -4319,7 +4324,7 @@ func (s *TaskService) FinalizeDeferredCancelledChat(ctx context.Context, taskID 
 			// claim above still cleared the marker, so the sweeper stops retrying.
 			return nil
 		}
-		if !claimed.ChatSessionID.Valid || session.IsProjectChannel {
+		if !claimed.ChatSessionID.Valid || session.IsProjectChannel || privatechat.IsReview(claimed.Context) {
 			return nil
 		}
 		chatSupplements, err = s.requeueChatTaskSupplements(ctx, qtx, claimed, pgtype.UUID{}, false)
@@ -5986,6 +5991,11 @@ const chatNoResponseFallback = "The agent finished this turn without a text repl
 // owner id so an auto-retry clone (which inherits chat_input_task_id) reaches
 // the same verdict as its parent — while a NULL owner marks a legacy task.
 func (s *TaskService) writeChatCompletionOutcome(ctx context.Context, qtx *db.Queries, task db.AgentTaskQueue, result []byte) (*db.ChatMessage, error) {
+	// The review input was removed at terminal settlement. Never fall
+	// through to a reply, a no-response bubble or attachment promotion.
+	if privatechat.IsReview(task.Context) {
+		return nil, nil
+	}
 	// result is the daemon request re-marshalled by the handler, so it is always
 	// valid JSON; an empty Output is the only case this branch cares about.
 	var payload protocol.TaskCompletedPayload
@@ -6610,7 +6620,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 			// A proactive Project Lead kickoff degrades silently to the clean
 			// empty workbench if it fails — never pollute a brand-new project
 			// conversation with a red failure bubble (MUL-11612).
-			if !IsProjectKickoffTask(t) {
+			if !IsProjectKickoffTask(t) && !privatechat.IsReview(t.Context) {
 				var err error
 				if failureMessage, err = createAssistantChatMessage(ctx, qtx, db.CreateChatMessageParams{
 					ID:            dbid.NewV7(),
@@ -6653,6 +6663,9 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 		return nil, false, fmt.Errorf("fail task: %w", err)
 	}
 
+	if task.ChatSessionID.Valid && privatechat.IsReview(task.Context) {
+		errMsg = ""
+	}
 	slog.Warn("task failed", "task_id", util.UUIDToString(task.ID), "issue_id", util.UUIDToString(task.IssueID), "error", errMsg, "failure_reason", failureReason)
 	s.captureTaskFailed(ctx, task)
 	if failureMessage.ID.Valid && retried == nil {
@@ -6962,6 +6975,7 @@ func retryEligible(failureReason string, t db.AgentTaskQueue) bool {
 // run failed. max_attempts <= 1 disables every automatic retry.
 func acceptsAutoRetry(t db.AgentTaskQueue) bool {
 	return t.MaxAttempts > 1 &&
+		!(t.ChatSessionID.Valid && privatechat.IsReview(t.Context)) &&
 		!t.AutopilotRunID.Valid &&
 		!IsTriageTask(t) &&
 		!IsProjectKickoffTask(t) &&
@@ -7934,6 +7948,13 @@ func settleTerminalTaskStateWithService(ctx context.Context, s *TaskService, q *
 	}
 	for _, task := range tasks {
 		if task.ChatSessionID.Valid && (task.Status == "completed" || task.Status == "failed" || task.Status == "cancelled") {
+			// Remove the fixed review input on every terminal path, including
+			// offline sweeps. A review has no retry child that needs this row.
+			if privatechat.IsReview(task.Context) {
+				if err := q.DeleteHiddenSystemChatInputsForTask(ctx, task.ID); err != nil {
+					return out, fmt.Errorf("remove private review input: %w", err)
+				}
+			}
 			next, err := requeueChatTaskSupplementsWithService(ctx, s, q, task, pgtype.UUID{}, task.Status == "cancelled")
 			if err != nil {
 				return out, err
@@ -9178,6 +9199,10 @@ func taskEvent(eventType, workspaceID string, task db.AgentTaskQueue, extra ...m
 		for key, value := range fields {
 			payload[key] = value
 		}
+	}
+	if eventType == protocol.EventTaskFailed && task.ChatSessionID.Valid && privatechat.IsReview(task.Context) {
+		delete(payload, "error")
+		delete(payload, "failure_reason")
 	}
 	return e
 }

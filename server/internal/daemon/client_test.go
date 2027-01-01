@@ -652,3 +652,21 @@ func TestTerminalReportsCarryDurableWorkDir(t *testing.T) {
 		})
 	}
 }
+
+func TestPrivateReviewStart(t *testing.T) {
+	for _, response := range []string{`{}`, `{"private_review":true}`, `{"private_review":true,"private_review_only":true}`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.Contains(r.Header.Get("X-Client-Capabilities"), protocol.DaemonCapabilityPrivateReviewV1) {
+				t.Error("missing capability")
+			}
+			_, _ = w.Write([]byte(response))
+		}))
+		task := startTestClaim()
+		task.PrivateReview, task.PrivateReviewOnly = true, true
+		_, err := NewClient(srv.URL).StartTask(context.Background(), task, protocol.DaemonCapabilityPrivateReviewV1)
+		srv.Close()
+		if (err == nil) != strings.Contains(response, "private_review_only") {
+			t.Errorf("response %s, err %v", response, err)
+		}
+	}
+}

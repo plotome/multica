@@ -151,6 +151,8 @@ type PrepareParams struct {
 
 // TaskContextForEnv is the subset of task context used for writing context files.
 type TaskContextForEnv struct {
+	PrivateReview     bool
+	PrivateReviewOnly bool
 	IsProjectMainChat bool
 	IssueID           string
 	TriggerCommentID  string // comment that triggered this task (empty for on_assign)
@@ -760,6 +762,7 @@ func Prepare(params PrepareParams, logger *slog.Logger) (*Environment, error) {
 			codexHome = params.CodexConversationHome
 		}
 		if err := prepareCodexHomeWithOpts(codexHome, CodexHomeOptions{
+			PrivateReview:    params.Task.PrivateReview,
 			ConversationHome: params.CodexConversationHome != "",
 			CodexVersion:     params.CodexVersion,
 			InheritUserHooks: !isQuickCreate && params.CodexInheritUserHooks,
@@ -1095,6 +1098,7 @@ func Reuse(params ReuseParams, logger *slog.Logger) *Environment {
 			codexHome = params.CodexConversationHome
 		}
 		if err := prepareCodexHomeWithOpts(codexHome, CodexHomeOptions{
+			PrivateReview:    params.Task.PrivateReview,
 			ConversationHome: params.CodexConversationHome != "",
 			CodexVersion:     params.CodexVersion,
 			InheritUserHooks: !isQuickCreate && params.CodexInheritUserHooks,

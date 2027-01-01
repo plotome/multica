@@ -101,6 +101,10 @@ func writeExtraRepoCheckout(b *strings.Builder) {
 // emitted by daemon.BuildPrompt instead of fragmenting this cached brief across
 // group, direct, and unknown-audience chat sessions (MUL-5377, MUL-5442).
 func writeWorkflowChat(b *strings.Builder, ctx TaskContextForEnv) {
+	if ctx.PrivateReviewOnly {
+		b.WriteString("This is a silent private review. Wait for all isolated built-in reviewers before ending the turn. Do not create a wakeup or send any messages, questions or attachments.\n")
+		return
+	}
 	b.WriteString("**You are in chat mode.** Respond conversationally, concisely, and directly.\n\n")
 	b.WriteString("- Use the `multica` CLI (`multica --help`" + platformSkillManualPointer(ctx) + ") for issues, workspace info, or requested actions.\n")
 	if ctx.PreparedLocalWorktree {

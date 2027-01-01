@@ -1166,6 +1166,13 @@ func buildChatPromptWithOptions(task Task, opts promptOpts) string {
 			b.WriteString("When creating an issue that should preserve one of these attachments, pass `--attachment-id <id>` to `multica issue create` in addition to keeping the attachment markdown inline.\n")
 		}
 	}
+	if task.PrivateReview {
+		b.WriteString("\nFor independent review, use only isolated built-in Codex subagents with a fresh context. Wait for every reviewer and collect every result before ending this turn. Missing or failed reviews are incomplete. Never delegate in the background or launch another agent CLI.\n")
+		if task.PrivateReviewOnly {
+			b.WriteString("This continuation is silent. Do not send messages, questions or attachments. Return only MULTICA_PRIVATE_SILENT.\n")
+			return b.String()
+		}
+	}
 	// Outbound attachments: how the agent puts an image/file INTO its reply.
 	// This is the DELIVERY layer of the channel policy, and it has three
 	// answers, not two (MUL-4899). `attachment upload` binds a file to the

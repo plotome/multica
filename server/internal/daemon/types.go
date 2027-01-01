@@ -87,6 +87,10 @@ type ProjectWorkflowData struct {
 // Task represents a claimed task from the server.
 // Agent data (name, skills) is populated by the claim endpoint.
 type Task struct {
+	// Server-derived claim fields. Never infer these from the chat message,
+	// the agent's instructions or the previous provider session.
+	PrivateReview     bool `json:"private_review,omitempty"`
+	PrivateReviewOnly bool `json:"private_review_only,omitempty"`
 	// StartClaimSupported gates retries when talking to older servers.
 	StartClaimSupported  bool                   `json:"start_claim_supported,omitempty"`
 	DispatchedAt         string                 `json:"dispatched_at,omitempty"`

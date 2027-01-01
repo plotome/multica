@@ -33,6 +33,8 @@ type SessionMCPBinding struct {
 
 // ExecOptions configures a single execution.
 type ExecOptions struct {
+	// WaitForReviewers keeps a managed Codex turn open for its isolated reviewers.
+	WaitForReviewers bool
 	// Elicitation forwards an original MCP application approval to its human owner.
 	// Nil cancels the request. The callback must return when ctx is cancelled.
 	Elicitation func(context.Context, json.RawMessage) (json.RawMessage, error)

@@ -175,6 +175,13 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 				if checkTaskTokenWorkspaceTarget(w, r, queries, boundWorkspaceID) {
 					return
 				}
+				// A silent continuation can read its verified inputs, but it must
+				// never publish through an alternate route (cards, files, etc.).
+				// Use the token's task row even if the host binding has changed.
+				if tt.PrivateReview && r.Method != http.MethodGet && r.Method != http.MethodHead {
+					http.Error(w, `{"error":"read-only task"}`, http.StatusForbidden)
+					return
+				}
 				r.Header.Set("X-User-ID", userID)
 				r.Header.Set("X-Agent-ID", uuidToString(tt.AgentID))
 				r.Header.Set("X-Task-ID", uuidToString(tt.TaskID))

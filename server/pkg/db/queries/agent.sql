@@ -1836,9 +1836,11 @@ RETURNING *;
 -- to retire the transcript it retried away from, or an older completed row
 -- pointing at the same id resurrects it on the next run.
 UPDATE agent_task_queue
-SET status = 'completed', completed_at = now(), result = $2,
-    session_id = CASE WHEN sqlc.arg('session_rollout_missing') THEN NULL ELSE $3 END,
-    work_dir = $4,
+SET status = 'completed', completed_at = now(),
+    result = CASE WHEN chat_session_id IS NOT NULL AND context->'private_review_of' IS NOT NULL
+                  THEN '{}'::jsonb ELSE sqlc.arg('result')::jsonb END,
+    session_id = CASE WHEN sqlc.arg('session_rollout_missing') THEN NULL ELSE sqlc.narg('session_id')::text END,
+    work_dir = sqlc.narg('work_dir'),
     durable_work_dir = COALESCE(sqlc.narg('durable_work_dir'), durable_work_dir),
     branch_name = COALESCE(sqlc.narg('branch_name'), branch_name),
     session_rollout_missing = sqlc.arg('session_rollout_missing'),
@@ -2016,7 +2018,8 @@ LIMIT 1;
 UPDATE agent_task_queue
 SET status = 'failed',
     completed_at = now(),
-    error = $2,
+    error = CASE WHEN chat_session_id IS NOT NULL AND context->'private_review_of' IS NOT NULL
+                 THEN NULL ELSE sqlc.narg('error')::text END,
     failure_reason = COALESCE(sqlc.narg('failure_reason'), 'agent_error'),
     session_id = CASE WHEN sqlc.arg('session_rollout_missing') THEN NULL ELSE COALESCE(sqlc.narg('session_id'), session_id) END,
     work_dir = COALESCE(sqlc.narg('work_dir'), work_dir),

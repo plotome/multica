@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
 
+	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/spf13/cobra"
 )
@@ -17,6 +19,7 @@ func init() {
 			c.Short = "Request the fixed private turn once per key"
 			c.Flags().String("key", "", "Idempotency key")
 			_ = c.MarkFlagRequired("key")
+			c.Flags().String("resume-after", "", "Resume a completed silent wake once using its task ID")
 		case "identity":
 			c.Short = "Verify this running private turn"
 		case "source":
@@ -41,7 +44,25 @@ func runPrivateChat(cmd *cobra.Command, _ []string) error {
 	var data json.RawMessage
 	if cmd.Name() == "wake" {
 		key, _ := cmd.Flags().GetString("key")
-		err = client.PostJSON(ctx, path, map[string]string{"key": key}, &data)
+		payload := map[string]string{"key": key}
+		if cmd.Flags().Changed("resume-after") {
+			task, _ := cmd.Flags().GetString("resume-after")
+			id, parseErr := uuid.Parse(task)
+			if parseErr != nil || id == uuid.Nil || id.String() != task {
+				return errors.New("expected the original task ID")
+			}
+			payload["resume_after"] = task
+		}
+		err = client.PostJSON(ctx, path, payload, &data)
+		if original := payload["resume_after"]; err == nil && original != "" {
+			var receipt struct {
+				ReviewOf string `json:"review_of"`
+				Task     string `json:"task_id"`
+			}
+			if json.Unmarshal(data, &receipt) != nil || receipt.ReviewOf != original || receipt.Task == "" || receipt.Task == original {
+				return errors.New("invalid review receipt")
+			}
+		}
 	} else {
 		if cmd.Name() == "source" {
 			q := url.Values{}

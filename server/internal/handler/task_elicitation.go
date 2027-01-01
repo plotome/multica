@@ -6,6 +6,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/privatechat"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"net/http"
@@ -35,6 +36,10 @@ func elicitationResponse(e db.TaskElicitation) taskElicitationResponse {
 func (h *Handler) CreateTaskElicitation(w http.ResponseWriter, r *http.Request) {
 	task, ws, ok := h.requireDaemonTaskAccessWithWorkspace(w, r, chi.URLParam(r, "taskId"))
 	if !ok {
+		return
+	}
+	if task.ChatSessionID.Valid && privatechat.IsReview(task.Context) {
+		privateDenied(w)
 		return
 	}
 	var req struct {

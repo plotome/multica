@@ -297,6 +297,8 @@ Daemon-managed Codex runs have Codex native memory turned off by default, so mem
 
 Codex native subagents are off by default as well: Multica treats the run as finished when the parent thread finishes, and results from subagents still working are lost. If you accept that risk, set `MULTICA_CODEX_MULTI_AGENT=1`.
 
+On a self-hosted server, a verified turn in the dedicated private chat can enable isolated Codex reviewers for that turn alone. Collect all reviews before ending the turn. This requires no daemon-wide setting.
+
 ### Codex user hooks [#codex-hooks]
 
 In Desktop, open **Settings → Daemon → Advanced → Inherit Codex user hooks** and restart when idle. This changes only the current Desktop profile. For a terminal-managed daemon, use the command below with `--profile <name>` for a named profile.

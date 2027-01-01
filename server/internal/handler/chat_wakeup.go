@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/privatechat"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -116,6 +117,10 @@ func (h *Handler) chatTurnTask(w http.ResponseWriter, r *http.Request) (db.Agent
 	task, err := h.Queries.GetAgentTask(r.Context(), taskID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "task not found")
+		return db.AgentTaskQueue{}, false
+	}
+	if privatechat.IsReview(task.Context) && r.Method != http.MethodGet {
+		privateDenied(w)
 		return db.AgentTaskQueue{}, false
 	}
 	if !task.ChatSessionID.Valid {

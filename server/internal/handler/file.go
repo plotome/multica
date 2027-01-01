@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/imagemetadata"
+	"github.com/multica-ai/multica/server/internal/privatechat"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/storage"
@@ -702,7 +703,7 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusForbidden, "invalid task_id")
 				return
 			}
-			if uploaderType != "agent" || uuidToString(task.AgentID) != uploaderID {
+			if (task.ChatSessionID.Valid && privatechat.IsReview(task.Context)) || uploaderType != "agent" || uuidToString(task.AgentID) != uploaderID {
 				writeError(w, http.StatusForbidden, "task_id upload requires the task's own agent")
 				return
 			}

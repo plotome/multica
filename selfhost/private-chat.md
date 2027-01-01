@@ -68,3 +68,32 @@ may have project context. Shared project chats, IM routes, quoted messages,
 machine input, question cards and unverified content are excluded.
 Replies require a trusted input batch, including for retries. Source reads
 return stored text only. They do not fetch attachments or emit notifications.
+
+## Independent review and silent recovery
+
+Upgrade the server, scheduler CLI and built-in local Codex daemon before
+using recovery. Wait for the bound runtime to register and come online.
+Leave the daemon-wide subagent setting alone. Only a verified task in the
+dedicated chat receives the per-task grant. The daemon rechecks the grant
+at start and rebuilds its managed policy even on a resumed or reset home.
+Use isolated built-in reviewers and collect all results before returning.
+A missing review is incomplete.
+
+1. Replay `chat private wake --key DIGEST`. The original receipt is stable.
+   Only `review_ready: true` signals support. This is a live capability
+   check, not permission to resume an arbitrary task. Older servers and
+   runtimes do not advertise readiness.
+2. For a completed silent wake that still needs review, use
+   `chat private wake --key DIGEST --resume-after TASK_ID`. Supply the
+   original task ID and the same key. The server requires the latest
+   turn, the same runtime and an idle chat. It uses the fixed instruction.
+   A successful response includes `session_id`, `task_id`, `replayed` and
+   `review_of` (the original ID). Retry a lost response with exactly the
+   same pair. Never use the continuation ID as the original ID.
+3. During that turn, `chat private identity` additionally returns
+   `review_of` after checking both receipts. The task token is read-only.
+   No chat reply, question or attachment is delivered, even on failure.
+   Verify completion separately. A receipt acknowledges acceptance only.
+
+Stop new submissions and drain all pending reviews before rolling the
+server back. An older server cannot enforce the silent output boundary.

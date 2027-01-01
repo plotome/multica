@@ -156,7 +156,8 @@ WHERE id = @id
 -- The status CAS makes replay harmless and leaves completed/failed rows alone.
 UPDATE agent_task_queue
 SET status = 'failed',
-    error = concat_ws('; ', NULLIF(error, ''), @error_message::text),
+    error = CASE WHEN chat_session_id IS NOT NULL AND context->'private_review_of' IS NOT NULL
+                 THEN NULL ELSE concat_ws('; ', NULLIF(error, ''), @error_message::text) END,
     failure_reason = 'cleanup_unconfirmed',
     completed_at = now(),
     chat_finalize_deferred_at = NULL

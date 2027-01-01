@@ -2457,12 +2457,14 @@ func (q *Queries) ClearAgentThinkingLevel(ctx context.Context, id pgtype.UUID) (
 
 const completeAgentTask = `-- name: CompleteAgentTask :one
 UPDATE agent_task_queue
-SET status = 'completed', completed_at = now(), result = $2,
-    session_id = CASE WHEN $5 THEN NULL ELSE $3 END,
-    work_dir = $4,
+SET status = 'completed', completed_at = now(),
+    result = CASE WHEN chat_session_id IS NOT NULL AND context->'private_review_of' IS NOT NULL
+                  THEN '{}'::jsonb ELSE $2::jsonb END,
+    session_id = CASE WHEN $3 THEN NULL ELSE $4::text END,
+    work_dir = $5,
     durable_work_dir = COALESCE($6, durable_work_dir),
     branch_name = COALESCE($7, branch_name),
-    session_rollout_missing = $5,
+    session_rollout_missing = $3,
     retired_session_id = COALESCE($8, retired_session_id),
     prepare_lease_expires_at = NULL
 WHERE id = $1 AND status = 'running'
@@ -2472,9 +2474,9 @@ RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, c
 type CompleteAgentTaskParams struct {
 	ID                    pgtype.UUID `json:"id"`
 	Result                []byte      `json:"result"`
+	SessionRolloutMissing bool        `json:"session_rollout_missing"`
 	SessionID             pgtype.Text `json:"session_id"`
 	WorkDir               pgtype.Text `json:"work_dir"`
-	SessionRolloutMissing bool        `json:"session_rollout_missing"`
 	DurableWorkDir        pgtype.Text `json:"durable_work_dir"`
 	BranchName            pgtype.Text `json:"branch_name"`
 	RetiredSessionID      pgtype.Text `json:"retired_session_id"`
@@ -2495,9 +2497,9 @@ func (q *Queries) CompleteAgentTask(ctx context.Context, arg CompleteAgentTaskPa
 	row := q.db.QueryRow(ctx, completeAgentTask,
 		arg.ID,
 		arg.Result,
+		arg.SessionRolloutMissing,
 		arg.SessionID,
 		arg.WorkDir,
-		arg.SessionRolloutMissing,
 		arg.DurableWorkDir,
 		arg.BranchName,
 		arg.RetiredSessionID,
@@ -4345,7 +4347,8 @@ const failAgentTask = `-- name: FailAgentTask :one
 UPDATE agent_task_queue
 SET status = 'failed',
     completed_at = now(),
-    error = $2,
+    error = CASE WHEN chat_session_id IS NOT NULL AND context->'private_review_of' IS NOT NULL
+                 THEN NULL ELSE $2::text END,
     failure_reason = COALESCE($3, 'agent_error'),
     session_id = CASE WHEN $4 THEN NULL ELSE COALESCE($5, session_id) END,
     work_dir = COALESCE($6, work_dir),

@@ -2,6 +2,7 @@
 package privatechat
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -82,6 +83,17 @@ func Origin(ctx context.Context) string {
 
 func Silent(ctxJSON []byte, body string) bool {
 	return strings.TrimSpace(body) == "MULTICA_PRIVATE_SILENT" && IsWake(ctxJSON)
+}
+
+// IsReview is a suppression marker, never an authorization grant.
+func IsReview(ctxJSON []byte) bool {
+	if !bytes.Contains(ctxJSON, []byte("private_review_of")) {
+		return false
+	}
+	var marker struct {
+		Review json.RawMessage `json:"private_review_of"`
+	}
+	return json.Unmarshal(ctxJSON, &marker) == nil && marker.Review != nil
 }
 
 func IsWake(ctxJSON []byte) bool {

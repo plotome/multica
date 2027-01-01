@@ -264,7 +264,8 @@ SELECT
             UNION
             SELECT a.owner_id WHERE a.owner_id IS NOT NULL
         )
-    ELSE '{}'::uuid[] END::uuid[] AS tool_detail_readers
+    ELSE '{}'::uuid[] END::uuid[] AS tool_detail_readers,
+    (t.chat_session_id IS NOT NULL AND t.context->'private_review_of' IS NOT NULL)::boolean AS private_review
 FROM agent_task_queue AS t
 LEFT JOIN issue AS i ON i.id = t.issue_id
 LEFT JOIN chat_session AS cs ON cs.id = t.chat_session_id
@@ -288,6 +289,7 @@ type GetTaskMessageReportTargetRow struct {
 	RuntimeOwnerID         pgtype.UUID        `json:"runtime_owner_id"`
 	ToolDetailsVisibility  string             `json:"tool_details_visibility"`
 	ToolDetailReaders      []pgtype.UUID      `json:"tool_detail_readers"`
+	PrivateReview          bool               `json:"private_review"`
 }
 
 // Everything ReportTaskMessages reads before it writes a batch, in one round
@@ -326,6 +328,7 @@ func (q *Queries) GetTaskMessageReportTarget(ctx context.Context, id pgtype.UUID
 		&i.RuntimeOwnerID,
 		&i.ToolDetailsVisibility,
 		&i.ToolDetailReaders,
+		&i.PrivateReview,
 	)
 	return i, err
 }

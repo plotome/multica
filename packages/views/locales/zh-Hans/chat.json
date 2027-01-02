@@ -1,4 +1,13 @@
 {
+  "highlights": {
+    "title": "我的划线",
+    "add": "划线",
+    "note": "写想法",
+    "save": "保存",
+    "remove": "取消划线",
+    "empty": "选中对话中的文字，点击划线即可收藏。",
+    "error": "读取或保存划线失败。"
+  },
   "page": {
     "title": "聊天",
     "pending_questions_error": "待回答的聊天问题加载失败。",

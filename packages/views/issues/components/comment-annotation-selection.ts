@@ -63,15 +63,16 @@ export function captureCommentSelection(card: HTMLElement, selection: Selection 
   return {
     sourceCommentId: root.dataset.commentContent!,
     quote: text.slice(start, end), start,
-    prefix: text.slice(Math.max(0, start - 32), start),
-    suffix: text.slice(end, end + 32),
+    // Trim split surrogate pairs before these context strings cross JSON.
+    prefix: text.slice(Math.max(0, start - 32), start).replace(/^[\uDC00-\uDFFF]/u, ""),
+    suffix: text.slice(end, end + 32).replace(/[\uD800-\uDBFF]$/u, ""),
     range: anchor, root,
   };
 }
 
-export function annotationRange(root: HTMLElement, annotation: ReplyAnnotation, editable = false): Range | null {
+export function annotationRange(root: HTMLElement, annotation: ReplyAnnotation, editable = false, preferOffset = false): Range | null {
   const { text, nodes } = indexCommentText(root, editable);
-  const start = locateReplyAnnotation(text, annotation);
+  const start = locateReplyAnnotation(text, annotation, preferOffset);
   if (start === null) return null;
   const end = start + annotation.quote.length;
   const first = nodes.find((n) => n.start <= start && n.end > start);

@@ -1206,6 +1206,10 @@ function UserMessageBubble({
   const { t } = useT("chat");
   const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
+  const revealed = use(ChatQuoteContext)?.highlightedId === message.id;
+  useEffect(() => {
+    if (revealed) setExpanded(true);
+  }, [revealed]);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -1363,7 +1367,7 @@ function UserMessageBubble({
               )}
             >
               {hasTextBody && (
-                <div
+                <div data-comment-content={message.id}
                   className={cn(
                     isLong &&
                       !expanded &&

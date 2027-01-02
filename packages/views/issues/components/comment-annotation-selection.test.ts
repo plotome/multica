@@ -90,3 +90,22 @@ describe("comment annotation selection", () => {
     expect(captureCommentSelection(card, select(first, 5, first, 6))).toBeNull();
   });
 });
+
+it("preserves emoji boundaries and exact offsets for identical highlights", () => {
+  const { card, root } = fixture();
+  const side = "a".repeat(31);
+  const part = `🌿${side}重点${side}🌿`;
+  root.textContent = part.repeat(2);
+  const node = root.firstChild!;
+  const start = part.length + 33;
+  const selection = captureCommentSelection(card, select(node, start, node, start + 2))!;
+  expect(selection.prefix).toBe(side);
+  expect(selection.suffix).toBe(side);
+  // Personal highlights store anchors separately from reply composer drafts.
+  const { quote, prefix, suffix, sourceCommentId } = selection;
+  const saved = JSON.stringify({ quote, prefix, suffix, sourceCommentId, start: selection.start,
+    id: "a", sourceActorName: "Agent", note: "" });
+  const range = annotationRange(root, JSON.parse(saved), false, true);
+  expect(range?.startOffset).toBe(start);
+  expect(range?.toString()).toBe("重点");
+});

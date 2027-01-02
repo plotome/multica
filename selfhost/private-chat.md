@@ -132,3 +132,14 @@ choice or an uncorrelated result cannot certify a silent recovery.
 3. Verify the trace on the same three-argument replay and independently
    check completion. A repair cannot be used as a parent. Stop submissions
    and drain outstanding work before any rollback.
+
+## Personal highlights
+
+A signed-in reader can export direct-chat highlights with
+`multica chat highlights --from YYYY-MM-DD`. The date is optional.
+`multica chat highlights --bound-service` is a separate read available only
+to the configured scheduler PAT. It uses the configured owner and workspace,
+rechecks membership and agent visibility, and excludes the dedicated private
+session. The export contains selected excerpts, personal notes and source
+metadata. It omits surrounding text. Treat exports as private user data.
+Only reconcile a complete unfiltered result from the expected identity.

@@ -1168,6 +1168,9 @@ func buildChatPromptWithOptions(task Task, opts promptOpts) string {
 	}
 	if task.PrivateReview {
 		b.WriteString("\nFor independent review, use only isolated built-in Codex subagents with a fresh context. Wait for every reviewer and collect every result before ending this turn. Missing or failed reviews are incomplete. Never delegate in the background or launch another agent CLI.\n")
+		if task.PrivateReviewEvidence {
+			b.WriteString("Use the built-in collaboration.spawn_agent with fork_turns explicitly set to none (legacy spawn_agent requires fork_context=false). Omission can copy history. Never resume or follow up an existing reviewer. Give each fresh reviewer only its independent input. If unavailable or isolation cannot be selected, stop without claiming review.\n")
+		}
 		if task.PrivateReviewOnly {
 			b.WriteString("This continuation is silent. Do not send messages, questions or attachments. Return only MULTICA_PRIVATE_SILENT.\n")
 			return b.String()

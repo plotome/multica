@@ -1,8 +1,12 @@
 package agent
 
 import (
+	"encoding/json"
 	"log/slog"
+	"runtime"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestCodexPrivateReviewBarrier(t *testing.T) {
@@ -128,5 +132,104 @@ func TestCodexPrivateReviewLegacyResume(t *testing.T) {
 	c.handleEvent(map[string]any{"type": "collab_waiting_end", "call_id": "wait2", "statuses": map[string]any{"a": "completed"}})
 	if calls != 1 || c.getTurnError() == "" {
 		t.Fatal("did not drain after premature completion")
+	}
+}
+
+func TestCodexPrivateReviewEvidence(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX synthetic app server")
+	}
+	for _, tc := range []struct {
+		name, mode, kind, stages string
+		pass                     bool
+	}{
+		{"fresh", "none", "completed", "started,returned", true},
+		{"implicit", "", "completed", "started,failed", false},
+		{"fork", "all", "completed", "started,failed", false},
+		{"failure", "none", "interrupted", "started,failed", false},
+		{"unknown", "none", "unknown", "started,failed", false},
+		{"missing", "", "", "none", false},
+		{"foreign", "none", "completed", "started,failed", false},
+		{"rebound", "none", "completed", "started,failed", false},
+		{"wrong_rpc", "none", "completed", "started,failed", false},
+		{"bad_namespace", "none", "completed", "started,failed", false},
+		{"self", "none", "completed", "failed", false},
+		{"missing_terminal_id", "none", "completed", "started,failed", false},
+		{"conflict", "none", "completed", "started,failed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `read line
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read line
+read -r line
+case "$line" in *thread/start*) ;; *) exit 2;; esac
+case "$line" in *multi_agent_v2*) ;; *) exit 3;; esac
+case "$line" in *'"experimentalRawEvents":true'*) ;; *) exit 4;; esac
+echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"parent"}}}'
+read line
+echo '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn"}}}'
+echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"parent","turn":{"id":"turn"}}}'
+`
+			if tc.kind != "" {
+				args := map[string]string{"task_name": "child", "message": "synthetic"}
+				if tc.mode != "" {
+					args["fork_turns"] = tc.mode
+				}
+				raw, _ := json.Marshal(args)
+				thread := "parent"
+				if tc.name == "foreign" {
+					thread = "foreign"
+				}
+				call, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "rawResponseItem/completed", "params": map[string]any{"threadId": thread, "turnId": "turn", "item": map[string]any{"type": "function_call", "name": "spawn_agent", "namespace": "collaboration", "call_id": "launch", "arguments": string(raw)}}})
+				body += "printf '%s\\n' '" + string(call) + "'\n"
+				body += `echo '{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"parent","turnId":"turn","item":{"type":"subAgentActivity","id":"launch","agentThreadId":"child","kind":"started"}}}'
+echo '{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"parent","turnId":"turn","item":{"type":"subAgentActivity","id":"result","agentThreadId":"child","kind":"` + tc.kind + `"}}}'
+`
+			}
+			body += `echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"parent","turn":{"id":"turn","status":"completed"}}}'
+`
+			switch tc.name {
+			case "rebound":
+				body = strings.Replace(body, "read line\necho '{\"jsonrpc\":\"2.0\",\"id\":3", "read line\necho '{\"jsonrpc\":\"2.0\",\"method\":\"turn/started\",\"params\":{\"threadId\":\"parent\",\"turn\":{\"id\":\"old\"}}}'\necho '{\"jsonrpc\":\"2.0\",\"id\":3", 1)
+			case "wrong_rpc":
+				body = strings.Replace(body, "\"id\":\"turn\"", "\"id\":\"old\"", 1)
+			case "bad_namespace":
+				body = strings.Replace(body, "collaboration", "other", 1)
+			case "self":
+				body = strings.ReplaceAll(body, "\"agentThreadId\":\"child\"", "\"agentThreadId\":\"parent\"")
+			case "missing_terminal_id":
+				body = strings.Replace(body, "\"id\":\"result\"", "\"id\":\"\"", 1)
+			case "conflict":
+				body = strings.Replace(body, "echo '{\"jsonrpc\":\"2.0\",\"method\":\"turn/completed", "echo '{\"jsonrpc\":\"2.0\",\"method\":\"item/completed\",\"params\":{\"threadId\":\"parent\",\"turnId\":\"turn\",\"item\":{\"type\":\"subAgentActivity\",\"id\":\"result\",\"agentThreadId\":\"child\",\"kind\":\"interrupted\"}}}'\necho '{\"jsonrpc\":\"2.0\",\"method\":\"turn/completed", 1)
+			}
+			var stages []string
+			result := executeFakeCodex(t, writeFakeCodexAppServer(t, body), ExecOptions{ResumeSessionID: "old", Timeout: 5 * time.Second, WaitForReviewers: true, RequireFreshReview: true, OnReviewStage: func(stage string) { stages = append(stages, stage) }})
+			if (result.Status == "completed") != tc.pass || strings.Join(stages, ",") != tc.stages {
+				t.Fatalf("status=%s stages=%v error=%s", result.Status, stages, result.Error)
+			}
+		})
+	}
+}
+
+func TestCodexPrivateReviewMixedEvents(t *testing.T) {
+	for _, tc := range []struct{ name, version, status, wait string }{
+		{"mixed", "v2", "completed", "completed"},
+		{"failed wait", "v1", "completed", "failed"},
+		{"late failure", "v1", "failed", "completed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var last string
+			proof := newReviewProof(ExecOptions{WaitForReviewers: true, RequireFreshReview: true, OnReviewStage: func(stage string) { last = stage }})
+			proof.turn, proof.rpcTurn, proof.ended = "turn", "turn", true
+			proof.calls["call"] = tc.version
+			proof.launch("call", "child", tc.version)
+			if tc.name == "late failure" {
+				proof.complete("child", "v1")
+			}
+			proof.observeActivity(map[string]any{"tool": "wait", "status": tc.wait, "agentsStates": map[string]any{"child": map[string]any{"status": tc.status}}})
+			if proof.finish(false) || last != "failed" {
+				t.Fatal("unverified return")
+			}
+		})
 	}
 }

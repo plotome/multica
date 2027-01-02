@@ -77,16 +77,16 @@ func privateDenied(w http.ResponseWriter) {
 
 // Scope comes exclusively from the server binding and verified credentials.
 // Check both ends of the runtime binding to avoid dispatch after a transfer.
-func (h *Handler) privateBinding(w http.ResponseWriter, r *http.Request, allowService, allowTask bool) (privatechat.Binding, string, string, bool) {
+func (h *Handler) privateBinding(w http.ResponseWriter, r *http.Request, allowService, allowTask bool) (privatechat.Binding, string, privateParents, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	b, enabled := privatechat.Load()
 	ctx := r.Context()
 	p, verified := middleware.PrincipalFromContext(ctx)
 	serviceOK := allowService && p.CredentialType == middleware.CredentialPAT && p.UserID == b.Service.String() && privateService(r, b)
 	taskOK := allowTask && p.CredentialType == middleware.CredentialTaskToken && p.AgentID == b.Agent.String() && p.TaskID != "" && p.UserID == b.Owner.String()
-	deny := func() (privatechat.Binding, string, string, bool) {
+	deny := func() (privatechat.Binding, string, privateParents, bool) {
 		privateDenied(w)
-		return privatechat.Binding{}, "", "", false
+		return privatechat.Binding{}, "", privateParents{}, false
 	}
 	if !enabled || !verified || ctxWorkspaceID(ctx) != b.Workspace.String() || (!serviceOK && !taskOK) {
 		return deny()
@@ -106,20 +106,22 @@ func (h *Handler) privateBinding(w http.ResponseWriter, r *http.Request, allowSe
 		return deny()
 	}
 	if serviceOK {
-		return b, "", "", true
+		return b, "", privateParents{}, true
 	}
 	var allowed bool
-	var review string
-	err = h.DB.QueryRow(ctx, `SELECT true, COALESCE(t.context->>'private_review_of','') FROM chat_session s JOIN agent_task_queue t ON t.chat_session_id=s.id
+	var review, repair string
+	err = h.DB.QueryRow(ctx, `SELECT true, COALESCE(t.context->>'private_review_of',''),COALESCE(t.context->>'private_repair_of','') FROM chat_session s JOIN agent_task_queue t ON t.chat_session_id=s.id
  WHERE `+privateSessionSQL+` AND s.id=$3 AND s.agent_id=$4 AND s.status='active' AND s.project_id IS NULL
  AND t.id=$5::uuid AND t.status='running' AND t.runtime_id=$6 AND `+privateTaskSQL+`
  AND `+verifiedPrivateInputSQL,
-		b.Workspace, b.Owner, b.Session(), b.Agent, p.TaskID, a.RuntimeID, b.Instruction).Scan(&allowed, &review)
+		b.Workspace, b.Owner, b.Session(), b.Agent, p.TaskID, a.RuntimeID, b.Instruction).Scan(&allowed, &review, &repair)
 	if err != nil || !allowed {
 		return deny()
 	}
-	return b, p.TaskID, review, true
+	return b, p.TaskID, privateParents{review, repair}, true
 }
+
+type privateParents struct{ review, repair string }
 
 func (h *Handler) PrivateChatIdentity(w http.ResponseWriter, r *http.Request) {
 	b, task, review, ok := h.privateBinding(w, r, false, true)
@@ -127,13 +129,20 @@ func (h *Handler) PrivateChatIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]string{"owner_id": b.Owner.String(), "agent_id": b.Agent.String(), "workspace_id": b.Workspace.String(), "session_id": b.Session().String(), "task_id": task}
-	if review != "" {
-		out["review_of"] = review
+	if review.review != "" {
+		out["review_of"] = review.review
+	}
+	if review.repair != "" {
+		out["repair_of"] = review.repair
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 type privateWakeResult struct {
+	RepairOf    string `json:"repair_of,omitempty"`
+	RepairReady bool   `json:"repair_ready,omitempty"`
+	Trace       string `json:"review_trace,omitempty"`
+
 	Session  string `json:"session_id"`
 	Task     string `json:"task_id"`
 	Replay   bool   `json:"replayed"`
@@ -148,6 +157,7 @@ func (h *Handler) PrivateChatWake(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Key    string          `json:"key"`
+		Repair json.RawMessage `json:"repair_after,omitempty"`
 		Resume json.RawMessage `json:"resume_after,omitempty"`
 	}
 	d := json.NewDecoder(r.Body)
@@ -168,7 +178,12 @@ func (h *Handler) PrivateChatWake(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	out, err := h.enqueuePrivate(r, b, key, sum, original)
+	var repair string
+	if input.Repair != nil && (original == "" || json.Unmarshal(input.Repair, &repair) != nil || !validPrivateTaskID(repair) || repair == original || !repairClient(r)) {
+		writeError(w, 400, "invalid repair_after")
+		return
+	}
+	out, err := h.enqueuePrivate(r, b, key, sum, original, repair)
 	if err != nil {
 		writeError(w, 409, "private turn unavailable")
 		return
@@ -176,7 +191,7 @@ func (h *Handler) PrivateChatWake(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (h *Handler) enqueuePrivate(r *http.Request, b privatechat.Binding, key pgtype.UUID, sum []byte, original string) (privateWakeResult, error) {
+func (h *Handler) enqueuePrivate(r *http.Request, b privatechat.Binding, key pgtype.UUID, sum []byte, original, repair string) (privateWakeResult, error) {
 	var out privateWakeResult
 	ctx := r.Context()
 	tx, err := h.TxStarter.Begin(ctx)
@@ -216,19 +231,35 @@ func (h *Handler) enqueuePrivate(r *http.Request, b privatechat.Binding, key pgt
 	if original != "" {
 		var root privateWakeResult
 		if err != nil || !bytes.Equal(sum, prev.RequestFingerprint) || json.Unmarshal(prev.Response, &root) != nil ||
-			root.Session != sid.String() || root.Task != original || root.ReviewOf != "" {
+			root.Session != sid.String() || root.Task != original || root.ReviewOf != "" || root.RepairOf != "" || root.Replay {
 			return out, pgx.ErrNoRows
 		}
 		// A second namespace preserves the original response, including after
 		// cancellation, runtime changes or another turn in the same session.
 		receipt.ActorType = "private_review"
 		prev, err = q.GetChatSubmissionReceipt(ctx, receipt)
+		if repair != "" {
+			var legacy privateWakeResult
+			if err != nil || !bytes.Equal(sum, prev.RequestFingerprint) || json.Unmarshal(prev.Response, &legacy) != nil || legacy.Session != sid.String() || legacy.Task != repair || legacy.ReviewOf != original || legacy.RepairOf != "" || legacy.Replay {
+				return out, pgx.ErrNoRows
+			}
+			receipt.ActorType = "private_repair"
+			prev, err = q.GetChatSubmissionReceipt(ctx, receipt)
+		}
 	}
 	if err == nil {
-		if !bytes.Equal(sum, prev.RequestFingerprint) || json.Unmarshal(prev.Response, &out) != nil || out.Session != sid.String() || !validPrivateTaskID(out.Task) || out.Task == original || out.ReviewOf != original {
+		if !bytes.Equal(sum, prev.RequestFingerprint) || json.Unmarshal(prev.Response, &out) != nil || out.Session != sid.String() || !validPrivateTaskID(out.Task) || out.Task == original || out.ReviewOf != original || out.RepairOf != repair || out.Task == repair || out.Replay {
 			return out, pgx.ErrNoRows
 		}
 		out.Replay = true
+		out.Trace = ""
+		out.RepairReady = false
+		if repairClient(r) {
+			out.Trace = readReviewTrace(ctx, q, b, parseUUID(out.Task))
+			if original != "" && repair == "" {
+				out.RepairReady = acceptPrivateRepair(ctx, tx, q, b, parseUUID(original), parseUUID(out.Task)) == nil
+			}
+		}
 		out.Ready = original == "" && privateReviewReady(ctx, q, b)
 		return out, nil
 	}
@@ -237,14 +268,21 @@ func (h *Handler) enqueuePrivate(r *http.Request, b privatechat.Binding, key pgt
 	}
 	meta := map[string]any{"private_wake": true}
 	if original != "" {
-		if err = acceptPrivateReview(ctx, tx, q, b, parseUUID(original)); err != nil {
+		if repair != "" {
+			err = acceptPrivateRepair(ctx, tx, q, b, parseUUID(original), parseUUID(repair))
+			meta["private_repair_of"] = repair
+		} else {
+			err = acceptPrivateReview(ctx, tx, q, b, parseUUID(original))
+		}
+		if err != nil {
 			return out, err
 		}
 		meta["private_review_of"] = original
+		meta["private_review_version"] = 2
 	}
 	taskContext, _ := json.Marshal(meta)
 	task, err := h.TaskService.EnqueueAutomatedChatTurnTx(ctx, q, service.AutomatedChatTurnParams{
-		ChatSessionID: sid, RequesterID: b.Owner, Content: b.Instruction, TaskContext: taskContext,
+		ChatSessionID: sid, RequesterID: b.Owner, Content: b.Instruction, TaskContext: taskContext, ForceFreshSession: original != "",
 	})
 	if err != nil {
 		return out, err
@@ -257,7 +295,7 @@ func (h *Handler) enqueuePrivate(r *http.Request, b privatechat.Binding, key pgt
 	if !valid {
 		return out, pgx.ErrNoRows
 	}
-	out = privateWakeResult{Session: sid.String(), Task: task.ID.String(), ReviewOf: original}
+	out = privateWakeResult{Session: sid.String(), Task: task.ID.String(), ReviewOf: original, RepairOf: repair}
 	raw, _ := json.Marshal(out)
 	err = q.CreateChatSubmissionReceipt(ctx, db.CreateChatSubmissionReceiptParams{ChatSessionID: sid, WorkspaceID: b.Workspace, InitiatorUserID: b.Owner, ActorType: receipt.ActorType, ActorID: b.Agent, SubmissionID: key, Response: raw, RequestFingerprint: sum})
 	if err != nil {

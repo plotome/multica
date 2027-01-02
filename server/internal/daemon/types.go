@@ -89,8 +89,11 @@ type ProjectWorkflowData struct {
 type Task struct {
 	// Server-derived claim fields. Never infer these from the chat message,
 	// the agent's instructions or the previous provider session.
-	PrivateReview     bool `json:"private_review,omitempty"`
-	PrivateReviewOnly bool `json:"private_review_only,omitempty"`
+	PrivateReview bool `json:"private_review,omitempty"`
+	// Non-secret row ID of the live delivery. Never forwarded to the provider.
+	PrivateReviewClaim    string `json:"private_review_claim,omitempty"`
+	PrivateReviewEvidence bool   `json:"private_review_evidence,omitempty"`
+	PrivateReviewOnly     bool   `json:"private_review_only,omitempty"`
 	// StartClaimSupported gates retries when talking to older servers.
 	StartClaimSupported  bool                   `json:"start_claim_supported,omitempty"`
 	DispatchedAt         string                 `json:"dispatched_at,omitempty"`

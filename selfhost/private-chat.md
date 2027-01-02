@@ -97,3 +97,38 @@ A missing review is incomplete.
 
 Stop new submissions and drain all pending reviews before rolling the
 server back. An older server cannot enforce the silent output boundary.
+
+### Evidence and one-time legacy repair
+
+Deploy a matching server, scheduler CLI and registered daemon before
+recovery. The CLI negotiates private-repair-v2 on wake. Registration,
+delivery and task start must agree. A capability flag is never evidence
+that a reviewer ran.
+
+Only the bound service replaying the same request can read its optional
+`review_trace`. Missing means unknown, including historical runs. `none`
+means the parent ended without a confirmed launch. `started` means a launch
+was observed, `failed` includes rejected isolation or incomplete execution,
+and `returned` requires matched isolated launches and terminal events for
+all reviewers. No stage certifies the content or downstream recording.
+Diagnostics retain a fixed stage only, separate from immutable receipts.
+
+Silent recovery uses a new thread. Codex 0.179.0 supports raw notifications
+on thread/start, without an equivalent thread/resume parameter. The native
+v2 spawn tool defaults to inheriting history. Explicitly use
+`fork_turns="none"` (v1 uses `fork_context=false`). The adapter compares
+the actual function call and launch IDs, parent thread and turn, and
+the corresponding child activity. A missing tool, an omitted isolation
+choice or an uncorrelated result cannot certify a silent recovery.
+
+1. Replay `chat private wake --key K --resume-after T` for the **existing**
+   continuation R of original T. Only proceed on `repair_ready: true`.
+   This requires a completed, silent, pre-upgrade R that is still latest,
+   with unchanged binding and runtime, and no other work in flight.
+2. Use `chat private wake --key K --resume-after T --repair-after R`.
+   Keep all three arguments unchanged on retry. The separate receipt
+   and running task identity carry both `review_of` (T) and `repair_of` (R).
+   A replay cannot create a second repair or replace either prior receipt.
+3. Verify the trace on the same three-argument replay and independently
+   check completion. A repair cannot be used as a parent. Stop submissions
+   and drain outstanding work before any rollback.

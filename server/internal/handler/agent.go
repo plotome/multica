@@ -439,8 +439,11 @@ type TaskCancellationActor struct {
 
 type AgentTaskResponse struct {
 	// Claim-only grants, never copied from a caller's task context.
-	PrivateReview     bool `json:"private_review,omitempty"`
-	PrivateReviewOnly bool `json:"private_review_only,omitempty"`
+	PrivateReview bool `json:"private_review,omitempty"`
+	// Non-secret row ID of the live delivery. Never forwarded to the provider.
+	PrivateReviewClaim    string `json:"private_review_claim,omitempty"`
+	PrivateReviewEvidence bool   `json:"private_review_evidence,omitempty"`
+	PrivateReviewOnly     bool   `json:"private_review_only,omitempty"`
 	// Internal receipt data from the same comment rows used to build the payload.
 	deliveredCommentRevisions map[string]int64
 	// Restricted marks a run on an issue in a private project the caller

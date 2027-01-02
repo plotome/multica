@@ -16,16 +16,20 @@ import (
 
 func TestPrivateReviewReceipts(t *testing.T) {
 	ctx := context.Background()
-	rt := dbfx.Runtime(t, "Review", testutil.Cols{"runtime_mode": "local", "daemon_id": uuid.NewString(), "provider": "codex"})
+	daemonID := uuid.NewString()
+	rt := dbfx.Runtime(t, "Review", testutil.Cols{"runtime_mode": "local", "daemon_id": daemonID, "provider": "codex"})
 	agent := dbfx.Agent(t, "Review", rt, testutil.Cols{"runtime_mode": "local"})
 	b := privatechat.Binding{Owner: parseUUID(testUserID), Workspace: parseUUID(testWorkspaceID), Agent: parseUUID(agent), Service: parseUUID(uuid.NewString()), Token: parseUUID(uuid.NewString()), Instruction: "Review pending items"}
 	data, _ := json.Marshal(b)
 	t.Setenv(privatechat.Env, string(data))
 	t.Cleanup(func() { testPool.Exec(ctx, testutil.DeleteChatSessionByID, b.Session().String()) })
-	request := func(key, after string) *http.Request {
+	request := func(key, after string, repair ...string) *http.Request {
 		body := map[string]string{"key": key}
 		if after != "" {
 			body["resume_after"] = after
+		}
+		if len(repair) > 0 {
+			body["repair_after"] = repair[0]
 		}
 		req := withChatTestWorkspaceCtx(t, newRequestAs(b.Service.String(), "POST", "/api/chat/private/wake", body))
 		p := middleware.Principal{UserID: b.Service.String(), CredentialType: middleware.CredentialPAT}
@@ -48,7 +52,7 @@ func TestPrivateReviewReceipts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	claim := func(id string, enabled bool) bool {
+	claim := func(id string, enabled bool, v2 ...bool) bool {
 		t.Helper()
 		task, err := testHandler.Queries.GetAgentTask(ctx, parseUUID(id))
 		if err != nil {
@@ -61,6 +65,9 @@ func TestPrivateReviewReceipts(t *testing.T) {
 		r := httptest.NewRequest("POST", "/claim", nil)
 		if enabled {
 			r.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilityPrivateReviewV1)
+		}
+		if len(v2) > 0 {
+			r.Header.Set("X-Client-Capabilities", "private-review-v1,private-repair-v2")
 		}
 		return testHandler.privateReviewClaim(r, task, runtime)
 	}
@@ -160,7 +167,119 @@ func TestPrivateReviewReceipts(t *testing.T) {
 	if len(assistantRows(t, ctx, root.Session)) != 1 {
 		t.Fatal("review published output")
 	}
+	// A continuation produced by this server is never a legacy repair target.
+	modern := func(key, tID string, repair ...string) *http.Request {
+		r := request(key, tID, repair...)
+		r.Header.Set("X-Private-Review", "private-repair-v2")
+		return r
+	}
+	check := func(r *http.Request, status int) privateWakeResult {
+		t.Helper()
+		w := httptest.NewRecorder()
+		testHandler.PrivateChatWake(w, r)
+		var got privateWakeResult
+		if w.Code != status || (status == 200 && json.Unmarshal(w.Body.Bytes(), &got) != nil) {
+			t.Fatalf("repair got %d, want %d", w.Code, status)
+		}
+		return got
+	}
+	replayReview := func() privateWakeResult { return check(modern("quiet", root.Task), 200) }
+	repairRequest := func() *http.Request { return modern("quiet", root.Task, review.Task) }
+	dbfx.Exec(t, `UPDATE agent_runtime SET metadata='{"capabilities":["private-review-v1","private-repair-v2"]}' WHERE id=$1`, rt)
+	if replayReview().RepairReady {
+		t.Fatal("non-legacy review eligible")
+	}
+	check(repairRequest(), 409)
+	// Recreate the exact pre-upgrade task metadata and receipt pair.
+	dbfx.Exec(t, `UPDATE agent_task_queue SET context=context-'private_review_version',force_fresh_session=false WHERE id=$1`, review.Task)
+	if wake("quiet", root.Task, 200).RepairReady {
+		t.Fatal("legacy CLI advertised repair")
+	}
+	check(request("quiet", root.Task, review.Task), 400)
+	check(modern("quiet", "", review.Task), 400)
+	check(modern("quiet", review.Task, root.Task), 409)
+	check(modern("first", root.Task, review.Task), 409)
+	check(modern("quiet", root.Task, uuid.NewString()), 409)
+	dbfx.Exec(t, `UPDATE agent_runtime SET metadata='{"capabilities":["private-review-v1"]}' WHERE id=$1`, rt)
+	if replayReview().RepairReady {
+		t.Fatal("legacy runtime eligible")
+	}
+	check(repairRequest(), 409)
+	dbfx.Exec(t, `UPDATE agent_runtime SET metadata='{"capabilities":["private-review-v1","private-repair-v2"]}' WHERE id=$1`, rt)
+	if got := replayReview(); !got.RepairReady || got.Trace != "" || got.Task != review.Task {
+		t.Fatal("missing readiness or invented historical evidence", got)
+	}
+	for range 2 {
+		r := repairRequest()
+		go func() { w := httptest.NewRecorder(); testHandler.PrivateChatWake(w, r); results <- w }()
+	}
+	var fix, duplicate privateWakeResult
+	for _, out := range []*privateWakeResult{&fix, &duplicate} {
+		w := <-results
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), out) != nil || out.ReviewOf != root.Task || out.RepairOf != review.Task || out.Task == review.Task || out.Task == root.Task || out.RepairReady || out.Ready {
+			t.Fatal("bad repair receipt", w.Code)
+		}
+	}
+	if fix.Task != duplicate.Task || fix.Replay == duplicate.Replay || replayReview().RepairReady {
+		t.Fatal("duplicate repair")
+	}
+	if claim(fix.Task, true) || !claim(fix.Task, true, true) {
+		t.Fatal("incorrect repair claim negotiation")
+	}
+	markTaskRunning(t, ctx, fix.Task)
+	repairIdentity := func(status int) {
+		r := withChatTestWorkspaceCtx(t, newRequest("GET", "/api/chat/private/identity", nil))
+		r = r.WithContext(middleware.WithPrincipal(r.Context(), middleware.Principal{CredentialType: middleware.CredentialTaskToken, UserID: testUserID, AgentID: agent, TaskID: fix.Task}))
+		w := httptest.NewRecorder()
+		testHandler.PrivateChatIdentity(w, r)
+		var ids map[string]string
+		if w.Code != status || (status == 200 && (json.Unmarshal(w.Body.Bytes(), &ids) != nil || len(ids) != 7 || ids["repair_of"] != review.Task || ids["review_of"] != root.Task || ids["task_id"] != fix.Task)) {
+			t.Fatal("repair identity", w.Code)
+		}
+	}
+	repairIdentity(200)
+	for _, actor := range []string{"private_wake", "private_review", "private_repair"} {
+		dbfx.Exec(t, `UPDATE chat_submission_receipt SET request_fingerprint='bad' WHERE chat_session_id=$1 AND actor_type=$2 AND request_fingerprint=$3`, root.Session, actor, sum)
+		repairIdentity(403)
+		check(repairRequest(), 409)
+		dbfx.Exec(t, `UPDATE chat_submission_receipt SET request_fingerprint=$3 WHERE chat_session_id=$1 AND actor_type=$2 AND request_fingerprint='bad'`, root.Session, actor, sum)
+	}
+	repairIdentity(200)
+	delivery := uuid.NewString()
+	dbfx.Exec(t, "INSERT INTO task_token(id,token_hash,task_id,user_id,workspace_id,agent_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,now()+interval '1 hour')", delivery, uuid.NewString(), fix.Task, testUserID, testWorkspaceID, agent)
+	report := func(stage string, status int) {
+		r := newDaemonTokenRequest("POST", "/", map[string]string{"claim": delivery, "stage": stage}, testWorkspaceID, daemonID)
+		r.Header.Set("X-Client-Capabilities", "private-review-v1,private-repair-v2")
+		testutil.Call(t, testHandler.ReportPrivateReviewTrace, testutil.WithURLParams(r, "taskId", fix.Task)).Want(status)
+	}
+	real := delivery
+	delivery = uuid.NewString()
+	report("returned", 403)
+	dbfx.Exec(t, "INSERT INTO task_token(id,token_hash,task_id,user_id,workspace_id,agent_id,expires_at,created_at) VALUES($1,$2,$3,$4,$5,$6,now()+interval '1 hour',now()-interval '1 hour')", delivery, uuid.NewString(), fix.Task, testUserID, testWorkspaceID, agent)
+	report("failed", 403)
+	delivery = real
+	report("private text", 400)
+	report("started", 204)
+	if got := check(repairRequest(), 200); got.Trace != "started" || !got.Replay {
+		t.Fatal("missing start")
+	}
+	report("returned", 204)
+	if _, err := testHandler.TaskService.CompleteTask(ctx, parseUUID(fix.Task), completeResult(t, "never deliver"), "", "", "", false, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	report("failed", 403)
+	if len(assistantRows(t, ctx, root.Session)) != 1 {
+		t.Fatal("repair published output")
+	}
+	check(modern("quiet", root.Task, fix.Task), 409)
+	check(modern("quiet", review.Task, fix.Task), 409)
 	wake("later", "", 200)
+	if got := check(repairRequest(), 200); got.Task != fix.Task || !got.Replay || got.Trace != "returned" {
+		t.Fatal("lost repair receipt")
+	}
+	if got := replayReview(); got.Trace != "" || got.RepairReady {
+		t.Fatal("trace crossed receipt boundary")
+	}
 	if got := wake("quiet", root.Task, 200); !got.Replay || got.Task != review.Task {
 		t.Fatal("lost review receipt")
 	}

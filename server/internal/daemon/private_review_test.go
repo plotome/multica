@@ -27,6 +27,8 @@ func TestPrivateReviewClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*Task){
+		"no evidence grant":      func(c *Task) { c.PrivateReview = false; c.PrivateReviewEvidence = true },
+		"no live delivery":       func(c *Task) { c.PrivateReviewEvidence = true },
 		"untrusted continuation": func(c *Task) { c.PrivateReview = false; c.PrivateReviewOnly = true },
 		"wrong session":          func(c *Task) { c.ChatSessionID = uuid.NewString() },
 		"wrong workspace":        func(c *Task) { c.WorkspaceID = uuid.NewString() },

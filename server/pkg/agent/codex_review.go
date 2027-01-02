@@ -208,7 +208,7 @@ func (p *reviewProof) observeCall(item map[string]any) {
 		p.invalid = true
 		return
 	}
-	if prior := p.calls[call]; prior != "" && prior != kind {
+	if p.calls[call] != "" {
 		p.invalid = true
 	}
 	p.calls[call] = kind
@@ -245,6 +245,10 @@ func (p *reviewProof) observeActivity(item map[string]any) {
 		}
 		return
 	}
+	if item["senderThreadId"] != p.parent || p.parent == "" {
+		p.invalid = true
+		return
+	}
 	switch item["tool"] {
 	case "spawnAgent":
 		ids, _ := item["receiverThreadIds"].([]any)
@@ -259,8 +263,22 @@ func (p *reviewProof) observeActivity(item map[string]any) {
 			p.invalid = true
 			return
 		}
+		ids, _ := item["receiverThreadIds"].([]any)
+		targets := make(map[string]bool, len(ids))
+		for _, value := range ids {
+			id, _ := value.(string)
+			if _, ok := p.children[id]; !ok || targets[id] {
+				p.invalid = true
+				return
+			}
+			targets[id] = true
+		}
 		states, _ := item["agentsStates"].(map[string]any)
 		for child, value := range states {
+			if !targets[child] {
+				p.invalid = true
+				return
+			}
 			state, _ := value.(map[string]any)
 			switch state["status"] {
 			case "completed":

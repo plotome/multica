@@ -213,6 +213,7 @@ echo '{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"parent","
 
 func TestCodexPrivateReviewMixedEvents(t *testing.T) {
 	for _, tc := range []struct{ name, version, status, wait string }{
+		{"wrong target", "v1", "completed", "completed"},
 		{"mixed", "v2", "completed", "completed"},
 		{"failed wait", "v1", "completed", "failed"},
 		{"late failure", "v1", "failed", "completed"},
@@ -221,12 +222,17 @@ func TestCodexPrivateReviewMixedEvents(t *testing.T) {
 			var last string
 			proof := newReviewProof(ExecOptions{WaitForReviewers: true, RequireFreshReview: true, OnReviewStage: func(stage string) { last = stage }})
 			proof.turn, proof.rpcTurn, proof.ended = "turn", "turn", true
+			proof.parent = "parent"
 			proof.calls["call"] = tc.version
 			proof.launch("call", "child", tc.version)
 			if tc.name == "late failure" {
 				proof.complete("child", "v1")
 			}
-			proof.observeActivity(map[string]any{"tool": "wait", "status": tc.wait, "agentsStates": map[string]any{"child": map[string]any{"status": tc.status}}})
+			target := "child"
+			if tc.name == "wrong target" {
+				target = "other"
+			}
+			proof.observeActivity(map[string]any{"tool": "wait", "senderThreadId": "parent", "receiverThreadIds": []any{target}, "status": tc.wait, "agentsStates": map[string]any{"child": map[string]any{"status": tc.status}}})
 			if proof.finish(false) || last != "failed" {
 				t.Fatal("unverified return")
 			}

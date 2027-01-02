@@ -37,6 +37,24 @@ describe("ApiClient request deadline", () => {
     expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
+  it("outlasts the server copying files when a message is sent again", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      message_id: "m2", task_id: "t1", created_at: "2026-08-01T00:00:00Z",
+    }), { status: 201 })));
+    const deadline = vi.spyOn(AbortSignal, "timeout");
+    const client = new ApiClient("https://api.example.test");
+    try {
+      await client.sendChatMessage("session-1", "new message");
+      await client.sendChatMessage("session-1", "use this", undefined, { resendMessageId: "m1" });
+      const [ordinary, resend] = deadline.mock.calls.map(([ms]) => ms);
+      expect(ordinary).toBe(30_000);
+      // The server stops copying after five minutes (chatResendCopyTimeout).
+      expect(resend).toBeGreaterThan(5 * 60_000);
+    } finally {
+      deadline.mockRestore();
+    }
+  });
+
   it("rejects an invalid deadline instead of silently leaving requests unbounded", () => {
     expect(() => new ApiClient("https://api.example.test", { requestTimeoutMs: 0 })).toThrow("requestTimeoutMs");
   });
@@ -2669,6 +2687,20 @@ describe("ApiClient", () => {
       expect(JSON.parse(fetchMock.mock.calls[0]![1]?.body as string)).toEqual({
         content: "change this", steer: true, quoted_message_id: "m1",
       });
+    });
+
+    it("sendChatMessage names the message being sent again", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+        message_id: "m2", task_id: "t1", created_at: "2026-08-01T00:00:00Z", attachment_ids: ["copy"],
+      }), { status: 201 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const sent = await new ApiClient("https://api.example.test").sendChatMessage("session-1", "use this", undefined, {
+        resendMessageId: "m1", expectedRuntimeId: "r1",
+      });
+      expect(JSON.parse(fetchMock.mock.calls[0]![1]?.body as string)).toEqual({
+        content: "use this", steer: true, resend_message_id: "m1", expected_runtime_id: "r1",
+      });
+      expect(sent.attachment_ids).toEqual(["copy"]);
     });
 
     it("sendChatMessage explicitly opts out of steering for Queue message", async () => {

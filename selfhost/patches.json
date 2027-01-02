@@ -1258,6 +1258,29 @@
       "kind": "feature",
       "reason": "A scheduler needs to wake one private conversation without choosing its recipient or supplying a prompt.",
       "merge_notes": "Keep access disabled by default. Preserve caller, input and runtime checks, idempotent enqueue, quiet completion and verified message readback. Keep signed Desktop logins distinct from CLI credentials and count raw direct inputs independently of receipt eligibility. Preserve pre-binding REST PAT self-inspection without issuing credentials or listing tokens. Preserve per-turn Codex review negotiation, completion tracking, the original receipt and a separate one-time silent continuation. Retire only with equivalent input, runtime and delivery checks."
+    },
+    {
+      "id": "chat-highlights",
+      "introduced_by": "22422a74aadf3d12c10c550f7bf18189358e1707",
+      "required_files": [
+        "server/internal/handler/chat_highlight.go",
+        "server/pkg/db/queries/chat_highlight.sql",
+        "packages/views/chat/components/chat-highlights.tsx",
+        "server/cmd/multica/cmd_chat_highlights.go"
+      ],
+      "required_tests": [
+        "TestChatHighlightAnchor",
+        "TestChatHighlightLifecycle",
+        "TestChatHighlightExport",
+        {
+          "file": "packages/views/chat/components/chat-highlights.test.tsx",
+          "name": "saves only the selected words and restores them across virtual row remounts"
+        }
+      ],
+      "issue": "Private direct-chat highlights",
+      "kind": "feature",
+      "reason": "Readers need personal excerpts that survive closing a conversation and never enter a reply.",
+      "merge_notes": "Preserve text anchoring, source jumps, personal notes, deletion with the source, access checks and the fixed scheduler export."
     }
   ]
 }

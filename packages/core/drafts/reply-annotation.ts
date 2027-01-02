@@ -86,11 +86,12 @@ export function composeSelectionReply(annotation: ReplyAnnotation, instruction: 
 }
 
 /** Relocate only an unambiguous quote with matching context after source edits. */
-export function locateReplyAnnotation(text: string, annotation: ReplyAnnotation): number | null {
+export function locateReplyAnnotation(text: string, annotation: ReplyAnnotation, preferOffset = false): number | null {
   const matches = (start: number) =>
     text.slice(start, start + annotation.quote.length) === annotation.quote &&
     text.slice(Math.max(0, start - annotation.prefix.length), start) === annotation.prefix &&
     text.slice(start + annotation.quote.length, start + annotation.quote.length + annotation.suffix.length) === annotation.suffix;
+  if (preferOffset && matches(annotation.start)) return annotation.start;
   const candidates: number[] = [];
   for (let start = text.indexOf(annotation.quote); start !== -1; start = text.indexOf(annotation.quote, start + 1)) {
     if (matches(start)) candidates.push(start);

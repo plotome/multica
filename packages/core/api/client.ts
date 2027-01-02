@@ -5698,6 +5698,31 @@ export class ApiClient {
   }
 
   // Chat Sessions
+  async listChatHighlights(workspace: WorkspaceScope, sessionId?: string) {
+    const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+    const raw: unknown = await this.fetch(`/api/chat/highlights${query}`, { headers: workspaceHeader(workspace) });
+    const schema = z.array(z.object({
+      id: z.string(), message_id: z.string(), session_id: z.string(),
+      quote: z.string(), prefix: z.string().catch(""), suffix: z.string().catch(""),
+      start_offset: z.number(), note: z.string().catch(""), title: z.string().catch(""),
+      agent_name: z.string().catch(""), role: z.string().catch(""), created_at: z.string(),
+    }));
+    const rows = parseWithFallback<z.infer<typeof schema> | null>(raw, schema, null, { endpoint: "GET /api/chat/highlights" });
+    if (!rows) throw new Error("Malformed highlights");
+    return rows;
+  }
+
+  async writeChatHighlight(workspace: WorkspaceScope, sessionId: string, change:
+    | { method: "POST"; message_id: string; start_offset: number; quote: string; prefix: string; suffix: string; note: string }
+    | { method: "PATCH"; id: string; note: string }
+    | { method: "DELETE"; id: string }) {
+    const path = `/api/chat/sessions/${encodeURIComponent(sessionId)}/highlights`;
+    await this.fetch(change.method === "POST" ? path : `${path}/${encodeURIComponent(change.id)}`, {
+      method: change.method, headers: workspaceHeader(workspace),
+      body: change.method === "DELETE" ? undefined : JSON.stringify(change),
+    });
+  }
+
   async listChatSessions(
     params?: { status?: string },
     workspace?: WorkspaceScope,

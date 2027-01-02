@@ -97,3 +97,14 @@ A missing review is incomplete.
 
 Stop new submissions and drain all pending reviews before rolling the
 server back. An older server cannot enforce the silent output boundary.
+
+## Personal highlights
+
+A signed-in reader can export direct-chat highlights with
+`multica chat highlights --from YYYY-MM-DD`. The date is optional.
+`multica chat highlights --bound-service` is a separate read available only
+to the configured scheduler PAT. It uses the configured owner and workspace,
+rechecks membership and agent visibility, and excludes the dedicated private
+session. The export contains selected excerpts, personal notes and source
+metadata. It omits surrounding text. Treat exports as private user data.
+Only reconcile a complete unfiltered result from the expected identity.

@@ -41,6 +41,8 @@ const REVEAL_RETRY_FRAMES = 30;
 
 /** Quoting for one conversation: fill the composer, and jump back to an original. */
 export function useChatQuote({
+  targetHighlight,
+  onHighlightRevealed,
   targetMessageId,
   enabled,
   canQuote,
@@ -50,6 +52,8 @@ export function useChatQuote({
   revealRef,
   inputRef,
 }: {
+  onHighlightRevealed?: (key: string) => void;
+  targetHighlight?: string | null;
   targetMessageId?: string | null;
   enabled: boolean;
   canQuote: boolean;
@@ -117,22 +121,24 @@ export function useChatQuote({
         if (attempt !== attemptRef.current) return;
         if (revealRef.current?.(messageId)) {
           setHighlightedId(messageId);
+          if (fromLink && targetHighlight) onHighlightRevealed?.(targetHighlight);
           return;
         }
         await new Promise(requestAnimationFrame);
       }
       if (attempt === attemptRef.current) toast.error(t(($) => $.quote.unavailable));
     },
-    [qc, revealRef, sessionId, t],
+    [qc, revealRef, sessionId, t, targetHighlight, onHighlightRevealed],
   );
 
   const ready = !!messagePages?.pages?.length;
   useEffect(() => {
     if (!targetMessageId) jumped.current = null;
-    if (!targetMessageId || !ready || jumped.current === targetMessageId) return;
-    jumped.current = targetMessageId;
+    const target = targetHighlight ?? targetMessageId ?? null;
+    if (!targetMessageId || !ready || jumped.current === target) return;
+    jumped.current = target;
     void onJump(targetMessageId, true);
-  }, [targetMessageId, ready, onJump, sessionId]);
+  }, [targetHighlight, targetMessageId, ready, onJump, sessionId]);
 
   return useMemo(
     () =>

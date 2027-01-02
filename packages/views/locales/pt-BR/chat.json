@@ -1,4 +1,13 @@
 {
+  "highlights": {
+    "title": "Meus destaques",
+    "add": "Destacar",
+    "note": "Nota pessoal",
+    "save": "Salvar",
+    "remove": "Remover destaque",
+    "empty": "Selecione texto em uma conversa para destacar.",
+    "error": "Erro ao ler ou salvar os destaques."
+  },
   "page": {
     "title": "Chat",
     "pending_questions_error": "Não foi possível carregar as perguntas pendentes do chat.",

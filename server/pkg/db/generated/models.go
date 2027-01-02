@@ -683,6 +683,20 @@ type ChatDraftRestore struct {
 	QuotedMessageID pgtype.UUID        `json:"quoted_message_id"`
 }
 
+type ChatHighlight struct {
+	ID          pgtype.UUID        `json:"id"`
+	MessageID   pgtype.UUID        `json:"message_id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	StartOffset int32              `json:"start_offset"`
+	Quote       string             `json:"quote"`
+	Prefix      string             `json:"prefix"`
+	Suffix      string             `json:"suffix"`
+	Note        string             `json:"note"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	QuoteLength pgtype.Int4        `json:"quote_length"`
+}
+
 type ChatMessage struct {
 	ID                            pgtype.UUID        `json:"id"`
 	ChatSessionID                 pgtype.UUID        `json:"chat_session_id"`

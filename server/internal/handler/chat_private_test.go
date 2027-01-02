@@ -53,7 +53,16 @@ func TestPrivateChatLifecycle(t *testing.T) {
 	source := testHandler.PrivateChatSource
 	t.Setenv(privatechat.Env, "")
 	call(wake, serviceReq("one"), 403, nil)
+	call(testHandler.ExportBoundChatHighlights, serviceReq("one"), 403, nil)
 	t.Setenv(privatechat.Env, string(config))
+	call(testHandler.ExportBoundChatHighlights, taskReq(uuid.NewString()), 403, nil)
+	var export struct {
+		User string `json:"user_id"`
+	}
+	call(testHandler.ExportBoundChatHighlights, serviceReq("one"), 200, &export)
+	if export.User != testUserID {
+		t.Fatal("unexpected export owner")
+	}
 	user, err := testHandler.Queries.GetUser(ctx, b.Owner)
 	if err != nil {
 		t.Fatal(err)

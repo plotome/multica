@@ -1258,8 +1258,8 @@
     "server/internal/handler/chat_private_test.go",
     "server/internal/handler/storage_cleanup_unused_test.go",
     "server/internal/handler/workspace_delete_manifest_test.go",
-    "server/migrations/1108_chat_highlight.down.sql",
-    "server/migrations/1108_chat_highlight.up.sql",
+    "server/migrations/1109_chat_highlight.down.sql",
+    "server/migrations/1109_chat_highlight.up.sql",
     "server/pkg/db/generated/chat_highlight.sql.go",
     "server/pkg/db/generated/models.go",
     "server/pkg/db/queries/chat_highlight.sql"

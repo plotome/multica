@@ -785,6 +785,9 @@ export const WORKSPACE_SUBSCRIPTION_ACTIVE_CODE = "workspace_subscription_active
 export type SessionEndReason = typeof ACCESS_NOT_ALLOWED_CODE;
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+// A resend waits while the server copies the message's files, for up to five
+// minutes. Waiting a little longer lets the server report its own failure.
+const RESEND_REQUEST_TIMEOUT_MS = 330_000;
 
 export interface ApiClientOptions {
   logger?: Logger;
@@ -1084,7 +1087,7 @@ type WorkspaceScope = string | { workspaceId: string };
  * `readOnly` marks a POST that changes nothing on the server. `failUnanswered`
  * is for a save that others wait behind; see `answerOrTimeout`.
  */
-type ApiRequestInit = RequestInit & { readOnly?: boolean; failUnanswered?: boolean };
+type ApiRequestInit = RequestInit & { readOnly?: boolean; failUnanswered?: boolean; timeoutMs?: number };
 
 function workspaceHeader(
   scope?: WorkspaceScope,
@@ -1632,8 +1635,8 @@ export class ApiClient {
       body: path !== "/api/me/browser-push" && typeof init?.body === "string" ? init.body : null,
     });
 
-    const { readOnly: _readOnly, failUnanswered, ...requestInit } = init ?? {};
-    const timeoutSignal = AbortSignal.timeout(this.options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+    const { readOnly: _readOnly, failUnanswered, timeoutMs, ...requestInit } = init ?? {};
+    const timeoutSignal = AbortSignal.timeout(timeoutMs ?? this.options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
     const signal = init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
     const send = async () => {
       const keepaliveBytes = takeKeepaliveBytes(init?.body);
@@ -5861,9 +5864,13 @@ export class ApiClient {
       preserve_order?: boolean;
       attachment_ids?: string[];
       quoted_message_id?: string;
+      resend_message_id?: string;
+      expected_runtime_id?: string;
     } = { content, steer: options?.queue !== true };
     if (options?.preserveOrder) body.preserve_order = true;
     if (options?.quotedMessage) body.quoted_message_id = options.quotedMessage.id;
+    if (options?.resendMessageId) body.resend_message_id = options.resendMessageId;
+    if (options?.expectedRuntimeId) body.expected_runtime_id = options.expectedRuntimeId;
     if (attachmentIds && attachmentIds.length > 0) {
       body.attachment_ids = attachmentIds;
     }
@@ -5871,6 +5878,7 @@ export class ApiClient {
       method: "POST",
       headers: workspaceHeader(options?.workspace),
       body: JSON.stringify(body),
+      timeoutMs: options?.resendMessageId ? RESEND_REQUEST_TIMEOUT_MS : undefined,
     });
     const response = parseWithFallback<SendChatMessageResponse | null>(
       raw,

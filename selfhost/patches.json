@@ -37,11 +37,16 @@
         "packages/core/api/client.ts",
         "packages/core/api/client.test.ts"
       ],
-      "required_tests": [],
+      "required_tests": [
+        {
+          "file": "packages/core/api/client.test.ts",
+          "name": "outlasts the server copying files when a message is sent again"
+        }
+      ],
       "issue": "MYA-1264 (#25)",
       "kind": "bugfix",
       "reason": "A stalled API response must release the caller instead of hanging the UI indefinitely.",
-      "merge_notes": "Keep request deadlines compatible with caller cancellation."
+      "merge_notes": "Keep request deadlines compatible with caller cancellation. A request that waits on server-side work, such as a resend copying files, needs a deadline longer than the server's own limit."
     },
     {
       "id": "host-codex-runtime-config",

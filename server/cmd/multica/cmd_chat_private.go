@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 	"net/url"
 
 	"github.com/google/uuid"
@@ -20,6 +21,7 @@ func init() {
 			c.Flags().String("key", "", "Idempotency key")
 			_ = c.MarkFlagRequired("key")
 			c.Flags().String("resume-after", "", "Resume a completed silent wake once using its task ID")
+			c.Flags().String("repair-after", "", "Repair a legacy silent review once using its task ID")
 		case "identity":
 			c.Short = "Verify this running private turn"
 		case "source":
@@ -53,13 +55,22 @@ func runPrivateChat(cmd *cobra.Command, _ []string) error {
 			}
 			payload["resume_after"] = task
 		}
-		err = client.PostJSON(ctx, path, payload, &data)
+		if cmd.Flags().Changed("repair-after") {
+			repair, _ := cmd.Flags().GetString("repair-after")
+			id, e := uuid.Parse(repair)
+			if e != nil || id == uuid.Nil || id.String() != repair || payload["resume_after"] == "" || repair == payload["resume_after"] {
+				return errors.New("expected distinct original and legacy review IDs")
+			}
+			payload["repair_after"] = repair
+		}
+		_, err = client.PostJSONWithHeaders(ctx, path, payload, map[string]string{"X-Private-Review": protocol.DaemonCapabilityPrivateRepairV2}, &data)
 		if original := payload["resume_after"]; err == nil && original != "" {
 			var receipt struct {
+				RepairOf string `json:"repair_of"`
 				ReviewOf string `json:"review_of"`
 				Task     string `json:"task_id"`
 			}
-			if json.Unmarshal(data, &receipt) != nil || receipt.ReviewOf != original || receipt.Task == "" || receipt.Task == original {
+			if json.Unmarshal(data, &receipt) != nil || receipt.ReviewOf != original || receipt.Task == "" || receipt.Task == original || receipt.RepairOf != payload["repair_after"] || receipt.Task == receipt.RepairOf {
 				return errors.New("invalid review receipt")
 			}
 		}

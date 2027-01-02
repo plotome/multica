@@ -10851,6 +10851,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if task.PrivateReview {
 		// Make the server revalidate this particular grant after preparation.
 		taskCapabilities = append(taskCapabilities, protocol.DaemonCapabilityPrivateReviewV1)
+		if task.PrivateReviewEvidence {
+			taskCapabilities = append(taskCapabilities, protocol.DaemonCapabilityPrivateRepairV2)
+		}
 	}
 	if provider == "pi" || provider == "omp" {
 		taskCapabilities = append(taskCapabilities, protocol.DaemonCapabilityPiProcessCleanupV1)
@@ -11635,6 +11638,15 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		ClaudeSettingsPath:     env.ClaudeSettingsPath,
 		QwenpawWorkspace:       env.QwenpawWorkspace,
 		WarmPoolBriefHash:      agent.HashWarmBrief(runtimeBrief),
+	}
+	if task.PrivateReviewEvidence {
+		execOpts.RequireFreshReview = task.PrivateReviewOnly
+		execOpts.OnReviewStage = func(stage string) {
+			reportCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			// Best effort. Never substitute a model message for missing evidence.
+			_ = d.client.postJSON(reportCtx, "/api/daemon/tasks/"+task.ID+"/private-review-trace", map[string]string{"stage": stage, "claim": task.PrivateReviewClaim}, nil)
+		}
 	}
 	// Some providers do not reliably load the per-task runtime config files we
 	// write into the task workdir:

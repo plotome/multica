@@ -220,6 +220,7 @@ func daemonHTTPClientCapabilities() string {
 func daemonCommonCapabilities() []string {
 	return []string{
 		protocol.DaemonCapabilityPrivateReviewV1,
+		protocol.DaemonCapabilityPrivateRepairV2,
 		protocol.DaemonCapabilityForkReleaseUpdateV1,
 		protocol.DaemonCapabilityForceRecheckV1,
 		protocol.DaemonCapabilitySkillBundlesV1,
@@ -564,6 +565,7 @@ func (c *Client) StartTask(ctx context.Context, task Task, capabilities ...strin
 		}
 		var response struct {
 			PrivateReview            bool   `json:"private_review"`
+			PrivateReviewEvidence    bool   `json:"private_review_evidence,omitempty"`
 			PrivateReviewOnly        bool   `json:"private_review_only"`
 			SupplementCapability     string `json:"supplement_capability"`
 			ProcessCleanupCapability string `json:"process_cleanup_capability"`
@@ -576,7 +578,7 @@ func (c *Client) StartTask(ctx context.Context, task Task, capabilities ...strin
 				return fmt.Errorf("%w: task start: %w", errInvalidResponseBody, err)
 			}
 		}
-		if task.PrivateReview != response.PrivateReview || task.PrivateReviewOnly != response.PrivateReviewOnly {
+		if task.PrivateReviewEvidence != response.PrivateReviewEvidence || task.PrivateReview != response.PrivateReview || task.PrivateReviewOnly != response.PrivateReviewOnly {
 			return fmt.Errorf("%w: private review was not confirmed", errInvalidResponseBody)
 		}
 		started = startTaskResult{

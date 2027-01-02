@@ -109,3 +109,54 @@ func TestPrivateReviewCLI(t *testing.T) {
 		old.Store(true)
 	}
 }
+
+func TestPrivateRepairCLI(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const root = "00000000-0000-4000-8000-000000000001"
+	const review = "00000000-0000-4000-8000-000000000002"
+	const repair = "00000000-0000-4000-8000-000000000003"
+	var legacy atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var args map[string]string
+		if r.Header.Get("X-Private-Review") != "private-repair-v2" || json.NewDecoder(r.Body).Decode(&args) != nil || len(args) != 3 || args["key"] != "k" || args["resume_after"] != root || args["repair_after"] != review {
+			t.Error("invalid request")
+		}
+		if legacy.Load() {
+			json.NewEncoder(w).Encode(map[string]any{"task_id": review, "review_of": root})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"session_id": root, "task_id": repair, "review_of": root, "repair_of": review, "replayed": true})
+	}))
+	defer srv.Close()
+	t.Setenv("MULTICA_SERVER_URL", srv.URL)
+	t.Setenv("MULTICA_WORKSPACE_ID", "test")
+	t.Setenv("MULTICA_TOKEN", "mul_synthetic")
+	cmd, _, err := chatCmd.Find([]string{"private", "wake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.SetOut(cmd.OutOrStdout())
+	for _, name := range []string{"key", "resume-after", "repair-after"} {
+		flag := cmd.Flags().Lookup(name)
+		changed, value := flag.Changed, flag.Value.String()
+		defer func() { flag.Changed = changed; _ = flag.Value.Set(value) }()
+	}
+	for _, id := range []string{"", "bad", root, review, review} {
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		if err := cmd.ParseFlags([]string{"--key", "k", "--resume-after", root, "--repair-after", id}); err != nil {
+			t.Fatal(err)
+		}
+		err := cmd.RunE(cmd, nil)
+		if id != review || legacy.Load() {
+			if err == nil || out.Len() != 0 {
+				t.Fatal("accepted invalid or downgraded receipt")
+			}
+		} else if err != nil || !bytes.Contains(out.Bytes(), []byte(repair)) {
+			t.Fatal("missing repair", err)
+		}
+		if id == review {
+			legacy.Store(true)
+		}
+	}
+}

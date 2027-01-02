@@ -13,7 +13,7 @@ import (
 // before touching a provider home. A malformed review must not fall through
 // to an ordinary chat run.
 func (d *Daemon) validatePrivateReview(task Task, provider string, custom bool) error {
-	if !task.PrivateReview && !task.PrivateReviewOnly {
+	if !task.PrivateReview && !task.PrivateReviewOnly && !task.PrivateReviewEvidence {
 		return nil
 	}
 	denied := fmt.Errorf("%w: inconsistent private review claim", errInvalidTaskIdentity)
@@ -33,7 +33,7 @@ func (d *Daemon) validatePrivateReview(task Task, provider string, custom bool) 
 	valid := func(dst *pgtype.UUID, value string) bool {
 		return dst.Scan(value) == nil && dst.Valid && dst.String() == value && dst.Bytes != [16]byte{}
 	}
-	if !valid(&id, task.ID) || !valid(&id, task.RuntimeID) || !valid(&b.Workspace, task.WorkspaceID) ||
+	if (task.PrivateReviewEvidence && !valid(&id, task.PrivateReviewClaim)) || !valid(&id, task.ID) || !valid(&id, task.RuntimeID) || !valid(&b.Workspace, task.WorkspaceID) ||
 		!valid(&b.Owner, task.RuntimeOwnerID) || !valid(&b.Agent, task.AgentID) || b.Session().String() != task.ChatSessionID {
 		return denied
 	}

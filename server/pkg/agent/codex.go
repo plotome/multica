@@ -1531,6 +1531,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 
 	c = &codexClient{
 		waitForReviewers:         opts.WaitForReviewers,
+		reviewProof:              newReviewProof(opts),
 		runContext:               runCtx,
 		onElicitation:            opts.Elicitation,
 		sleep:                    sleep,
@@ -2439,7 +2440,7 @@ func codexThreadConfig() map[string]any {
 // turn/start calls must reference, and resumed indicates whether the prior
 // thread was picked up so the caller can select the correct turn input.
 func (c *codexClient) startOrResumeThread(ctx context.Context, opts ExecOptions, logger *slog.Logger) (string, bool, error) {
-	if priorThreadID := opts.ResumeSessionID; priorThreadID != "" {
+	if priorThreadID := opts.ResumeSessionID; priorThreadID != "" && !(opts.WaitForReviewers && opts.OnReviewStage != nil) {
 		// thread/resume reuses the thread's persisted model and reasoning
 		// effort; only override fields the daemon actually cares about.
 		// developerInstructions stays nil for the reason given on thread/start
@@ -2529,8 +2530,13 @@ func (c *codexClient) startOrResumeThread(ctx context.Context, opts ExecOptions,
 		"developerInstructions":  nil,
 		"compactPrompt":          nil,
 		"includeApplyPatchTool":  nil,
-		"experimentalRawEvents":  false,
+		"experimentalRawEvents":  opts.WaitForReviewers && opts.OnReviewStage != nil,
 		"persistExtendedHistory": true,
+	}
+	if opts.WaitForReviewers && opts.OnReviewStage != nil {
+		// Request the built-in tool set explicitly on this fresh thread. The
+		// model catalog alone is not evidence of a tool call.
+		startParams["config"].(map[string]any)["features"] = map[string]any{"multi_agent_v2": map[string]any{"enabled": true}}
 	}
 	applyCodexReasoningEffort(startParams, opts.ThinkingLevel)
 	applyCodexServiceTier(startParams, opts.ServiceTier)
@@ -3139,6 +3145,7 @@ type codexClient struct {
 	turnUsedSubagents bool
 	// Like turnCompleted, these fields are owned by the stdout reader.
 	waitForReviewers bool
+	reviewProof      *reviewProof
 	pendingReviews   map[string]bool
 	reviewCalls      map[string]bool
 	reviewReceipts   map[string]bool
@@ -3641,6 +3648,11 @@ func (c *codexClient) handleResponse(raw map[string]json.RawMessage) {
 		return
 	}
 
+	if pr.method == "turn/start" && c.reviewProof != nil {
+		var response map[string]any
+		_ = json.Unmarshal(raw["result"], &response)
+		c.reviewProof.rpcTurn = extractNestedString(response, "turn", "id")
+	}
 	if errData, hasErr := raw["error"]; hasErr {
 		rpcErr := codexRPCError{Method: pr.method}
 		_ = json.Unmarshal(errData, &rpcErr)
@@ -3765,6 +3777,33 @@ func (c *codexClient) handleNotification(raw map[string]json.RawMessage) {
 		return
 	}
 
+	if p := c.reviewProof; p != nil {
+		switch method {
+		case "turn/started", "turn/completed":
+			id := extractNestedString(params, "turn", "id")
+			if id == "" || params["threadId"] != c.getThreadID() || c.getThreadID() == "" || (p.turn != "" && p.turn != id) {
+				p.invalid = true
+			}
+			if method == "turn/started" {
+				if p.turn != "" {
+					p.invalid = true
+				}
+				p.parent = c.getThreadID()
+				p.turn = id
+			} else {
+				p.ended = true
+			}
+		case "codex/event":
+			p.invalid = true
+		}
+	}
+	if c.reviewProof != nil && method == "rawResponseItem/completed" {
+		if params["threadId"] == c.getThreadID() && c.getThreadID() != "" && params["turnId"] == c.activeTurnID() && c.activeTurnID() != "" {
+			item, _ := params["item"].(map[string]any)
+			c.reviewProof.observeCall(item)
+		}
+		return
+	}
 	// Legacy codex/event notifications
 	if method == "codex/event" || strings.HasPrefix(method, "codex/event/") {
 		c.notificationProtocol = "legacy"
@@ -4412,9 +4451,7 @@ func (c *codexClient) handleEvent(msg map[string]any) {
 		c.finishAfterReviews(false)
 	case "turn_aborted":
 		c.cancelElicitations(true)
-		if c.onTurnDone != nil {
-			c.onTurnDone(true)
-		}
+		c.finishAfterReviews(true)
 	}
 }
 
@@ -4750,11 +4787,21 @@ func (c *codexClient) handleItemNotification(method string, params map[string]an
 		// v1 collab tools report collabAgentToolCall; multi-agent v2 reports
 		// spawn/message/interrupt/completion as subAgentActivity.
 		c.turnUsedSubagents = true
+		if p := c.reviewProof; p != nil && method == "item/completed" && (itemID == "" || c.reviewReceipts[itemID]) {
+			p.invalid = true
+		}
 		if c.waitForReviewers && !c.reviewReceipts[itemID] {
 			if method == "item/started" {
 				c.reviewCallStarted(itemID)
 			} else if method == "item/completed" {
 				c.reviewCallFinished(itemID)
+				if c.reviewProof != nil {
+					if params["threadId"] != c.getThreadID() || c.getThreadID() == "" || params["turnId"] != c.activeTurnID() || c.activeTurnID() == "" {
+						c.reviewProof.invalid = true
+					} else {
+						c.reviewProof.observeActivity(item)
+					}
+				}
 				c.observeReview(item)
 			}
 		}

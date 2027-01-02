@@ -3072,9 +3072,12 @@ func (h *Handler) finalizeClaimDelivery(
 				Detail: "agent runtime changed before delivery",
 			}
 		}
+		if response != nil && response.PrivateReviewEvidence {
+			response.PrivateReviewClaim = tokenParams.ID.String()
+		}
 		if response != nil && response.PrivateReview {
 			b, enabled := privatechat.Load()
-			if !enabled || b.Session() != task.ChatSessionID || locked.DaemonID != runtime.DaemonID || !reviewRuntime(b, agent, locked) {
+			if !enabled || b.Session() != task.ChatSessionID || locked.DaemonID != runtime.DaemonID || !reviewRuntime(b, agent, locked) || (response.PrivateReviewEvidence && !repairRuntime(locked)) {
 				return &service.ClaimDeliveryAuthzError{Reason: "error_private_review_unavailable", Detail: "private review unavailable"}
 			}
 		}
@@ -3651,6 +3654,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(r.Context(), task, "The person who asked for this wakeup can no longer run this agent or see what it watched.", taskfailure.ReasonInvalidTaskIdentity, "wakeup_unavailable", http.StatusConflict, "wakeup unavailable")
 	}
 	resp.PrivateReview = h.privateReviewClaim(r, *task, runtime)
+	resp.PrivateReviewEvidence = resp.PrivateReview && privatechat.IsWake(task.Context) && repairRuntime(runtime) && requestHasClientCapability(r, protocol.DaemonCapabilityPrivateRepairV2)
 	resp.PrivateReviewOnly = task.ChatSessionID.Valid && privatechat.IsReview(task.Context)
 	if resp.PrivateReviewOnly && !resp.PrivateReview {
 		return resp, nil, nil, 0, 0, h.cancelClaimedTaskBeforeLaunch(r.Context(), task, "", "private_review_unavailable", "private review unavailable")
@@ -4646,7 +4650,8 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 				}
 			}
 		}
-		forceFresh := task.ForceFreshSession || service.IsIsolatedProjectCheckinTask(*task)
+		// Only fresh thread/start supports the raw isolation proof. Never apply this to unrelated chats.
+		forceFresh := resp.PrivateReviewEvidence || task.ForceFreshSession || service.IsIsolatedProjectCheckinTask(*task)
 		if !forceFresh && !task.ChannelContextRevision.Valid {
 			// Resume chat sessions only when the stored pointer was produced
 			// by the SAME agent and runtime as the claiming task. Guarding on
@@ -5874,9 +5879,14 @@ func (h *Handler) StartTask(w http.ResponseWriter, r *http.Request) {
 	}
 	reviewOnly := startTask.ChatSessionID.Valid && privatechat.IsReview(startTask.Context)
 	reviewRequested := slices.Contains(req.Capabilities, protocol.DaemonCapabilityPrivateReviewV1)
-	if reviewOnly || reviewRequested {
+	evidenceRequested := slices.Contains(req.Capabilities, protocol.DaemonCapabilityPrivateRepairV2)
+	if reviewOnly || reviewRequested || evidenceRequested {
 		rt, err := h.Queries.GetAgentRuntime(r.Context(), startTask.RuntimeID)
-		if !reviewRequested || legacy || err != nil || !h.privateReviewClaim(r, startTask, rt) || h.chatWakeups().CheckClaim(r.Context(), startTask) != nil {
+		if evidenceRequested && (!privatechat.IsWake(startTask.Context) || !repairRuntime(rt) || !requestHasClientCapability(r, protocol.DaemonCapabilityPrivateRepairV2)) {
+			writeError(w, http.StatusConflict, "private review unavailable")
+			return
+		}
+		if (privatechat.IsRepair(startTask.Context) && !evidenceRequested) || !reviewRequested || legacy || err != nil || !h.privateReviewClaim(r, startTask, rt) || h.chatWakeups().CheckClaim(r.Context(), startTask) != nil {
 			writeError(w, http.StatusConflict, "private review unavailable")
 			return
 		}
@@ -5910,6 +5920,7 @@ func (h *Handler) StartTask(w http.ResponseWriter, r *http.Request) {
 	slog.Info("task started", "task_id", taskID, "agent_id", uuidToString(task.AgentID))
 	resp := taskToResponse(*task, workspaceID)
 	resp.PrivateReview = reviewRequested
+	resp.PrivateReviewEvidence = evidenceRequested
 	resp.PrivateReviewOnly = reviewOnly
 	// Also true for a replayed start: the first one published it.
 	resp.StartProgressPublished = true

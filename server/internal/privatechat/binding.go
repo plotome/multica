@@ -96,6 +96,13 @@ func IsReview(ctxJSON []byte) bool {
 	return json.Unmarshal(ctxJSON, &marker) == nil && marker.Review != nil
 }
 
+func IsRepair(ctxJSON []byte) bool {
+	var meta struct {
+		Repair json.RawMessage `json:"private_repair_of"`
+	}
+	return bytes.Contains(ctxJSON, []byte("private_repair_of")) && json.Unmarshal(ctxJSON, &meta) == nil && meta.Repair != nil
+}
+
 func IsWake(ctxJSON []byte) bool {
 	var meta struct {
 		PrivateWake bool `json:"private_wake"`
